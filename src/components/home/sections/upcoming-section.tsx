@@ -11,12 +11,13 @@ import { Bone, ListCard, ListSkeletonRows, ROW, Section, SectionBody, SectionEmp
 import {
   moreChargesLabel,
   relativeDayLabel,
-  upcomingList,
-  type UpcomingCharge,
-  type UpcomingWhen,
+  upcomingGroups,
+  type UpcomingForecast,
+  type UpcomingGroupView,
+  type UpcomingRow,
 } from "./view";
 
-export type UpcomingForecast = { upcoming: UpcomingCharge[]; total: number };
+export type { UpcomingForecast } from "./view";
 
 const SHORT_DATE = new Intl.DateTimeFormat("he-IL", { day: "numeric", month: "short" });
 
@@ -24,29 +25,33 @@ function dateLabel(iso: string): string {
   return SHORT_DATE.format(toLocalDate(iso));
 }
 
-const TOTAL_ROW = "bg-muted text-body flex min-h-11 items-center justify-between gap-3 px-4 py-2";
+const GROUP_HEAD = "bg-muted text-body flex min-h-11 items-center justify-between gap-3 px-4 py-2";
 
 /** The hero's equation note says "שמאחרים להגיע"; keep the two worded alike. */
 const LATE_LABEL = "מאחר להגיע";
 
-function When({ when, date }: { when: UpcomingWhen; date: string }) {
-  if (when.late) {
-    return (
-      <span className="text-attention-text inline-flex items-center gap-1 font-medium">
-        <ClockIcon weight="fill" className="size-3.5" />
-        {LATE_LABEL}
-      </span>
-    );
+function When({ row }: { row: UpcomingRow }) {
+  switch (row.when.kind) {
+    case "late":
+      return (
+        <span className="text-attention-text inline-flex items-center gap-1 font-medium">
+          <ClockIcon weight="fill" className="size-3.5" />
+          {LATE_LABEL}
+        </span>
+      );
+    case "awaiting-category":
+      return <>ירד, ממתין לקטגוריה</>;
+    case "on":
+      return <>{relativeDayLabel(row.when.inDays) ?? dateLabel(row.date)}</>;
   }
-  return <>{relativeDayLabel(when.inDays) ?? dateLabel(date)}</>;
 }
 
 /**
- * Live recurring series expected within the endpoint's horizon (earliest
- * first, late ones leading), from `/api/recurring-upcoming` as it answers:
- * amounts are its rolling averages, the total covers every listed series.
- * The total is the endpoint's own 31-day forecast, not the hero's recurring
- * still due this month; the two can differ (#353).
+ * Live recurring series in two groups (#353): "עוד החודש" is exactly the
+ * month outlook's recurring still due (its count and subtotal are the hero's
+ * קבועים and the recurring insight's), "בהמשך" the other series charging
+ * within the 31-day horizon. Amounts are rolling averages; every figure is
+ * the endpoint's, and no total spans both groups.
  */
 export function UpcomingSection({
   load,
@@ -63,12 +68,12 @@ export function UpcomingSection({
         what="החיובים הקרובים"
         skeleton={
           <ListCard>
-            <ListSkeletonRows rows={3} />
-            <li className={TOTAL_ROW}>
+            <li className={GROUP_HEAD}>
               <span className="text-body">
                 <Bone className="w-24" />
               </span>
             </li>
+            <ListSkeletonRows rows={3} />
           </ListCard>
         }
       >
@@ -78,8 +83,44 @@ export function UpcomingSection({
   );
 }
 
+function GroupHead({ group }: { group: UpcomingGroupView }) {
+  return (
+    <li className={GROUP_HEAD}>
+      <span className="text-muted-foreground font-medium">
+        {group.label} ({group.count})
+      </span>
+      <Amount
+        amount={group.total}
+        colorize={false}
+        fractionDigits={0}
+        className="font-bold whitespace-nowrap"
+      />
+    </li>
+  );
+}
+
+function ChargeRow({ row }: { row: UpcomingRow }) {
+  return (
+    <li className={ROW}>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-body truncate font-medium">{row.displayName ?? row.merchant}</span>
+        <span className="text-caption text-muted-foreground mt-0.5 truncate">
+          {CADENCE_LABELS[row.cadence]} · <When row={row} />
+        </span>
+      </span>
+      <Amount
+        amount={row.amount}
+        colorize={false}
+        fractionDigits={0}
+        className="text-body shrink-0 font-semibold whitespace-nowrap"
+      />
+    </li>
+  );
+}
+
 function UpcomingList({ forecast, today }: { forecast: UpcomingForecast; today: string }) {
-  if (forecast.upcoming.length === 0) {
+  const { groups, hidden } = upcomingGroups(forecast, today);
+  if (groups.length === 0) {
     return (
       <SectionEmpty
         icon={<RepeatIcon weight="duotone" className="size-6" />}
@@ -88,27 +129,15 @@ function UpcomingList({ forecast, today }: { forecast: UpcomingForecast; today: 
       />
     );
   }
-  const { rows, hidden } = upcomingList(forecast.upcoming, today);
   return (
     <ListCard>
-      {rows.map((charge) => (
-        <li key={charge.id} className={ROW}>
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="text-body truncate font-medium">
-              {charge.displayName ?? charge.merchant}
-            </span>
-            <span className="text-caption text-muted-foreground mt-0.5 truncate">
-              {CADENCE_LABELS[charge.cadence]} ·{" "}
-              <When when={charge.when} date={charge.projectedDate} />
-            </span>
-          </span>
-          <Amount
-            amount={charge.expectedAmount}
-            colorize={false}
-            fractionDigits={0}
-            className="text-body shrink-0 font-semibold whitespace-nowrap"
-          />
-        </li>
+      {groups.map((group) => (
+        <React.Fragment key={group.key}>
+          <GroupHead group={group} />
+          {group.rows.map((row) => (
+            <ChargeRow key={row.id} row={row} />
+          ))}
+        </React.Fragment>
       ))}
       {hidden > 0 && (
         <li>
@@ -121,15 +150,6 @@ function UpcomingList({ forecast, today }: { forecast: UpcomingForecast; today: 
           </Link>
         </li>
       )}
-      <li className={TOTAL_ROW}>
-        <span className="text-muted-foreground">צפוי בחודש הקרוב</span>
-        <Amount
-          amount={forecast.total}
-          colorize={false}
-          fractionDigits={0}
-          className="font-bold whitespace-nowrap"
-        />
-      </li>
     </ListCard>
   );
 }

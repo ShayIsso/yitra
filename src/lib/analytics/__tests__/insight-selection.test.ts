@@ -22,16 +22,12 @@ const recap: InsightFacts["recap"] = {
 
 const groceries = { categoryId: "c1", name: "מזון", color: "#111111", icon: "Apple" };
 
-/** `date` is the recurring module's day-count projection; selection dates a charge by calendar. */
-function charge(
-  id: string,
-  amount: number,
-  lastChargeDate: string,
-  cadence: "monthly" | "quarterly" | "annual" = "monthly",
-  date = "2099-01-01",
-) {
-  return { id, name: `מנוי ${id}`, amount, date, lastChargeDate, cadence };
+/** A charge the shared "due this month" rule already judged due. */
+function charge(id: string, amount: number, date: string, late = false) {
+  return { id, name: `מנוי ${id}`, amount, date, late, cadence: "monthly" as const };
 }
+
+const NOTHING_DUE = { charges: [], total: 0 };
 
 function everything(): Partial<InsightFacts> {
   return {
@@ -47,7 +43,7 @@ function everything(): Partial<InsightFacts> {
         limit: 500,
       },
     ],
-    upcomingRecurring: [charge("r1", 50, "2026-02-16")],
+    upcomingRecurring: { charges: [charge("r1", 50, "2026-03-16")], total: 50 },
     categoryChanges: [{ ...groceries, amount: 900, previous: 400 }],
     biggestExpense: {
       transactionId: "t1",
@@ -68,7 +64,7 @@ function facts(overrides: Partial<InsightFacts> = {}): InsightFacts {
     cardDebits: [],
     attention: { uncategorized: 0, needsReview: 0 },
     budgets: [],
-    upcomingRecurring: [],
+    upcomingRecurring: NOTHING_DUE,
     categoryChanges: [],
     biggestExpense: null,
     recap: null,
@@ -192,69 +188,21 @@ describe("selectInsights", () => {
     });
   });
 
+  // Which charges are due and when is the shared rule's (budgets'
+  // `recurringDueThisMonth`, tested there); selection only shows its verdict.
   describe("upcoming recurring", () => {
-    const dueCharges = (overrides: Partial<InsightFacts>) => {
-      const [insight] = selectInsights(facts(overrides));
-      return insight?.kind === "upcoming-recurring"
-        ? insight.charges.map((c) => [c.id, c.date])
-        : [];
-    };
-
-    it("lists charges still due this month by calendar date, late ones included, earliest first", () => {
-      const upcomingRecurring = [
-        charge("r3", 200, "2025-12-28", "quarterly"),
-        charge("r4", 300, "2025-04-02", "annual"),
-        charge("r1", 50, "2026-02-10"),
-        charge("r2", 150, "2026-02-15"),
-        charge("r5", 30, "2026-01-20"),
-      ];
-      expect(selectInsights(facts({ upcomingRecurring }))).toMatchObject([
-        { kind: "upcoming-recurring", total: 430 },
-      ]);
-      expect(dueCharges({ upcomingRecurring })).toEqual([
-        ["r5", "2026-02-20"],
-        ["r1", "2026-03-10"],
-        ["r2", "2026-03-15"],
-        ["r3", "2026-03-28"],
+    it("shows the charges the rule found due with the rule's own subtotal", () => {
+      const upcomingRecurring = {
+        charges: [charge("r5", 30, "2026-02-20", true), charge("r1", 50.5, "2026-03-10")],
+        total: 80.5,
+      };
+      expect(selectInsights(facts({ upcomingRecurring }))).toEqual([
+        { kind: "upcoming-recurring", total: 80.5, charges: upcomingRecurring.charges },
       ]);
     });
 
-    it("leaves out a series already charged this month", () => {
-      expect(dueCharges({ upcomingRecurring: [charge("r1", 50, "2026-03-01")] })).toEqual([]);
-    });
-
-    it("dates a monthly bill last charged on the 31st to the end of a short month", () => {
-      expect(
-        dueCharges({
-          month: { year: 2026, month: 2 },
-          today: "2026-02-10",
-          upcomingRecurring: [charge("r1", 50, "2026-01-31", "monthly", "2026-03-02")],
-        }),
-      ).toEqual([["r1", "2026-02-28"]]);
-    });
-
-    it("dates a quarterly bill last charged on Dec 31 to the end of March", () => {
-      expect(
-        dueCharges({
-          upcomingRecurring: [charge("r1", 300, "2025-12-31", "quarterly", "2026-04-01")],
-        }),
-      ).toEqual([["r1", "2026-03-31"]]);
-    });
-
-    it("keeps an annual bill in its own month across a leap year", () => {
-      expect(
-        dueCharges({
-          month: { year: 2028, month: 2 },
-          today: "2028-02-10",
-          upcomingRecurring: [charge("r1", 900, "2027-03-01", "annual", "2028-02-29")],
-        }),
-      ).toEqual([]);
-    });
-
-    it("leaves out a longer-cadence series due after the month", () => {
-      expect(
-        dueCharges({ upcomingRecurring: [charge("r1", 300, "2026-01-02", "quarterly")] }),
-      ).toEqual([]);
+    it("shows no card when nothing is due", () => {
+      expect(selectInsights(facts({ upcomingRecurring: NOTHING_DUE }))).toEqual([]);
     });
   });
 
@@ -299,7 +247,7 @@ describe("selectInsights", () => {
       facts({
         today: "2026-04-03",
         cardDebits: [{ accountId: "a1", displayName: "כרטיס א", amount: 800, date: "2026-04-10" }],
-        upcomingRecurring: [charge("r1", 50, "2026-02-20")],
+        upcomingRecurring: { charges: [charge("r1", 50, "2026-03-20")], total: 50 },
         budgets: [
           {
             budgetId: "b1",

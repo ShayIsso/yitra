@@ -8,7 +8,7 @@ import {
   previousMonth,
   selectInsights,
 } from "@/lib/analytics";
-import { getBudgetStatuses, getMonthlyTargets } from "@/lib/budgets";
+import { getBudgetStatuses, getMonthlyTargets, recurringDueThisMonth } from "@/lib/budgets";
 import { drizzleRecurringStore, projectUpcomingCharges } from "@/lib/recurring-detection";
 import { getUncategorizedTransactionCount } from "@/lib/transactions";
 import { createReviewStore } from "@/lib/ai-categorization";
@@ -19,8 +19,6 @@ const querySchema = z.object({
   year: z.coerce.number().int().min(2000).max(2100),
   month: z.coerce.number().int().min(1).max(12),
 });
-
-const toIsoDate = (date: Date): string => date.toISOString().slice(0, 10);
 
 /**
  * The home screen's insights aggregate (#313): one request composing the
@@ -72,6 +70,14 @@ export async function GET(request: Request) {
       recentTxns,
       new Date(`${today}T00:00:00.000Z`),
     );
+    // The month outlook's own due set, so the card shows the hero's figure.
+    const { due } = recurringDueThisMonth({
+      month: { year, month },
+      today,
+      patterns,
+      transactions: recentTxns,
+      rows: monthRows,
+    });
 
     const facts = buildInsightFacts({
       month: { year, month },
@@ -87,14 +93,11 @@ export async function GET(request: Request) {
         spent: pace.spent,
         limit: pace.limit,
       })),
-      upcoming: upcoming.map((charge) => ({
-        id: charge.patternId,
-        name: charge.displayName ?? charge.merchant,
-        amount: charge.expectedAmount,
-        date: toIsoDate(charge.projectedDate),
-        lastChargeDate: toIsoDate(charge.lastObservedChargeDate),
+      liveRecurring: upcoming.map((charge) => ({
         cadence: charge.cadence,
+        amount: charge.expectedAmount,
       })),
+      recurringDue: due,
       expenseTarget,
     });
 

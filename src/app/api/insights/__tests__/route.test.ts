@@ -11,10 +11,14 @@ vi.mock("@/lib/analytics", async (importOriginal) => {
   };
 });
 
-vi.mock("@/lib/budgets", () => ({
-  getBudgetStatuses: vi.fn(async () => []),
-  getMonthlyTargets: vi.fn(async () => ({ expenseTarget: null, savingsTarget: null })),
-}));
+vi.mock("@/lib/budgets", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/budgets")>();
+  return {
+    recurringDueThisMonth: vi.fn(original.recurringDueThisMonth),
+    getBudgetStatuses: vi.fn(async () => []),
+    getMonthlyTargets: vi.fn(async () => ({ expenseTarget: null, savingsTarget: null })),
+  };
+});
 
 vi.mock("@/lib/recurring-detection", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/recurring-detection")>();
@@ -37,7 +41,7 @@ vi.mock("@/lib/ai-categorization", () => ({
 }));
 
 import { buildInsightFacts } from "@/lib/analytics";
-import { getBudgetStatuses } from "@/lib/budgets";
+import { getBudgetStatuses, recurringDueThisMonth } from "@/lib/budgets";
 import { projectUpcomingCharges } from "@/lib/recurring-detection";
 import { GET } from "../route";
 
@@ -48,6 +52,7 @@ describe("GET /api/insights", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.mocked(buildInsightFacts).mockClear();
     vi.mocked(getBudgetStatuses).mockClear();
+    vi.mocked(recurringDueThisMonth).mockClear();
   });
 
   afterEach(() => {
@@ -64,6 +69,10 @@ describe("GET /api/insights", () => {
     expect(vi.mocked(projectUpcomingCharges).mock.calls[0][2]).toEqual(
       new Date("2026-06-01T00:00:00.000Z"),
     );
+    expect(vi.mocked(recurringDueThisMonth).mock.calls[0][0]).toMatchObject({
+      month: { year: 2026, month: 6 },
+      today: "2026-06-01",
+    });
   });
 
   it("answers with the cards and the day they were judged on, keeping the reduced facts server-side", async () => {

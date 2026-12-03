@@ -3,9 +3,8 @@
  * attention, upcoming charges, accounts and activity. Every figure is one the
  * server returned; the helpers here only pick, order and place it.
  */
-import type { BudgetVerdict } from "@/lib/budgets";
+import type { BudgetVerdict, RecurringGroup, RecurringListedCharge } from "@/lib/budgets";
 import type { OnboardingPathFacts } from "@/lib/onboarding/path";
-import type { Cadence } from "@/lib/recurring-detection";
 import type { SyncRunStatus } from "@/lib/sync/runs";
 import { toLocalDate } from "@/components/transactions/days";
 import { verdictNeedsAttention } from "@/lib/budgets/verdict";
@@ -50,20 +49,19 @@ export function attentionItems(counts: AttentionCounts): AttentionItem[] {
   );
 }
 
-/** One `/api/recurring-upcoming` entry: a projected charge (CONTEXT.md), over the wire. */
-export type UpcomingCharge = {
-  id: string;
-  merchant: string;
-  displayName: string | null;
-  expectedAmount: number;
-  cadence: Cadence;
-  /** YYYY-MM-DD; in the past when the series is late but live (ADR-0012). */
-  projectedDate: string;
-};
+/** One `/api/recurring-upcoming` charge, as the shared "due this month" rule listed it. */
+export type UpcomingCharge = RecurringListedCharge;
 
+/** `/api/recurring-upcoming`: the month outlook's due charges, then the rest of the horizon. */
+export type UpcomingForecast = { thisMonth: RecurringGroup; later: RecurringGroup };
+
+/** Rows the section shows across both groups before the rest fold into "more". */
 export const UPCOMING_SHOWN = 5;
 
-export type UpcomingWhen = { late: true } | { late: false; inDays: number };
+export type UpcomingWhen =
+  | { kind: "late" }
+  | { kind: "awaiting-category" }
+  | { kind: "on"; inDays: number };
 
 const MS_PER_DAY = 86_400_000;
 
@@ -73,22 +71,23 @@ function dayIndex(iso: string): number {
 }
 
 /**
- * When a projected charge is expected, from the home calendar day. Late is the
- * month outlook's rule for a charge that hasn't posted (`dueCharges[].late`):
- * its date is strictly before today. A charge that did post moved its series'
- * projection on to the next cycle, so the outlook's other case (posted but
- * awaiting a category, never late) cannot reach this list.
+ * How a charge's day reads from the home calendar day. Late and awaiting a
+ * category are the rule's verdicts, taken as sent (the outlook's
+ * `dueCharges[]` carries the same two); only the distance is counted here.
  */
-export function upcomingWhen(projectedDate: string, today: string): UpcomingWhen {
-  if (projectedDate < today) return { late: true };
-  return { late: false, inDays: Math.round(dayIndex(projectedDate) - dayIndex(today)) };
+export function upcomingWhen(charge: UpcomingCharge, today: string): UpcomingWhen {
+  if (charge.late) return { kind: "late" };
+  if (charge.awaitingCategory) return { kind: "awaiting-category" };
+  return { kind: "on", inDays: Math.round(dayIndex(charge.date) - dayIndex(today)) };
 }
 
 /**
- * A not-late charge's day in words up to a week ahead (Hebrew has a dual for
- * two days); null past that, where the date itself reads better.
+ * A charge's day in words up to a week ahead (Hebrew has a dual for two days);
+ * null otherwise, including a day already passed (the list was judged before
+ * midnight), where the date itself reads better.
  */
 export function relativeDayLabel(inDays: number): string | null {
+  if (inDays < 0) return null;
   if (inDays === 0) return "היום";
   if (inDays === 1) return "מחר";
   if (inDays === 2) return "בעוד יומיים";
@@ -103,15 +102,51 @@ export function moreChargesLabel(hidden: number): string {
 
 export type UpcomingRow = UpcomingCharge & { when: UpcomingWhen };
 
-/** The endpoint's order (earliest first, so late charges lead), capped. */
-export function upcomingList(
-  charges: readonly UpcomingCharge[],
+export type UpcomingGroupView = {
+  key: "this-month" | "later";
+  label: string;
+  /** The whole group's, never just the rows shown. */
+  count: number;
+  total: number;
+  rows: UpcomingRow[];
+};
+
+const GROUP_LABEL: Record<UpcomingGroupView["key"], string> = {
+  "this-month": "עוד החודש",
+  later: "בהמשך",
+};
+
+/**
+ * The section's two groups, this month's first; a group with no charges is
+ * left out. Each keeps the endpoint's order (earliest first, so late charges
+ * lead) and its full count and subtotal. One cap covers both groups, filled
+ * this month first: a group whose rows it hides still shows its heading and
+ * subtotal, and the hidden rows fold into the one "more" link.
+ */
+export function upcomingGroups(
+  forecast: UpcomingForecast,
   today: string,
-): { rows: UpcomingRow[]; hidden: number } {
-  const rows = charges
-    .slice(0, UPCOMING_SHOWN)
-    .map((c) => ({ ...c, when: upcomingWhen(c.projectedDate, today) }));
-  return { rows, hidden: Math.max(0, charges.length - UPCOMING_SHOWN) };
+): { groups: UpcomingGroupView[]; hidden: number } {
+  let room = UPCOMING_SHOWN;
+  let hidden = 0;
+  const groups: UpcomingGroupView[] = [];
+  for (const [key, group] of [
+    ["this-month", forecast.thisMonth],
+    ["later", forecast.later],
+  ] as const) {
+    if (group.charges.length === 0) continue;
+    const shown = group.charges.slice(0, room);
+    room -= shown.length;
+    hidden += group.charges.length - shown.length;
+    groups.push({
+      key,
+      label: GROUP_LABEL[key],
+      count: group.charges.length,
+      total: group.total,
+      rows: shown.map((c) => ({ ...c, when: upcomingWhen(c, today) })),
+    });
+  }
+  return { groups, hidden };
 }
 
 export type BalanceTone = { tone: "unknown" } | { tone: "neutral" | "negative"; balance: number };

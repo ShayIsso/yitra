@@ -17,23 +17,24 @@
  * stored: the import's pending lifecycle already supersedes and sweeps them, so
  * a row beside a same-looking one is a repeat purchase.
  */
-import {
-  computeMonthlySummary,
-  excludeSettlementLumps,
-  outflowContribution,
-  reversedPostingIds,
-  toAgorot,
-  type AnalyticsTransaction,
-  type ReconciliationRole,
-} from "@/lib/analytics";
+import { computeMonthlySummary, outflowContribution, toAgorot } from "@/lib/analytics";
 import { isMonthHistoryComplete } from "@/lib/analytics/history-coverage";
 import { israelCalendarDay } from "@/lib/calendar";
 import { isMonthClosed, monthElapsed, type YearMonth } from "./pace";
+import {
+  countedRows,
+  judgeRecurring,
+  recurringTotal,
+  type DueRecurringCharge,
+  type OutlookRecurringCharge,
+  type OutlookRow,
+} from "./recurring-due";
 import { isSyncStale } from "./staleness";
 import { THIN_HISTORY_MIN_FULL_MONTHS } from "./thin-history";
 
 export { STALE_SYNC_AFTER_MS } from "./staleness";
 export { THIN_HISTORY_MIN_FULL_MONTHS } from "./thin-history";
+export type { DueRecurringCharge, OutlookRecurringCharge, OutlookRow } from "./recurring-due";
 
 /** "Usual month" averages at most this many of the latest complete prior months. */
 export const USUAL_MONTH_SPAN = 3;
@@ -62,41 +63,6 @@ export const SUGGESTED_TARGET_STEPS: readonly { below: number; step: number }[] 
   { below: Infinity, step: 1000 },
 ];
 
-export type OutlookRow = {
-  id: string;
-  /** YYYY-MM-DD, `transactions.date`. */
-  date: string;
-  description: string;
-  chargedAmount: number;
-  /** Pairs a `reversed posting` with its credit. */
-  categoryId: string | null;
-  categoryType: AnalyticsTransaction["categoryType"];
-  reconciliationRole: ReconciliationRole | null;
-};
-
-/** One live recurring series' charge for the month (CONTEXT.md "projected charge"). */
-export type OutlookRecurringCharge = {
-  id: string;
-  /** Expected charge, positive shekels. */
-  amount: number;
-  /** YYYY-MM-DD: the projected date, or the observed one once it posted. */
-  expectedDate: string;
-  /** Posted this month as a row counted in spent. */
-  arrived: boolean;
-  /**
-   * Ids of the month's spend rows the series posted through. A series whose
-   * every posting is a `reversed posting` has not arrived, whatever `arrived`
-   * says. Absent: `arrived` is taken as given (the store always sets it).
-   */
-  postingIds?: readonly string[];
-  /**
-   * Posted this month, but as a row spent doesn't count yet (uncategorized):
-   * still due, never late — the bill came, it just isn't categorized.
-   */
-  awaitingCategory: boolean;
-  cadence: "monthly" | "quarterly" | "annual";
-};
-
 /** A prior month's expenses, computed by the same spend rules as the outlook month. */
 export type PriorMonthExpenses = { month: YearMonth; expenses: number };
 
@@ -124,14 +90,6 @@ export type MonthOutlookInput = {
 };
 
 export type SyncProgress = { running: boolean; banksDone: number; banksTotal: number };
-
-/** A recurring charge once `monthOutlook` has judged its arrival. */
-type JudgedRecurringCharge = Omit<OutlookRecurringCharge, "postingIds">;
-
-export type DueRecurringCharge = JudgedRecurringCharge & {
-  /** Its expected date has passed and it hasn't posted: still owed, any day. */
-  late: boolean;
-};
 
 export type ProjectionBasis = "usual-month" | "this-month-pace";
 
@@ -232,29 +190,6 @@ function isoDay(month: YearMonth, day: number): string {
   return `${monthKey(month)}-${String(day).padStart(2, "0")}`;
 }
 
-/**
- * The month's rows that count, through `throughDate` inclusive: inside the
- * month, not future-dated, and not the flagged settlement lump.
- */
-function countedRows(rows: readonly OutlookRow[], month: YearMonth, throughDate: string) {
-  const prefix = `${monthKey(month)}-`;
-  return excludeSettlementLumps(rows).filter(
-    (r) => r.date.startsWith(prefix) && r.date <= throughDate,
-  );
-}
-
-/**
- * Ids of the month's rows that add to spend: expense-typed and not the flagged
- * lump. A recurring series has arrived only through one of these.
- */
-export function spendRowIds(rows: readonly OutlookRow[]): Set<string> {
-  return new Set(
-    excludeSettlementLumps(rows)
-      .filter((r) => r.categoryType === "expense")
-      .map((r) => r.id),
-  );
-}
-
 /** A whole month by the outlook's rules. */
 function wholeMonthSummary(rows: readonly OutlookRow[], month: YearMonth) {
   const { daysInMonth } = monthElapsed(month, isoDay(month, 1));
@@ -267,39 +202,6 @@ function wholeMonthSummary(rows: readonly OutlookRow[], month: YearMonth) {
  */
 export function outlookMonthExpenses(rows: readonly OutlookRow[], month: YearMonth): number {
   return wholeMonthSummary(rows, month).expenses;
-}
-
-/**
- * Arrival judged against the counted rows (CONTEXT.md "month outlook",
- * "reversed posting"). The store cannot judge it: reversal pairing needs the
- * same counted rows spent is computed from.
- *
- * `arrivedInSpent` is what the arrived charges put in spent, the amount the
- * pace takes out of it. A series with no reversed posting counts its whole
- * amount, as it always has; one that arrived beside a reversed posting counts
- * at most what its unreversed postings hold, so a reversal never zeroes the
- * pace.
- */
-function judgeArrivals(
-  recurring: readonly OutlookRecurringCharge[],
-  counted: readonly OutlookRow[],
-): { recurring: JudgedRecurringCharge[]; arrivedInSpent: number } {
-  const reversed = reversedPostingIds(counted);
-  const outflowById = new Map(counted.map((r) => [r.id, outflowContribution(r.chargedAmount)]));
-  let arrivedInSpent = 0;
-  const judged = recurring.map(({ postingIds = [], ...charge }) => {
-    if (!charge.arrived) return charge;
-    const standing = postingIds.filter((id) => !reversed.has(id));
-    if (standing.length === postingIds.length) {
-      arrivedInSpent += charge.amount;
-      return charge;
-    }
-    if (standing.length === 0) return { ...charge, arrived: false };
-    const held = standing.reduce((sum, id) => sum + (outflowById.get(id) ?? 0), 0);
-    arrivedInSpent += Math.min(charge.amount, held);
-    return charge;
-  });
-  return { recurring: judged, arrivedInSpent };
 }
 
 /**
@@ -398,17 +300,19 @@ function project(args: {
   const spentByDataDay =
     dataDay === null ? 0 : spent - afterDataDay.reduce((sum, amount) => sum + amount, 0);
 
-  const { recurring, arrivedInSpent } = judgeArrivals(
+  const { arrived, due, arrivedInSpent } = judgeRecurring(
     asOfDataDay(args.recurring, counted, dataDate),
     counted.filter((r) => dataDate !== null && r.date <= dataDate),
+    monthEnd,
+    dataDate ?? monthStart,
   );
 
   // Recurring charges are placed on their own dates, so both rates are of
   // variable spend only — rent on day 1 must not be extrapolated across the
   // month. A usual month holds every monthly series once but a quarterly or
   // annual one only now and then, so history sheds monthly charges only.
-  const monthlyRecurring = recurring
-    .filter((c) => c.cadence === "monthly" && (c.arrived || c.expectedDate <= monthEnd))
+  const monthlyRecurring = [...arrived, ...due]
+    .filter((c) => c.cadence === "monthly")
     .reduce((sum, c) => sum + c.amount, 0);
   const paceRate =
     Math.max(0, spentByDataDay - arrivedInSpent) / Math.max(daysWithData, PACE_MIN_DAYS);
@@ -428,8 +332,7 @@ function project(args: {
   // later keeps its date. One that posted after the data day lands too: the
   // floor below keeps its posting from counting twice.
   const landing = new Map<number, number>();
-  for (const c of recurring) {
-    if (c.arrived || c.expectedDate > monthEnd) continue;
+  for (const c of due) {
     const expected = c.expectedDate < monthStart ? 0 : dayOf(c.expectedDate);
     const landDay = Math.min(daysInMonth, Math.max(expected, daysWithData + 1));
     landing.set(landDay, (landing.get(landDay) ?? 0) + c.amount);
@@ -525,11 +428,8 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
   }
 
   const monthEnd = isoDay(month, elapsed.daysInMonth);
-  const { recurring } = judgeArrivals(input.recurring, counted);
-  const dueCharges = recurring
-    .filter((c) => !c.arrived && c.expectedDate <= monthEnd)
-    .map((c) => ({ ...c, late: !c.awaitingCategory && c.expectedDate < today }));
-  const dueRecurring = toAgorot(dueCharges.reduce((sum, c) => sum + c.amount, 0));
+  const { due: dueCharges } = judgeRecurring(input.recurring, counted, monthEnd, today);
+  const dueRecurring = recurringTotal(dueCharges);
 
   const remaining = toAgorot(target - spent - dueRecurring);
   const daysLeft = elapsed.daysInMonth - elapsed.dayOfMonth + 1;

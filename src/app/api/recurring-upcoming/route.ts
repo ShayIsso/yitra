@@ -1,32 +1,14 @@
 import { NextResponse } from "next/server";
-import { drizzleRecurringStore, projectUpcomingCharges } from "@/lib/recurring-detection";
-
-function toIsoDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
+import { getRecurringDueThisMonth } from "@/lib/budgets";
 
 /**
- * The upcoming-charges forecast, derived from liveness evidence (ADR-0012).
- * No date-window query: which series are live and when they next charge is a
- * property of their transactions, not of the stored `next_expected_date`.
+ * The home upcoming-charges section (#353), on the home calendar day: the
+ * recurring charges still due this month, exactly the month outlook's, and
+ * the other live series' next charges within ADR-0012's 31-day horizon. Both
+ * come from the one "due this month" rule, judged on liveness evidence, never
+ * on the stored `next_expected_date`.
  */
 export async function GET() {
-  const [patterns, recentTxns] = await Promise.all([
-    drizzleRecurringStore.getPersistedPatterns(),
-    drizzleRecurringStore.getTransactionsForDetection(),
-  ]);
-
-  const { upcoming, total } = projectUpcomingCharges(patterns, recentTxns, new Date());
-
-  return NextResponse.json({
-    upcoming: upcoming.map((charge) => ({
-      id: charge.patternId,
-      merchant: charge.merchant,
-      displayName: charge.displayName,
-      expectedAmount: charge.expectedAmount,
-      cadence: charge.cadence,
-      projectedDate: toIsoDate(charge.projectedDate),
-    })),
-    total,
-  });
+  const { due, later } = await getRecurringDueThisMonth(new Date());
+  return NextResponse.json({ thisMonth: due, later });
 }
