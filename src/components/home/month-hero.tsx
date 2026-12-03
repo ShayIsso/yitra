@@ -4,6 +4,7 @@ import * as React from "react";
 import { ArrowsClockwiseIcon, WarningCircleIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { monthLabel } from "@/components/reports/format";
+import { EquationSkeleton } from "./hero-states";
 import { swipeStep, type HomeMonth } from "./month";
 
 /**
@@ -79,8 +80,8 @@ function Bone({ className }: { className: string }) {
 
 /**
  * The active state's shape (label, figure, per-day line, as-of line, the
- * equation toggle), line for line in the same type steps, so the swap to
- * content moves nothing below the hero.
+ * equation, the notes toggle), line for line in the same type steps and the
+ * equation's own row, so the swap to content moves nothing below the hero.
  */
 export function HeroBodySkeleton() {
   return (
@@ -97,7 +98,8 @@ export function HeroBodySkeleton() {
       <p className="text-body mt-1">
         <Bone className="w-52" />
       </p>
-      <div className="mt-3 flex min-h-11 items-center">
+      <EquationSkeleton />
+      <div className="mt-2 flex min-h-11 items-center">
         <Bone className="text-body w-28" />
       </div>
     </div>
