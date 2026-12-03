@@ -5,8 +5,9 @@ import {
   forecastGeometry,
   forecastPoint,
   forecastView,
+  forecastWording,
+  pointKind,
   scrubDay,
-  staysUnderSentence,
   targetDistance,
   thinHistoryNeed,
 } from "@/components/home/forecast-view";
@@ -26,6 +27,7 @@ function active(over: Partial<ActiveOutlook> = {}): ActiveOutlook {
     daysLeft: 27,
     perDay: 144.44,
     overBy: null,
+    dataDay: 4,
     projection: {
       total: 5320,
       actual: [200, 450, 700, 900],
@@ -196,6 +198,8 @@ describe("forecastGeometry", () => {
   it("draws day 1's lone point as a dot rather than an empty path", () => {
     const day1 = forecastView(
       active({
+        daysLeft: 30,
+        dataDay: 1,
         projection: {
           total: 3100,
           actual: [200],
@@ -235,7 +239,11 @@ describe("axisTicks", () => {
     const projected = Array.from({ length: days + 1 - today }, (_, i) => 100 * (today + i));
     return axisTicks(
       forecastView(
-        active({ projection: { total: projected[projected.length - 1], actual, projected } }),
+        active({
+          daysLeft: days - today + 1,
+          dataDay: today,
+          projection: { total: projected[projected.length - 1], actual, projected },
+        }),
         NOV,
       )!,
     );
@@ -330,6 +338,10 @@ describe("targetDistance", () => {
     });
   });
 
+  it("shows a sub-shekel overshoot as at least ₪1 over, never ₪0", () => {
+    expect(distance({ target: 5319.8, crossingDate: "2026-11-30" }).amount).toBe(1);
+  });
+
   it("keeps the gap in agorot, free of float noise", () => {
     expect(
       distance({ projection: { ...active().projection!, total: 5320.1 }, target: 6000 }).amount,
@@ -337,9 +349,9 @@ describe("targetDistance", () => {
   });
 });
 
-describe("staysUnderSentence", () => {
+describe("forecastWording's stays-under sentence", () => {
   const sentence = (over: Partial<ActiveOutlook>) =>
-    staysUnderSentence(forecastView(active(over), NOV)!);
+    forecastWording(forecastView(active(over), NOV)!).staysUnder;
 
   it("says this month's pace stays under the target", () => {
     expect(sentence({})).toBe("בקצב הזה תישאר מתחת ליעד");
@@ -357,6 +369,144 @@ describe("staysUnderSentence", () => {
 
   it("has nothing to say when the month is already over, though the outlook names no crossing", () => {
     expect(sentence({ target: 2000, remaining: -100, overBy: 100 })).toBeNull();
+  });
+});
+
+// Synced on the 10th, today is the 16th: days 11–16 have no data yet.
+const stale = () =>
+  forecastView(
+    active({
+      daysLeft: 15,
+      dataDay: 10,
+      projection: {
+        total: 6200,
+        actual: Array.from({ length: 10 }, (_, i) => 200 * (i + 1)),
+        projected: Array.from({ length: 21 }, (_, i) => 2000 + i * 200),
+      },
+    }),
+    NOV,
+  )!;
+
+// Synced before the month began, today is the 3rd: no day has data.
+const unsynced = () =>
+  forecastView(
+    active({
+      daysLeft: 28,
+      dataDay: null,
+      projectionBasis: "usual-month",
+      projection: {
+        total: 6000,
+        actual: [],
+        projected: Array.from({ length: 30 }, (_, i) => 200 * (i + 1)),
+      },
+    }),
+    NOV,
+  )!;
+
+describe("forecast series after a stale sync", () => {
+  it("keeps today on today and ends the data on the data day", () => {
+    expect(stale()).toMatchObject({ today: 16, dataDay: 10, daysInMonth: 30 });
+  });
+
+  it("reads the data day from the actual series", () => {
+    expect(forecastPoint(stale(), 10)).toEqual({ day: 10, amount: 2000, kind: "actual" });
+  });
+
+  it("reads an unsynced day up to today as projected", () => {
+    expect([forecastPoint(stale(), 11), forecastPoint(stale(), 16)]).toEqual([
+      { day: 11, amount: 2200, kind: "projected" },
+      { day: 16, amount: 3200, kind: "projected" },
+    ]);
+  });
+
+  it("ends the actual line on the data day and starts the projected path there", () => {
+    const g = forecastGeometry(stale(), { width: 290, height: 120, top: 10, bottom: 4 });
+    const actualEnd = g.actualPath.split(" ").at(-1)!.slice(1);
+    expect(actualEnd.startsWith(`${g.x(10)},`)).toBe(true);
+    expect(g.projectedPath.startsWith(`M${actualEnd} `)).toBe(true);
+  });
+
+  it("marks today, not the data day, on the axis", () => {
+    expect(axisTicks(stale()).find((t) => t.label === "today")?.at).toBe(16);
+  });
+
+  it("reads today on a plot that has no width yet", () => {
+    expect(dayAtOffset(stale(), 0, 0)).toBe(16);
+  });
+});
+
+describe("forecast series with no data for the month", () => {
+  it("keeps today on today with no data day", () => {
+    expect(unsynced()).toMatchObject({ today: 3, dataDay: null, daysInMonth: 30 });
+  });
+
+  it("reads every day, day 1 included, as projected", () => {
+    expect([forecastPoint(unsynced(), 1), forecastPoint(unsynced(), 3)]).toEqual([
+      { day: 1, amount: 200, kind: "projected" },
+      { day: 3, amount: 600, kind: "projected" },
+    ]);
+  });
+
+  it("draws no actual line and starts the projected path on day 1", () => {
+    const g = forecastGeometry(unsynced(), { width: 290, height: 120, top: 10, bottom: 4 });
+    expect(g.actualPath).toBe("");
+    expect(g.projectedPath.startsWith(`M${g.x(1)},`)).toBe(true);
+  });
+});
+
+describe("forecastWording", () => {
+  it("names a pace projection a forecast", () => {
+    expect(forecastWording(forecastView(active(), NOV)!)).toEqual({
+      mark: "צפי",
+      end: "צפי לסוף החודש",
+      crossing: null,
+      staysUnder: "בקצב הזה תישאר מתחת ליעד",
+    });
+  });
+
+  it("names a history projection the usual month", () => {
+    expect(forecastWording(unsynced())).toEqual({
+      mark: "החודש הרגיל שלך",
+      end: "סוף החודש, לפי החודש הרגיל שלך",
+      crossing: null,
+      staysUnder: "לפי החודש הרגיל שלך, תישאר מתחת ליעד",
+    });
+  });
+
+  it("dates a crossing still ahead", () => {
+    const view = forecastView(active({ crossingDate: "2026-11-23" }), NOV)!;
+    expect(forecastWording(view).crossing).toBe("בקצב הזה היעד ייחצה ב־23 בנובמבר");
+  });
+
+  it("dates a crossing ahead on the usual month's basis", () => {
+    const view = forecastView(
+      active({ crossingDate: "2026-11-23", projectionBasis: "usual-month" }),
+      NOV,
+    )!;
+    expect(forecastWording(view).crossing).toBe("לפי החודש הרגיל שלך, היעד ייחצה ב־23 בנובמבר");
+  });
+
+  it("words a crossing on an unsynced day before today as possibly already passed, undated", () => {
+    const view = { ...stale(), crossingDay: 13, atRisk: true };
+    expect(forecastWording(view).crossing).toBe("בקצב הזה ייתכן שהיעד כבר נחצה מאז הסנכרון האחרון");
+  });
+
+  it("words a crossing today as possibly already passed", () => {
+    const view = { ...unsynced(), crossingDay: 3, atRisk: true };
+    expect(forecastWording(view).crossing).toBe(
+      "לפי החודש הרגיל שלך, ייתכן שהיעד כבר נחצה מאז הסנכרון האחרון",
+    );
+  });
+});
+
+describe("pointKind", () => {
+  it("announces a day with data as actual", () => {
+    expect(pointKind(stale(), forecastPoint(stale(), 10))).toBe("בפועל");
+  });
+
+  it("announces an unsynced day by the projection's name", () => {
+    expect(pointKind(stale(), forecastPoint(stale(), 12))).toBe("צפי");
+    expect(pointKind(unsynced(), forecastPoint(unsynced(), 2))).toBe("החודש הרגיל שלך");
   });
 });
 

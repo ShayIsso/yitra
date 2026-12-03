@@ -415,10 +415,10 @@ function HeroBody({
       return <ThinHistoryBody outlook={o} nowMs={nowMs} onSetTarget={onSetTarget} />;
     case "active":
       return forecast === null ? (
-        <ActiveBody outlook={o} nowMs={nowMs} />
+        <ActiveBody outlook={o} month={month} nowMs={nowMs} />
       ) : (
         <HeroColumns
-          start={<ActiveBody outlook={o} nowMs={nowMs} />}
+          start={<ActiveBody outlook={o} month={month} nowMs={nowMs} />}
           end={<HeroForecast view={forecast} busy={busy} />}
         />
       );

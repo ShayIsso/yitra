@@ -9,11 +9,13 @@ import { cn } from "@/lib/utils";
 import {
   axisTicks,
   dayAtOffset,
+  dayLabel,
   forecastGeometry,
   forecastPoint,
   forecastView,
+  forecastWording,
+  pointKind,
   scrubDay,
-  staysUnderSentence,
   targetDistance,
   thinHistoryNeed,
   type AxisTick,
@@ -21,7 +23,7 @@ import {
   type ForecastView,
 } from "./forecast-view";
 import { HeroBone } from "./hero-states";
-import { monthName, type HomeMonth } from "./month";
+import type { HomeMonth } from "./month";
 import type { ActiveOutlook, OutlookOf } from "./outlook-view";
 
 /*
@@ -80,24 +82,6 @@ const INK = {
 } as const satisfies Record<Surface, Record<string, string>>;
 
 type Ink = (typeof INK)[Surface];
-
-/** Early in the month the projection is mostly history: it is named so, not a prediction. */
-const BASIS_COPY = {
-  "this-month-pace": { mark: "צפי", crossing: "בקצב הזה", end: "צפי לסוף החודש" },
-  "usual-month": {
-    mark: "החודש הרגיל שלך",
-    crossing: "לפי החודש הרגיל שלך,",
-    end: "סוף החודש, לפי החודש הרגיל שלך",
-  },
-} as const;
-
-function dayLabel(day: number, month: HomeMonth): string {
-  return `${day} ב${monthName(month)}`;
-}
-
-function pointKind(point: ForecastPoint, basis: ForecastView["basis"]): string {
-  return point.kind === "actual" ? "בפועל" : BASIS_COPY[basis].mark;
-}
 
 /**
  * The forecast section for an outlook that can have one: active, or thin
@@ -250,24 +234,21 @@ function Forecast({
   }
   const readoutId = React.useId();
   const point = forecastPoint(view, scrubbed ?? view.today);
-  const copy = BASIS_COPY[view.basis];
+  const wording = forecastWording(view);
   const ink = INK[surface];
   const hero = surface === "hero";
-  const staysUnder = staysUnderSentence(view);
 
   return (
     <>
       {header}
 
-      {view.crossingDay !== null ? (
+      {wording.crossing !== null ? (
         <p className="text-body flex items-start gap-2 text-pretty">
           <WarningCircleIcon weight="fill" className={cn("mt-0.5 size-4 shrink-0", ink.warning)} />
-          <span>
-            {copy.crossing} היעד ייחצה ב־{dayLabel(view.crossingDay, view.month)}
-          </span>
+          <span>{wording.crossing}</span>
         </p>
-      ) : staysUnder !== null ? (
-        <p className={cn("text-body text-pretty", ink.muted)}>{staysUnder}</p>
+      ) : wording.staysUnder !== null ? (
+        <p className={cn("text-body text-pretty", ink.muted)}>{wording.staysUnder}</p>
       ) : (
         // An already-over month has no sentence here: the hero's figure says it.
         hero && <p aria-hidden="true" className={cn("text-body", SENTENCE_LINE)} />
@@ -276,8 +257,8 @@ function Forecast({
       <div id={readoutId} className="flex flex-col">
         <p className={cn("text-caption", ink.muted)}>
           {scrubbed === null
-            ? copy.end
-            : `${dayLabel(scrubbed, view.month)} · ${pointKind(point, view.basis)}`}
+            ? wording.end
+            : `${dayLabel(scrubbed, view.month)} · ${pointKind(view, point)}`}
         </p>
         <p className="text-lead font-semibold">
           {scrubbed === null ? (
@@ -363,7 +344,7 @@ function Plot({
         aria-valuemin={1}
         aria-valuemax={view.daysInMonth}
         aria-valuenow={point.day}
-        aria-valuetext={`${dayLabel(point.day, view.month)}: ${formatAmount(point.amount, "ILS", 0)}, ${pointKind(point, view.basis)}`}
+        aria-valuetext={`${dayLabel(point.day, view.month)}: ${formatAmount(point.amount, "ILS", 0)}, ${pointKind(view, point)}`}
         onKeyDown={(e) => {
           const next = scrubDay(view, scrubbed ?? view.today, e);
           if (next === null) return;
@@ -505,7 +486,7 @@ function Legend({ view, ink }: { view: ForecastView; ink: Ink }) {
             view.atRisk ? ink.projectedAtRiskSwatch : ink.projectedSwatch,
           )}
         />
-        {BASIS_COPY[view.basis].mark}
+        {forecastWording(view).mark}
       </li>
       <li className="flex items-center gap-1.5">
         <Swatch className={cn("border-dashed", ink.targetSwatch)} />
