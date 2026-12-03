@@ -4,6 +4,13 @@ import * as React from "react";
 import { ArrowsClockwiseIcon, WarningCircleIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { monthLabel } from "@/components/reports/format";
+import {
+  EQUATION_BREAK,
+  EQUATION_BREAK_BEFORE,
+  EQUATION_CHIP,
+  EQUATION_ROW,
+  EQUATION_TERM,
+} from "./hero-states";
 import { swipeStep, type HomeMonth } from "./month";
 
 /**
@@ -77,10 +84,14 @@ function Bone({ className }: { className: string }) {
   );
 }
 
+/** Chip-width placeholders in the equation's order: יעד, יצא, קבועים (with its count), נשאר. */
+const CHIP_BONES = ["w-26", "w-24", "w-28", "w-26"];
+
 /**
  * The active state's shape (label, figure, per-day line, as-of line, the
- * equation toggle), line for line in the same type steps, so the swap to
- * content moves nothing below the hero.
+ * equation chips, the notes toggle), line for line in the same type steps and
+ * the equation's own row geometry, so the swap to content moves nothing below
+ * the hero.
  */
 export function HeroBodySkeleton() {
   return (
@@ -97,7 +108,21 @@ export function HeroBodySkeleton() {
       <p className="text-body mt-1">
         <Bone className="w-52" />
       </p>
-      <div className="mt-3 flex min-h-11 items-center">
+      <div className={EQUATION_ROW}>
+        {CHIP_BONES.map((width, i) => (
+          <React.Fragment key={i}>
+            {i === EQUATION_BREAK_BEFORE && <span className={EQUATION_BREAK} />}
+            <span className={EQUATION_TERM}>
+              {i > 0 && <span className="invisible">−</span>}
+              <span className={cn(EQUATION_CHIP, "bg-hero-foreground/10 animate-pulse", width)}>
+                <span className="text-caption">&nbsp;</span>
+                <span className="text-body font-semibold">&nbsp;</span>
+              </span>
+            </span>
+          </React.Fragment>
+        ))}
+      </div>
+      <div className="mt-2 flex min-h-11 items-center">
         <Bone className="text-body w-28" />
       </div>
     </div>

@@ -48,7 +48,11 @@ function Figure({ amount, children }: { amount: number; children?: React.ReactNo
 }
 
 function Label({ children }: { children: React.ReactNode }) {
-  return <div className="text-lead flex min-h-7 items-center gap-2 font-medium">{children}</div>;
+  return (
+    <div className="text-lead flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+      {children}
+    </div>
+  );
 }
 
 function AsOf({ asOf, nowMs }: { asOf: string; nowMs: number }) {
@@ -74,14 +78,60 @@ const TERM_LABEL: Record<EquationTerm["term"], string> = {
   remaining: "נשאר",
 };
 
-function Equation({ outlook }: { outlook: ActiveOutlook }) {
+/*
+ * The equation row's geometry, shared with the hero skeleton so the swap to
+ * content moves nothing. Below `sm` the row always breaks before קבועים: two
+ * rows whatever the amounts' widths, which the skeleton can't know. The
+ * break's own empty line takes a row gap, hence the halved gap there.
+ */
+export const EQUATION_ROW = "mt-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-y-2";
+export const EQUATION_BREAK = "h-0 basis-full sm:hidden";
+export const EQUATION_BREAK_BEFORE = 2;
+export const EQUATION_TERM = "flex items-center gap-1.5";
+// Tight enough that two five-digit terms share a row at 360px.
+export const EQUATION_CHIP = "flex items-baseline gap-1 rounded-full px-2.5 py-1";
+
+/** Always on view (#363): the figure is read against the terms it came from. */
+function Equation({ terms }: { terms: EquationTerm[] }) {
+  return (
+    <ol aria-label="יעד פחות יצא פחות קבועים שווה נשאר" className={EQUATION_ROW}>
+      {terms.map((t, i) => (
+        <React.Fragment key={t.term}>
+          {i === EQUATION_BREAK_BEFORE && <li aria-hidden="true" className={EQUATION_BREAK} />}
+          <li className={EQUATION_TERM}>
+            {i > 0 && (
+              <span aria-hidden="true" className="text-hero-muted">
+                {t.term === "remaining" ? "=" : "−"}
+              </span>
+            )}
+            <span
+              className={cn(
+                EQUATION_CHIP,
+                t.term === "remaining"
+                  ? "bg-hero-foreground/15 ring-hero-foreground/25 ring-1"
+                  : "bg-hero-foreground/10",
+              )}
+            >
+              <span className={cn("text-caption", t.term !== "remaining" && "text-hero-muted")}>
+                {TERM_LABEL[t.term]}
+                {t.term === "due" && t.count > 0 && ` (${t.count})`}
+              </span>
+              <HeroAmount amount={t.amount} className="text-body font-semibold" />
+            </span>
+          </li>
+        </React.Fragment>
+      ))}
+    </ol>
+  );
+}
+
+function EquationNotes({ terms }: { terms: EquationTerm[] }) {
   const [open, setOpen] = React.useState(false);
   const regionId = React.useId();
-  const terms = equationTerms(outlook);
   const due = terms.find((t) => t.term === "due");
 
   return (
-    <div className="mt-3">
+    <div className="mt-2">
       <button
         type="button"
         aria-expanded={open}
@@ -97,57 +147,36 @@ function Equation({ outlook }: { outlook: ActiveOutlook }) {
           )}
         />
       </button>
-      <div id={regionId} hidden={!open} className="mt-2">
-        <ol
-          aria-label="יעד פחות יצא פחות קבועים שווה נשאר"
-          className="flex flex-wrap items-center gap-x-1.5 gap-y-2"
-        >
-          {terms.map((t, i) => (
-            <li key={t.term} className="flex items-center gap-1.5">
-              {i > 0 && (
-                <span aria-hidden="true" className="text-hero-muted">
-                  {t.term === "remaining" ? "=" : "−"}
-                </span>
-              )}
-              <span
-                className={cn(
-                  "flex items-baseline gap-1.5 rounded-full px-3 py-1",
-                  t.term === "remaining"
-                    ? "bg-hero-foreground/15 ring-hero-foreground/25 ring-1"
-                    : "bg-hero-foreground/10",
-                )}
-              >
-                <span className={cn("text-caption", t.term !== "remaining" && "text-hero-muted")}>
-                  {TERM_LABEL[t.term]}
-                  {t.term === "due" && t.count > 0 && ` (${t.count})`}
-                </span>
-                <HeroAmount amount={t.amount} className="text-body font-semibold" />
-              </span>
-            </li>
-          ))}
-        </ol>
-        <ul className="text-hero-muted text-caption mt-3 flex max-w-prose list-none flex-col gap-1 text-pretty">
-          <li>
-            יצא: הוצאות נטו שדווחו עד הסנכרון האחרון. לא כולל תנועות עם תאריך עתידי ולא את חיוב
-            כרטיס האשראי החודשי המרוכז, שהתנועות שלו כבר נספרות אחת אחת.
-          </li>
-          <li>
-            קבועים: חיובים קבועים שעוד צפויים החודש
-            {due && due.term === "due" && due.late > 0 && `, כולל ${due.late} שמאחרים להגיע`}.
-          </li>
-        </ul>
-      </div>
+      <ul
+        id={regionId}
+        hidden={!open}
+        className="text-hero-muted text-caption mt-2 flex max-w-prose list-none flex-col gap-1 text-pretty"
+      >
+        <li>
+          יצא: הוצאות נטו שדווחו עד הסנכרון האחרון. לא כולל תנועות עם תאריך עתידי ולא את חיוב כרטיס
+          האשראי החודשי המרוכז, שהתנועות שלו כבר נספרות אחת אחת.
+        </li>
+        <li>
+          קבועים: חיובים קבועים שעוד צפויים החודש
+          {due && due.term === "due" && due.late > 0 && `, כולל ${due.late} שמאחרים להגיע`}.
+        </li>
+      </ul>
     </div>
   );
 }
 
+/**
+ * The active month's whole answer (figure, equation, notes) as one block, so
+ * it can sit in a column of the hero as well as fill it.
+ */
 export function ActiveBody({ outlook, nowMs }: { outlook: ActiveOutlook; nowMs: number }) {
   const over = outlook.overBy !== null;
+  const terms = equationTerms(outlook);
   return (
     <div className="flex flex-col">
       <Label>
         {over && <WarningCircleIcon weight="fill" className="size-5" />}
-        {over ? "חרגת מהיעד החודש" : "נשאר לך החודש"}
+        {over ? "חרגת מהיעד החודש" : "נשאר מיעד ההוצאות"}
         <EstimateTag />
       </Label>
       {over ? (
@@ -170,7 +199,8 @@ export function ActiveBody({ outlook, nowMs }: { outlook: ActiveOutlook; nowMs: 
         )}
       </p>
       <AsOf asOf={outlook.asOf} nowMs={nowMs} />
-      <Equation outlook={outlook} />
+      <Equation terms={terms} />
+      <EquationNotes terms={terms} />
     </div>
   );
 }
@@ -184,7 +214,8 @@ function SpentSoFar({ spent }: { spent: number }) {
   );
 }
 
-const NO_TARGET_NOTE = "עוד אין יעד הוצאות חודשי. עם יעד אפשר לראות כמה נשאר לך החודש.";
+const WITH_A_TARGET = "עם יעד אפשר לראות כמה נשאר מיעד ההוצאות.";
+const NO_TARGET_NOTE = `עוד אין יעד הוצאות חודשי. ${WITH_A_TARGET}`;
 
 const NOTE =
   "bg-hero-foreground/10 mt-5 flex flex-col gap-3 rounded-xl p-4 sm:flex-row sm:items-center sm:justify-between";
@@ -212,8 +243,8 @@ export function NoTargetBody({
           {outlook.suggestedTarget !== null ? (
             <>
               עוד אין יעד הוצאות חודשי. לפי החודשים האחרונים, יעד של{" "}
-              <HeroAmount amount={outlook.suggestedTarget} className="font-semibold" /> נראה מתאים.
-              עם יעד אפשר לראות כמה נשאר לך החודש.
+              <HeroAmount amount={outlook.suggestedTarget} className="font-semibold" /> נראה מתאים.{" "}
+              {WITH_A_TARGET}
             </>
           ) : (
             NO_TARGET_NOTE
