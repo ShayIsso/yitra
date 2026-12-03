@@ -323,6 +323,13 @@ describe("targetDistance", () => {
     expect(distance({ target: 5320.4 })).toEqual({ side: "on", amount: 0, words: "בדיוק ביעד" });
   });
 
+  it("calls any overshoot over, as the crossing does", () => {
+    expect(distance({ target: 5319.8, crossingDate: "2026-11-30" })).toMatchObject({
+      side: "over",
+      words: "מעל היעד",
+    });
+  });
+
   it("keeps the gap in agorot, free of float noise", () => {
     expect(
       distance({ projection: { ...active().projection!, total: 5320.1 }, target: 6000 }).amount,

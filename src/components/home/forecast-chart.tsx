@@ -51,6 +51,7 @@ const INK = {
     ring: "focus-visible:ring-ring/50",
     actual: "var(--foreground)",
     target: "var(--muted-foreground)",
+    guide: "var(--muted-foreground)",
     projected: "var(--primary)",
     projectedAtRisk: "var(--attention-text)",
     marker: "var(--card)",
@@ -67,6 +68,7 @@ const INK = {
     ring: "focus-visible:ring-hero-foreground/60",
     actual: "var(--hero-foreground)",
     target: "var(--hero-muted)",
+    guide: "var(--hero-muted)",
     projected: "var(--hero-foreground)",
     projectedAtRisk: "var(--hero-foreground)",
     marker: "var(--hero)",
@@ -189,7 +191,7 @@ export function HeroForecastSkeleton() {
         </p>
       </div>
       <div className="flex flex-col gap-1.5">
-        <div className={cn("bg-hero-foreground/10 animate-pulse rounded-lg", PLOT_HEIGHT.hero)} />
+        <HeroBone className={cn("block", PLOT_HEIGHT.hero)} />
         <div className="h-4" />
       </div>
     </div>
@@ -199,7 +201,7 @@ export function HeroForecastSkeleton() {
 const FORECAST_TITLE = "לאן החודש הולך";
 
 /** One body line, held even when there is no sentence (an already-over month) so the column keeps its height. */
-const SENTENCE_LINE = "min-h-[1.375rem]";
+const SENTENCE_LINE = "min-h-lh";
 
 const PLOT_HEIGHT: Record<Surface, string> = { card: "h-28 sm:h-36", hero: "h-36" };
 
@@ -441,7 +443,7 @@ function Plot({
                   x2={geometry.x(scrubbed)}
                   y1={0}
                   y2={height}
-                  stroke={ink.target}
+                  stroke={ink.guide}
                   strokeWidth={1}
                 />
                 <circle

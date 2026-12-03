@@ -173,7 +173,11 @@ export function axisTicks(v: ForecastView): AxisTick[] {
 }
 
 export type TargetDistance = {
-  /** "on" when the gap rounds to no whole shekel, as every forecast figure is shown. */
+  /**
+   * "on" when a month-end at or under the target misses it by less than a
+   * whole shekel, as every forecast figure is shown. Any overshoot is "over":
+   * it is a crossing (`crossingDate` counts any amount above the target).
+   */
   side: "under" | "over" | "on";
   /** The gap's size; its side is told in `words`, never by sign or colour alone. */
   amount: number;
@@ -189,7 +193,7 @@ const SIDE_WORDS: Record<TargetDistance["side"], string> = {
 /** How far from the target the month lands (#366). */
 export function targetDistance(v: ForecastView): TargetDistance {
   const gap = Math.round((v.total - v.target) * 100) / 100;
-  const side = Math.round(gap) === 0 ? "on" : gap > 0 ? "over" : "under";
+  const side = gap > 0 ? "over" : Math.round(gap) === 0 ? "on" : "under";
   return { side, amount: side === "on" ? 0 : Math.abs(gap), words: SIDE_WORDS[side] };
 }
 
