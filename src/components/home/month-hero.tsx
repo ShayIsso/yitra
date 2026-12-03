@@ -4,7 +4,8 @@ import * as React from "react";
 import { ArrowsClockwiseIcon, WarningCircleIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { monthLabel } from "@/components/reports/format";
-import { EquationSkeleton } from "./hero-states";
+import { HeroForecastSkeleton } from "./forecast-chart";
+import { EquationSkeleton, HeroBone } from "./hero-states";
 import { swipeStep, type HomeMonth } from "./month";
 
 /**
@@ -69,38 +70,48 @@ export function MonthHero({
   );
 }
 
-/** A text-height placeholder: an nbsp in the real type step, so the line box matches exactly. */
-function Bone({ className }: { className: string }) {
+/**
+ * From `lg` the active hero sets its answer and the month forecast side by
+ * side, about 5 : 7 with a hairline between (#366); below it `end` is not
+ * drawn and the forecast stays a card under the hero.
+ */
+export function HeroColumns({ start, end }: { start: React.ReactNode; end: React.ReactNode }) {
   return (
-    <span className={cn("bg-hero-foreground/10 inline-block animate-pulse rounded-lg", className)}>
-      &nbsp;
-    </span>
+    <div className="lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-8">
+      <div className="min-w-0">{start}</div>
+      <div className="border-hero-foreground/15 hidden min-w-0 border-s ps-8 lg:block">{end}</div>
+    </div>
   );
 }
 
 /**
  * The active state's shape (label, figure, per-day line, as-of line, the
- * equation, the notes toggle), line for line in the same type steps and the
- * equation's own row, so the swap to content moves nothing below the hero.
+ * equation, the notes toggle; from `lg` the forecast beside them), line for
+ * line in the same type steps and the equation's own row, so the swap to
+ * content moves nothing below the hero.
  */
 export function HeroBodySkeleton() {
+  return <HeroColumns start={<ActiveBodySkeleton />} end={<HeroForecastSkeleton />} />;
+}
+
+function ActiveBodySkeleton() {
   return (
     <div aria-hidden="true" className="flex flex-col">
       <div className="text-lead flex min-h-7 items-center">
-        <Bone className="w-32" />
+        <HeroBone className="w-32" />
       </div>
       <p className="text-display mt-2">
-        <Bone className="w-56 max-w-full" />
+        <HeroBone className="w-56 max-w-full" />
       </p>
       <p className="text-lead mt-3">
-        <Bone className="w-44" />
+        <HeroBone className="w-44" />
       </p>
       <p className="text-body mt-1">
-        <Bone className="w-52" />
+        <HeroBone className="w-52" />
       </p>
       <EquationSkeleton />
       <div className="mt-2 flex min-h-11 items-center">
-        <Bone className="text-body w-28" />
+        <HeroBone className="text-body w-28" />
       </div>
     </div>
   );

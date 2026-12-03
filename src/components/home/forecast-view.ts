@@ -3,7 +3,9 @@ import type { ActiveOutlook } from "./outlook-view";
 
 /**
  * The month forecast chart's reading of an active outlook (#318). It picks
- * and indexes the series `monthOutlook` returned; it never computes money.
+ * and indexes the series `monthOutlook` returned; the one figure it derives is
+ * the month-end's distance from the target (`targetDistance`), so no
+ * component ever subtracts money.
  */
 export type ForecastView = {
   month: HomeMonth;
@@ -74,11 +76,17 @@ export function dayLabel(day: number, month: HomeMonth): string {
 
 /** Early in the month the projection is mostly history: it is named so, not a prediction. */
 const BASIS_COPY = {
-  "this-month-pace": { mark: "צפי", crossing: "בקצב הזה", end: "צפי לסוף החודש" },
+  "this-month-pace": {
+    mark: "צפי",
+    crossing: "בקצב הזה",
+    end: "צפי לסוף החודש",
+    staysUnder: "בקצב הזה תישאר מתחת ליעד",
+  },
   "usual-month": {
     mark: "החודש הרגיל שלך",
     crossing: "לפי החודש הרגיל שלך,",
     end: "סוף החודש, לפי החודש הרגיל שלך",
+    staysUnder: "לפי החודש הרגיל שלך, תישאר מתחת ליעד",
   },
 } as const;
 
@@ -89,6 +97,13 @@ export type ForecastWording = {
   end: string;
   /** The crossing sentence, or null when the projection doesn't cross. */
   crossing: string | null;
+  /**
+   * The sentence for a projection that never exceeds the target (#366), or
+   * null. Keyed on `atRisk`, not on a missing crossing: an already-over month
+   * has no crossing date either (`monthOutlook` drops it as a restated
+   * overage), and it gets neither sentence.
+   */
+  staysUnder: string | null;
 };
 
 /**
@@ -105,7 +120,12 @@ export function forecastWording(v: ForecastView): ForecastWording {
       : v.crossingDay <= v.today
         ? `${copy.crossing} ייתכן שהיעד כבר נחצה מאז הסנכרון האחרון`
         : `${copy.crossing} היעד ייחצה ב־${dayLabel(v.crossingDay, v.month)}`;
-  return { mark: copy.mark, end: copy.end, crossing };
+  return {
+    mark: copy.mark,
+    end: copy.end,
+    crossing,
+    staysUnder: v.atRisk ? null : copy.staysUnder,
+  };
 }
 
 /** What a scrubbed point is: observed, or the projection by its basis' name. */
@@ -226,6 +246,35 @@ export function axisTicks(v: ForecastView): AxisTick[] {
     ticks.push({ at: today, label: "today", align });
   }
   return ticks;
+}
+
+export type TargetDistance = {
+  /**
+   * "on" when a month-end at or under the target misses it by less than a
+   * whole shekel, as every forecast figure is shown. Any overshoot is "over":
+   * it is a crossing (`crossingDate` counts any amount above the target).
+   */
+  side: "under" | "over" | "on";
+  /**
+   * The gap's size; its side is told in `words`, never by sign or colour
+   * alone. An overshoot shows at least ₪1, so "over" never reads ₪0.
+   */
+  amount: number;
+  words: string;
+};
+
+const SIDE_WORDS: Record<TargetDistance["side"], string> = {
+  under: "מתחת ליעד",
+  over: "מעל היעד",
+  on: "בדיוק ביעד",
+};
+
+/** How far from the target the month lands (#366). */
+export function targetDistance(v: ForecastView): TargetDistance {
+  const gap = Math.round((v.total - v.target) * 100) / 100;
+  const side = gap > 0 ? "over" : Math.round(gap) === 0 ? "on" : "under";
+  const amount = side === "on" ? 0 : side === "over" ? Math.max(1, gap) : -gap;
+  return { side, amount, words: SIDE_WORDS[side] };
 }
 
 /** How much history a projection needs, in words (`THIN_HISTORY_MIN_FULL_MONTHS`). */

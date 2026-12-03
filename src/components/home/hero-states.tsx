@@ -81,20 +81,30 @@ const TERM_LABEL: Record<EquationTerm["term"], string> = {
 
 type Term = EquationTerm["term"];
 
+/** A text-height placeholder on the hero: an nbsp in the real type step, so the line box matches exactly. */
+export function HeroBone({ className }: { className: string }) {
+  return (
+    <span className={cn("bg-hero-foreground/10 inline-block animate-pulse rounded-lg", className)}>
+      &nbsp;
+    </span>
+  );
+}
+
 /*
  * The equation and its skeleton share this row, so the swap to content moves
- * nothing. Below `sm` the row always breaks before קבועים: two rows whatever
- * the amounts' widths, which the skeleton can't know. The break's own empty
- * line takes a row gap, hence the halved gap there.
+ * nothing. Below `sm`, and from `lg` where the hero's start column is narrow
+ * again (#366), the row always breaks before קבועים: two rows whatever the
+ * amounts' widths, which the skeleton can't know. The break's own empty line
+ * takes a row gap, hence the halved gap there.
  */
-const EQUATION_ROW = "mt-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-y-2";
+const EQUATION_ROW = "mt-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-y-2 lg:gap-y-1";
 // Tight enough that two five-digit terms share a row at 360px.
 const EQUATION_PILL = "flex items-baseline gap-1 rounded-full px-2.5 py-1";
 
 function TermSlot({ term, pill }: { term: Term; pill: React.ReactNode }) {
   return (
     <>
-      {term === "due" && <li aria-hidden="true" className="h-0 basis-full sm:hidden" />}
+      {term === "due" && <li aria-hidden="true" className="h-0 basis-full sm:hidden lg:block" />}
       <li className="flex items-center gap-1.5">
         {term !== "target" && (
           <span aria-hidden="true" className="text-hero-muted">
@@ -207,7 +217,7 @@ function EquationNotes({ terms }: { terms: EquationTerm[] }) {
   );
 }
 
-/** The active month's whole answer (figure, equation, notes) as one block (#366 sets it in a column). */
+/** The active month's whole answer (figure, equation, notes) as one block; from `lg` the hero's start column. */
 export function ActiveBody({
   outlook,
   month,
