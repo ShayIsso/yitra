@@ -21,20 +21,18 @@ import { computeMonthlySummary, outflowContribution, toAgorot } from "@/lib/anal
 import { isMonthHistoryComplete } from "@/lib/analytics/history-coverage";
 import { israelCalendarDay } from "@/lib/calendar";
 import { isMonthClosed, monthElapsed, type YearMonth } from "./pace";
+import { countedRows, type OutlookRow } from "./outlook-rows";
 import {
-  countedRows,
   judgeRecurring,
   recurringTotal,
   type DueRecurringCharge,
   type OutlookRecurringCharge,
-  type OutlookRow,
 } from "./recurring-due";
 import { isSyncStale } from "./staleness";
 import { THIN_HISTORY_MIN_FULL_MONTHS } from "./thin-history";
 
 export { STALE_SYNC_AFTER_MS } from "./staleness";
 export { THIN_HISTORY_MIN_FULL_MONTHS } from "./thin-history";
-export type { DueRecurringCharge, OutlookRecurringCharge, OutlookRow } from "./recurring-due";
 
 /** "Usual month" averages at most this many of the latest complete prior months. */
 export const USUAL_MONTH_SPAN = 3;

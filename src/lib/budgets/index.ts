@@ -67,9 +67,8 @@ export {
   THIN_HISTORY_MIN_FULL_MONTHS,
   type MonthOutlook,
   type MonthOutlookInput,
-  type OutlookRecurringCharge,
-  type OutlookRow,
 } from "./outlook";
+export type { OutlookRow } from "./outlook-rows";
 export {
   getMonthOutlookWithStore,
   type MonthOutlookStore,
@@ -78,6 +77,7 @@ export {
 export {
   recurringDueThisMonth,
   type DueRecurringCharge,
+  type OutlookRecurringCharge,
   type RecurringDueInput,
   type RecurringDueThisMonth,
   type RecurringGroup,

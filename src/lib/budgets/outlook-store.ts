@@ -12,9 +12,9 @@ import {
   monthOutlook,
   outlookMonthExpenses,
   type MonthOutlook,
-  type OutlookRow,
   type PriorMonthExpenses,
 } from "./outlook";
+import type { OutlookRow } from "./outlook-rows";
 import type { YearMonth } from "./pace";
 import { recurringDueThisMonth } from "./recurring-due";
 

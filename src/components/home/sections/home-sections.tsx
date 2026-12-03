@@ -15,12 +15,13 @@ import { BudgetsSection, type BudgetsSummary } from "./budgets-section";
 import { GoalsSection, type GoalsLadder } from "./goals-section";
 import { ANY_MONTH, useSectionLoad } from "./load";
 import { MerchantsSection } from "./merchants-section";
-import { UpcomingSection, type UpcomingForecast } from "./upcoming-section";
+import { UpcomingSection } from "./upcoming-section";
 import {
   expectsOnboarding,
   onboardingBalances,
   onboardingFacts,
   type AttentionCounts,
+  type UpcomingForecast,
 } from "./view";
 
 type BudgetsSummaryResponse = BudgetsSummary & { monthlyTargets: MonthlyTargetsData };

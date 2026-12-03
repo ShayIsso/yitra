@@ -6,7 +6,6 @@
  * through all three real entry points; only the DB reads are faked.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import type { OutlookRow } from "@/lib/budgets";
 import {
   WORLDS,
   debit,
@@ -67,11 +66,9 @@ type Group = { charges: { id: string }[]; total: number };
 
 /** The month outlook over the world, through its real store seam; a target so it reaches `active`. */
 function outlookStore(w: RecurringWorld): MonthOutlookStore {
-  const prefix = (m: { year: number; month: number }) =>
-    `${m.year}-${String(m.month).padStart(2, "0")}-`;
   return {
     async loadMonth(month) {
-      return w.rows.filter((r: OutlookRow) => r.date.startsWith(prefix(month)));
+      return monthRows(w, month);
     },
     async accountHistoryStarts() {
       return [{ credentialId: "cred-bank", earliest: "2024-01-01" }];

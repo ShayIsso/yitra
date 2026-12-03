@@ -8,15 +8,7 @@
  * Server-only: it reads the analytics and recurring-detection indexes, which
  * pull the DB client. Client code may import its types, never its values.
  */
-import {
-  excludeSettlementLumps,
-  monthDateRange,
-  outflowContribution,
-  reversedPostingIds,
-  toAgorot,
-  type AnalyticsTransaction,
-  type ReconciliationRole,
-} from "@/lib/analytics";
+import { monthDateRange, outflowContribution, reversedPostingIds, toAgorot } from "@/lib/analytics";
 import {
   DEFAULT_HORIZON_DAYS,
   projectSeries,
@@ -25,19 +17,8 @@ import {
   type PersistedRecurringPattern,
 } from "@/lib/recurring-detection";
 import { merchantKey, sameMerchant } from "@/lib/transaction-matching";
+import { countedRows, spendRowIds, type OutlookRow } from "./outlook-rows";
 import type { YearMonth } from "./pace";
-
-export type OutlookRow = {
-  id: string;
-  /** YYYY-MM-DD, `transactions.date`. */
-  date: string;
-  description: string;
-  chargedAmount: number;
-  /** Pairs a `reversed posting` with its credit. */
-  categoryId: string | null;
-  categoryType: AnalyticsTransaction["categoryType"];
-  reconciliationRole: ReconciliationRole | null;
-};
 
 /** One live recurring series' charge for the month (CONTEXT.md "projected charge"). */
 export type OutlookRecurringCharge = {
@@ -85,33 +66,6 @@ function addCalendarMonths(isoDate: string, months: number): string {
 
 const utcMidnight = (isoDate: string): Date => new Date(`${isoDate}T00:00:00.000Z`);
 const isoOf = (date: Date): string => date.toISOString().slice(0, 10);
-
-/**
- * The month's rows that count, through `throughDate` inclusive: inside the
- * month, not future-dated, and not the flagged settlement lump.
- */
-export function countedRows(
-  rows: readonly OutlookRow[],
-  month: YearMonth,
-  throughDate: string,
-): OutlookRow[] {
-  const { from, to } = monthDateRange(month.year, month.month);
-  return excludeSettlementLumps(rows).filter(
-    (r) => r.date >= from && r.date <= to && r.date <= throughDate,
-  );
-}
-
-/**
- * Ids of the month's rows that add to spend: expense-typed and not the flagged
- * lump. A recurring series has arrived only through one of these.
- */
-export function spendRowIds(rows: readonly OutlookRow[]): Set<string> {
-  return new Set(
-    excludeSettlementLumps(rows)
-      .filter((r) => r.categoryType === "expense")
-      .map((r) => r.id),
-  );
-}
 
 /**
  * The verdict half of the rule: arrival judged against the counted rows

@@ -17,8 +17,6 @@ import {
   type UpcomingRow,
 } from "./view";
 
-export type { UpcomingForecast } from "./view";
-
 const SHORT_DATE = new Intl.DateTimeFormat("he-IL", { day: "numeric", month: "short" });
 
 function dateLabel(iso: string): string {
