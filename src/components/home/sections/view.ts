@@ -120,14 +120,19 @@ const GROUP_LABEL: Record<UpcomingGroupView["key"], string> = {
  * The section's two groups, this month's first; a group with no charges is
  * left out. Each keeps the endpoint's order (earliest first, so late charges
  * lead) and its full count and subtotal. One cap covers both groups, filled
- * this month first: a group whose rows it hides still shows its heading and
- * subtotal, and the hidden rows fold into the one "more" link.
+ * this month first but always leaving "בהמשך" a row, so no group shows a
+ * heading without one; the hidden rows fold into the one "more" link.
  */
 export function upcomingGroups(
   forecast: UpcomingForecast,
   today: string,
 ): { groups: UpcomingGroupView[]; hidden: number } {
-  let room = UPCOMING_SHOWN;
+  const laterRoom = Math.min(1, forecast.later.charges.length);
+  const thisMonthShown = Math.min(forecast.thisMonth.charges.length, UPCOMING_SHOWN - laterRoom);
+  const shownCount = {
+    "this-month": thisMonthShown,
+    later: UPCOMING_SHOWN - thisMonthShown,
+  };
   let hidden = 0;
   const groups: UpcomingGroupView[] = [];
   for (const [key, group] of [
@@ -135,8 +140,7 @@ export function upcomingGroups(
     ["later", forecast.later],
   ] as const) {
     if (group.charges.length === 0) continue;
-    const shown = group.charges.slice(0, room);
-    room -= shown.length;
+    const shown = group.charges.slice(0, shownCount[key]);
     hidden += group.charges.length - shown.length;
     groups.push({
       key,

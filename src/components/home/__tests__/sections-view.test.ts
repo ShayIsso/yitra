@@ -165,7 +165,7 @@ describe("upcomingGroups", () => {
     expect(hidden).toBe(4 - (UPCOMING_SHOWN - 3));
   });
 
-  it("keeps a group's heading and subtotal when the cap hides all its rows", () => {
+  it("leaves later a row when this month alone would fill the cap, so no heading stands rowless", () => {
     const { groups, hidden } = upcomingGroups(
       {
         thisMonth: group(many("due", UPCOMING_SHOWN + 1), 720),
@@ -174,10 +174,19 @@ describe("upcomingGroups", () => {
       TODAY,
     );
     expect(groups.map((g) => [g.key, g.rows.length, g.count, g.total])).toEqual([
-      ["this-month", UPCOMING_SHOWN, UPCOMING_SHOWN + 1, 720],
-      ["later", 0, 2, 240],
+      ["this-month", UPCOMING_SHOWN - 1, UPCOMING_SHOWN + 1, 720],
+      ["later", 1, 2, 240],
     ]);
     expect(hidden).toBe(3);
+  });
+
+  it("gives this month the whole cap when nothing comes later", () => {
+    const { groups, hidden } = upcomingGroups(
+      { thisMonth: group(many("due", UPCOMING_SHOWN + 2), 840), later: NONE },
+      TODAY,
+    );
+    expect(groups.map((g) => [g.key, g.rows.length])).toEqual([["this-month", UPCOMING_SHOWN]]);
+    expect(hidden).toBe(2);
   });
 });
 

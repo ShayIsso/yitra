@@ -127,6 +127,25 @@ describe("recurringDueThisMonth", () => {
     ]);
   });
 
+  it("keeps an annual bill in its own month across a leap year", () => {
+    // Mar 1 2027 + 365 days is Feb 29 2028, but the bill belongs to March.
+    const world: RecurringWorld = {
+      month: { year: 2028, month: 2 },
+      today: "2028-02-10",
+      now: new Date("2028-02-10T09:00:00Z"),
+      patterns: [series("Invented License", "annual")],
+      rows: [
+        debit("Invented License", "2026-03-01", 900),
+        debit("Invented License", "2027-03-01", 900),
+      ],
+    };
+    const { due, later } = ruleOf(world);
+    expect(due.charges).toEqual([]);
+    expect(later.charges.map((c) => [c.id, c.date])).toEqual([
+      ["series-Invented License", "2028-03-01"],
+    ]);
+  });
+
   it("never dates a later charge inside the month, whatever the day-interval projection says", () => {
     // Oct 1 + 91 days is Dec 31, but the quarterly bill belongs to January.
     const world: RecurringWorld = {
