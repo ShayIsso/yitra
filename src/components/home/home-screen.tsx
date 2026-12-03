@@ -9,6 +9,7 @@ import { useOtpPrompt } from "@/components/use-otp-prompt";
 import type { MonthlyTargetsData } from "@/lib/budgets";
 import type { Category } from "@/lib/categories";
 import { israelCalendarDay } from "@/lib/calendar";
+import { cn } from "@/lib/utils";
 import type { SyncRunSummary } from "@/lib/sync/runs";
 import { firstSyncRunEnded, runsSignature } from "./first-sync-watch";
 import { FreshnessIndicator } from "./freshness-indicator";
@@ -21,8 +22,9 @@ import {
   NoTargetBody,
   ThinHistoryBody,
 } from "./hero-states";
-import { ForecastChart } from "./forecast-chart";
-import { HeroBodySkeleton, HeroError, MonthHero } from "./month-hero";
+import { ForecastChart, HeroForecast } from "./forecast-chart";
+import { forecastView, type ForecastView } from "./forecast-view";
+import { HeroBodySkeleton, HeroColumns, HeroError, MonthHero } from "./month-hero";
 import { InsightsSection } from "./insights/insights-section";
 import { useMonthLoad } from "./month-load";
 import { MonthNav } from "./month-nav";
@@ -258,6 +260,9 @@ export function HomeScreen({
     shown?.outlook.state === "active" || shown?.outlook.state === "thin-history"
       ? shown.outlook
       : null;
+  /** From `lg` an active month with a projection draws its forecast in the hero, not a card. */
+  const heroForecast =
+    shown?.outlook.state === "active" ? forecastView(shown.outlook, shown.month) : null;
   const sectionsShown = answered && !welcoming;
   const sectionsKey = `${version}:${sectionsNudge}`;
   const homeDay = nowMs === null ? null : israelCalendarDay(new Date(nowMs));
@@ -293,6 +298,8 @@ export function HomeScreen({
           <div key={`${monthKey(shown.month)}:${shown.outlook.state}`} className="enter">
             <HeroBody
               shown={shown}
+              forecast={heroForecast}
+              busy={busy}
               banks={banks}
               stream={stream}
               onStartSync={startSync}
@@ -315,7 +322,7 @@ export function HomeScreen({
       )}
 
       {shown && forecast && !outlookFailed && (
-        <div key={monthKey(shown.month)} className="enter">
+        <div key={monthKey(shown.month)} className={cn("enter", heroForecast && "lg:hidden")}>
           <ForecastChart outlook={forecast} month={shown.month} busy={busy} />
         </div>
       )}
@@ -370,6 +377,8 @@ export function HomeScreen({
 /** The hero's body for the outlook state shown. */
 function HeroBody({
   shown,
+  forecast,
+  busy,
   banks,
   stream,
   onStartSync,
@@ -377,6 +386,9 @@ function HeroBody({
   onSetTarget,
 }: {
   shown: MonthOutlookLoad & { nowMs: number };
+  /** The active month's forecast, or null when it has none (thin history keeps a single column). */
+  forecast: ForecastView | null;
+  busy: boolean;
   banks: HomeBank[];
   stream: SyncStreamState;
   onStartSync: () => void;
@@ -402,7 +414,14 @@ function HeroBody({
     case "thin-history":
       return <ThinHistoryBody outlook={o} nowMs={nowMs} onSetTarget={onSetTarget} />;
     case "active":
-      return <ActiveBody outlook={o} nowMs={nowMs} />;
+      return forecast === null ? (
+        <ActiveBody outlook={o} nowMs={nowMs} />
+      ) : (
+        <HeroColumns
+          start={<ActiveBody outlook={o} nowMs={nowMs} />}
+          end={<HeroForecast view={forecast} busy={busy} />}
+        />
+      );
     case "closed":
       return <ClosedBody outlook={o} month={month} nowMs={nowMs} />;
   }

@@ -10,7 +10,8 @@ import puppeteer, { PredefinedNetworkConditions, type Browser } from "puppeteer-
  *   BASE_URL=http://localhost:3314 ENCRYPTION_KEY=<the server's key> \
  *   CHROMIUM_PATH=<chromium binary> npx tsx scripts/perf/measure.ts
  *
- * Optional: ROUTE (default "/"), RUNS (default 7).
+ * Optional: ROUTE (default "/"), RUNS (default 7), VIEWPORT (default the
+ * 390x844 phone; e.g. "1440x900" for a desktop viewport at DPR 1).
  *
  * Reports, for ROUTE:
  *  - first-load JS: every <script src> in the server-rendered HTML, each file
@@ -18,15 +19,24 @@ import puppeteer, { PredefinedNetworkConditions, type Browser } from "puppeteer-
  *    budgeted figure excludes `noModule` scripts, which modern browsers never
  *    fetch; the total including them is printed beside it.
  *  - FCP, LCP and CLS (median of RUNS cold loads) under 6x CPU throttle and the
- *    DevTools "Slow 4G" profile, 390x844 @2x mobile viewport.
+ *    DevTools "Slow 4G" profile, 390x844 @2x mobile viewport unless VIEWPORT
+ *    names another.
  *  - JS transferred during the throttled load (includes lazily loaded chunks).
  */
 
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:3000";
 const ROUTE = process.env.ROUTE ?? "/";
 const RUNS = Number(process.env.RUNS ?? 7);
+const VIEWPORT = viewport(process.env.VIEWPORT);
 const CPU_THROTTLE = 6;
 const NETWORK = PredefinedNetworkConditions["Slow 4G"];
+
+function viewport(spec: string | undefined) {
+  if (!spec) return { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true };
+  const m = spec.match(/^(\d+)x(\d+)$/);
+  if (!m) throw new Error(`VIEWPORT must look like 1440x900, got ${spec}`);
+  return { width: Number(m[1]), height: Number(m[2]), deviceScaleFactor: 1, isMobile: false };
+}
 
 // Mirrors createSession (src/lib/auth/session.ts), which cannot be imported
 // here: it pulls in next/headers and the full env parse.
@@ -88,7 +98,7 @@ async function throttledRun(browser: Browser, session: string): Promise<RunResul
       path: "/",
       httpOnly: true,
     });
-    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true });
+    await page.setViewport(VIEWPORT);
     await page.setCacheEnabled(false);
     await page.emulateCPUThrottling(CPU_THROTTLE);
     await page.emulateNetworkConditions(NETWORK);
@@ -184,7 +194,7 @@ async function main() {
       );
     }
     console.log(
-      `median of ${RUNS} (CPU ${CPU_THROTTLE}x, Slow 4G): FCP ${median(runs.map((r) => r.fcp)).toFixed(0)} ms, ` +
+      `median of ${RUNS} (CPU ${CPU_THROTTLE}x, Slow 4G, ${VIEWPORT.width}x${VIEWPORT.height}): FCP ${median(runs.map((r) => r.fcp)).toFixed(0)} ms, ` +
         `LCP ${median(runs.map((r) => r.lcp)).toFixed(0)} ms, ` +
         `CLS ${median(runs.map((r) => r.cls)).toFixed(3)}, ` +
         `JS transferred ${kb(median(runs.map((r) => r.jsTransferred)))}`,

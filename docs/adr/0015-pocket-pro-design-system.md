@@ -33,7 +33,11 @@ Deep teal ink on warm paper, both themes first-class (`:root` and `[data-theme="
   both themes. Colour is never the only signal for good/bad; a sign, word or icon carries it too. Verdicts
   that are not amounts (a budget's pace, a met or missed savings target) are words with a glyph,
   coral when they call for attention and neutral otherwise (`src/components/budget-verdict.tsx`).
-- **Hero:** `--hero` is a dark teal surface in both themes; no coral glow behind text.
+- **Hero:** `--hero` is a dark teal surface in both themes; no coral glow behind text. From `lg`
+  the active home hero has two columns, about 5 : 7 with a hairline between: the figure, per-day
+  and as-of lines and equation at the start, the month forecast at the end (hero tokens only, coral
+  only on its crossing warning), replacing the forecast card that sits under the hero below `lg`
+  (#366).
 - **Category colours** appear as small dots only.
 - **Contrast:** every text/surface pair is checked for WCAG AA (≥ 4.5:1) in both themes by
   `src/app/__tests__/palette-contrast.test.ts`, which reads `globals.css` directly. The checked

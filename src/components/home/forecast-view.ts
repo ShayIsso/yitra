@@ -3,7 +3,9 @@ import type { ActiveOutlook } from "./outlook-view";
 
 /**
  * The month forecast chart's reading of an active outlook (#318). It picks
- * and indexes the series `monthOutlook` returned; it never computes money.
+ * and indexes the series `monthOutlook` returned; the one figure it derives is
+ * the month-end's distance from the target (`targetDistance`), so no
+ * component ever subtracts money.
  */
 export type ForecastView = {
   month: HomeMonth;
@@ -168,6 +170,39 @@ export function axisTicks(v: ForecastView): AxisTick[] {
     ticks.push({ at: today, label: "today", align });
   }
   return ticks;
+}
+
+export type TargetDistance = {
+  /** "on" when the gap rounds to no whole shekel, as every forecast figure is shown. */
+  side: "under" | "over" | "on";
+  /** The gap's size; its side is told in `words`, never by sign or colour alone. */
+  amount: number;
+  words: string;
+};
+
+const SIDE_WORDS: Record<TargetDistance["side"], string> = {
+  under: "מתחת ליעד",
+  over: "מעל היעד",
+  on: "בדיוק ביעד",
+};
+
+/** How far from the target the month lands (#366). */
+export function targetDistance(v: ForecastView): TargetDistance {
+  const gap = Math.round((v.total - v.target) * 100) / 100;
+  const side = Math.round(gap) === 0 ? "on" : gap > 0 ? "over" : "under";
+  return { side, amount: side === "on" ? 0 : Math.abs(gap), words: SIDE_WORDS[side] };
+}
+
+/**
+ * The sentence for a month whose projection never exceeds the target, or
+ * null. Keyed on `atRisk`, not on a missing crossing: an already-over month
+ * has no crossing date either (`monthOutlook` drops it as a restated overage).
+ */
+export function staysUnderSentence(v: ForecastView): string | null {
+  if (v.atRisk) return null;
+  return v.basis === "usual-month"
+    ? "לפי החודש הרגיל שלך, תישאר מתחת ליעד"
+    : "בקצב הזה תישאר מתחת ליעד";
 }
 
 /** How much history a projection needs, in words (`THIN_HISTORY_MIN_FULL_MONTHS`). */

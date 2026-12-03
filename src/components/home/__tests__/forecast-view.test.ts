@@ -6,6 +6,8 @@ import {
   forecastPoint,
   forecastView,
   scrubDay,
+  staysUnderSentence,
+  targetDistance,
   thinHistoryNeed,
 } from "@/components/home/forecast-view";
 import type { ActiveOutlook } from "@/components/home/outlook-view";
@@ -290,6 +292,64 @@ describe("axisTicks", () => {
       ...weeks,
       { at: 12, label: "today", align: "center" },
     ]);
+  });
+});
+
+describe("targetDistance", () => {
+  const distance = (over: Partial<ActiveOutlook>) =>
+    targetDistance(forecastView(active(over), NOV)!);
+
+  it("tells how far under the target the month lands", () => {
+    expect(distance({})).toEqual({ side: "under", amount: 680, words: "מתחת ליעד" });
+  });
+
+  it("tells how far over the target a crossing month lands", () => {
+    expect(distance({ target: 5000, crossingDate: "2026-11-27" })).toEqual({
+      side: "over",
+      amount: 320,
+      words: "מעל היעד",
+    });
+  });
+
+  it("tells how far over the target a month already over lands", () => {
+    expect(distance({ target: 2000, remaining: -100, overBy: 100 })).toEqual({
+      side: "over",
+      amount: 3320,
+      words: "מעל היעד",
+    });
+  });
+
+  it("says the month lands on the target when the gap rounds to no whole shekel", () => {
+    expect(distance({ target: 5320.4 })).toEqual({ side: "on", amount: 0, words: "בדיוק ביעד" });
+  });
+
+  it("keeps the gap in agorot, free of float noise", () => {
+    expect(
+      distance({ projection: { ...active().projection!, total: 5320.1 }, target: 6000 }).amount,
+    ).toBe(679.9);
+  });
+});
+
+describe("staysUnderSentence", () => {
+  const sentence = (over: Partial<ActiveOutlook>) =>
+    staysUnderSentence(forecastView(active(over), NOV)!);
+
+  it("says this month's pace stays under the target", () => {
+    expect(sentence({})).toBe("בקצב הזה תישאר מתחת ליעד");
+  });
+
+  it("says the usual month stays under the target when history is the basis", () => {
+    expect(sentence({ projectionBasis: "usual-month" })).toBe(
+      "לפי החודש הרגיל שלך, תישאר מתחת ליעד",
+    );
+  });
+
+  it("has nothing to say when the projection crosses the target", () => {
+    expect(sentence({ target: 5000, crossingDate: "2026-11-27" })).toBeNull();
+  });
+
+  it("has nothing to say when the month is already over, though the outlook names no crossing", () => {
+    expect(sentence({ target: 2000, remaining: -100, overBy: 100 })).toBeNull();
   });
 });
 

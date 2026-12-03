@@ -173,7 +173,8 @@ npx tsx scripts/perf/module-cost.ts src/components/icons/index.ts
 docker exec yitra-db-1 dropdb -U yitra yitra_perf
 ```
 
-`ROUTE=/transactions` (any route) and `RUNS=n` are optional overrides of the
+`ROUTE=/transactions` (any route), `RUNS=n` and `VIEWPORT=1440x900` (a
+desktop viewport at DPR 1, no mobile emulation) are optional overrides of the
 probe.
 
 ### What the probe measures (`scripts/perf/measure.ts`)

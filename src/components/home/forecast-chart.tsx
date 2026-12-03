@@ -13,22 +13,71 @@ import {
   forecastPoint,
   forecastView,
   scrubDay,
+  staysUnderSentence,
+  targetDistance,
   thinHistoryNeed,
   type AxisTick,
   type ForecastPoint,
   type ForecastView,
 } from "./forecast-view";
+import { HeroBone } from "./hero-states";
 import { monthName, type HomeMonth } from "./month";
 import type { ActiveOutlook, OutlookOf } from "./outlook-view";
 
 /*
  * The month forecast (#318): actual cumulative spend, the target and the
  * projected path, from the outlook the hero already loaded. Three marks and
- * nothing else; every figure is a field `monthOutlook` returned.
+ * nothing else; every figure is a field `monthOutlook` returned or one its
+ * view-model derived. Below `lg` it is a card under the hero; from `lg` the
+ * hero holds it beside the figure (#366).
  */
 
 const PLOT_TOP = 8;
 const PLOT_BOTTOM = 6;
+
+type Surface = "card" | "hero";
+
+/**
+ * The forecast's ink on each surface. On the hero only hero tokens draw it,
+ * and coral marks only the crossing warning: the three marks tell themselves
+ * apart by stroke (solid, dotted, dashed), never by colour alone.
+ */
+const INK = {
+  card: {
+    muted: "text-muted-foreground",
+    strong: "text-foreground",
+    warning: "text-attention-text",
+    over: "text-attention-text",
+    ring: "focus-visible:ring-ring/50",
+    actual: "var(--foreground)",
+    target: "var(--muted-foreground)",
+    projected: "var(--primary)",
+    projectedAtRisk: "var(--attention-text)",
+    marker: "var(--card)",
+    actualSwatch: "border-foreground",
+    targetSwatch: "border-muted-foreground",
+    projectedSwatch: "border-primary",
+    projectedAtRiskSwatch: "border-attention-text",
+  },
+  hero: {
+    muted: "text-hero-muted",
+    strong: "text-hero-foreground",
+    warning: "text-attention",
+    over: "text-hero-foreground",
+    ring: "focus-visible:ring-hero-foreground/60",
+    actual: "var(--hero-foreground)",
+    target: "var(--hero-muted)",
+    projected: "var(--hero-foreground)",
+    projectedAtRisk: "var(--hero-foreground)",
+    marker: "var(--hero)",
+    actualSwatch: "border-hero-foreground",
+    targetSwatch: "border-hero-muted",
+    projectedSwatch: "border-hero-foreground",
+    projectedAtRiskSwatch: "border-hero-foreground",
+  },
+} as const satisfies Record<Surface, Record<string, string>>;
+
+type Ink = (typeof INK)[Surface];
 
 /** Early in the month the projection is mostly history: it is named so, not a prediction. */
 const BASIS_COPY = {
@@ -83,16 +132,81 @@ export function ForecastChart({
       {view === null ? (
         <ThinHistory titleId={titleId} hasTarget={outlook.state === "active"} />
       ) : (
-        <Forecast view={view} titleId={titleId} busy={busy} />
+        <Forecast
+          view={view}
+          surface="card"
+          busy={busy}
+          header={
+            <div className="flex flex-col gap-x-4 gap-y-2 sm:flex-row sm:items-center sm:justify-between">
+              <Title id={titleId} />
+              <Legend view={view} ink={INK.card} />
+            </div>
+          }
+        />
       )}
     </section>
   );
 }
 
+/**
+ * The forecast as the hero's second column from `lg` (#366): no card, no
+ * visible title (the hero's month names it), every line on one row so its
+ * height never depends on the figures and the skeleton can reserve it.
+ */
+export function HeroForecast({ view, busy }: { view: ForecastView; busy: boolean }) {
+  const titleId = React.useId();
+  return (
+    <section aria-labelledby={titleId} className="flex flex-col gap-3">
+      <h3 id={titleId} className="sr-only">
+        {FORECAST_TITLE}
+      </h3>
+      <Forecast
+        view={view}
+        surface="hero"
+        busy={busy}
+        header={<Legend view={view} ink={INK.hero} />}
+      />
+    </section>
+  );
+}
+
+/** The hero forecast's placeholder, line for line in the same steps and heights. */
+export function HeroForecastSkeleton() {
+  return (
+    <div aria-hidden="true" className="flex flex-col gap-3">
+      <p className="text-caption">
+        <HeroBone className="w-48" />
+      </p>
+      <p className={cn("text-body", SENTENCE_LINE)}>
+        <HeroBone className="w-56" />
+      </p>
+      <div className="flex flex-col">
+        <p className="text-caption">
+          <HeroBone className="w-24" />
+        </p>
+        <p className="text-lead">
+          <HeroBone className="w-40" />
+        </p>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <div className={cn("bg-hero-foreground/10 animate-pulse rounded-lg", PLOT_HEIGHT.hero)} />
+        <div className="h-4" />
+      </div>
+    </div>
+  );
+}
+
+const FORECAST_TITLE = "לאן החודש הולך";
+
+/** One body line, held even when there is no sentence (an already-over month) so the column keeps its height. */
+const SENTENCE_LINE = "min-h-[1.375rem]";
+
+const PLOT_HEIGHT: Record<Surface, string> = { card: "h-28 sm:h-36", hero: "h-36" };
+
 function Title({ id }: { id: string }) {
   return (
     <h2 id={id} className="text-lead font-semibold">
-      לאן החודש הולך
+      {FORECAST_TITLE}
     </h2>
   );
 }
@@ -113,7 +227,17 @@ function ThinHistory({ titleId, hasTarget }: { titleId: string; hasTarget: boole
   );
 }
 
-function Forecast({ view, titleId, busy }: { view: ForecastView; titleId: string; busy: boolean }) {
+function Forecast({
+  view,
+  surface,
+  busy,
+  header,
+}: {
+  view: ForecastView;
+  surface: Surface;
+  busy: boolean;
+  header: React.ReactNode;
+}) {
   const [scrubbed, setScrubbed] = React.useState<number | null>(null);
   // Going busy drops the scrub: the plot turns inert, so no pointerleave or
   // blur would clear it, and it must not come back over the next answer.
@@ -125,25 +249,30 @@ function Forecast({ view, titleId, busy }: { view: ForecastView; titleId: string
   const readoutId = React.useId();
   const point = forecastPoint(view, scrubbed ?? view.today);
   const copy = BASIS_COPY[view.basis];
+  const ink = INK[surface];
+  const hero = surface === "hero";
+  const staysUnder = staysUnderSentence(view);
 
   return (
     <>
-      <div className="flex flex-col gap-x-4 gap-y-2 sm:flex-row sm:items-center sm:justify-between">
-        <Title id={titleId} />
-        <Legend view={view} />
-      </div>
+      {header}
 
-      {view.crossingDay !== null && (
+      {view.crossingDay !== null ? (
         <p className="text-body flex items-start gap-2 text-pretty">
-          <WarningCircleIcon weight="fill" className="text-attention-text mt-0.5 size-4 shrink-0" />
+          <WarningCircleIcon weight="fill" className={cn("mt-0.5 size-4 shrink-0", ink.warning)} />
           <span>
             {copy.crossing} היעד ייחצה ב־{dayLabel(view.crossingDay, view.month)}
           </span>
         </p>
+      ) : staysUnder !== null ? (
+        <p className={cn("text-body text-pretty", ink.muted)}>{staysUnder}</p>
+      ) : (
+        // An already-over month has no sentence here: the hero's figure says it.
+        hero && <p aria-hidden="true" className={cn("text-body", SENTENCE_LINE)} />
       )}
 
       <div id={readoutId} className="flex flex-col">
-        <p className="text-muted-foreground text-caption">
+        <p className={cn("text-caption", ink.muted)}>
           {scrubbed === null
             ? copy.end
             : `${dayLabel(scrubbed, view.month)} · ${pointKind(point, view.basis)}`}
@@ -152,11 +281,12 @@ function Forecast({ view, titleId, busy }: { view: ForecastView; titleId: string
           {scrubbed === null ? (
             <>
               ≈ <Amount amount={view.total} colorize={false} fractionDigits={0} />
+              <Distance view={view} ink={ink} />
             </>
           ) : (
             <>
               <Amount amount={point.amount} colorize={false} fractionDigits={0} />
-              <span className="text-muted-foreground text-body font-normal"> מצטבר</span>
+              <span className={cn("text-body font-normal", ink.muted)}> מצטבר</span>
             </>
           )}
         </p>
@@ -164,6 +294,7 @@ function Forecast({ view, titleId, busy }: { view: ForecastView; titleId: string
 
       <Plot
         view={view}
+        surface={surface}
         busy={busy}
         scrubbed={scrubbed}
         point={point}
@@ -176,6 +307,7 @@ function Forecast({ view, titleId, busy }: { view: ForecastView; titleId: string
 
 function Plot({
   view,
+  surface,
   busy,
   scrubbed,
   point,
@@ -183,6 +315,7 @@ function Plot({
   onScrub,
 }: {
   view: ForecastView;
+  surface: Surface;
   busy: boolean;
   scrubbed: number | null;
   point: ForecastPoint;
@@ -214,6 +347,8 @@ function Plot({
     onScrub(document.activeElement === el ? (keyDay.current ?? view.today) : null);
   }
 
+  const ink = INK[surface];
+
   return (
     <div inert={busy} className="flex flex-col gap-1.5">
       <div
@@ -243,6 +378,8 @@ function Plot({
         }}
         onMouseDown={(e) => e.preventDefault()}
         onPointerDown={(e) => {
+          // A drag here scrubs: the hero's month swipe (MonthHero) never sees it.
+          e.stopPropagation();
           // Keep a touch drag on the plot even when it strays off it.
           if (e.pointerType !== "mouse") e.currentTarget.setPointerCapture(e.pointerId);
           onScrub(dayAt(e));
@@ -257,7 +394,11 @@ function Plot({
           if (e.pointerType === "mouse") release(e.currentTarget);
         }}
         onPointerCancel={(e) => release(e.currentTarget)}
-        className="focus-visible:ring-ring/50 relative h-28 w-full cursor-crosshair touch-pan-y rounded-lg outline-none select-none focus-visible:ring-3 sm:h-36"
+        className={cn(
+          "relative w-full cursor-crosshair touch-pan-y rounded-lg outline-none select-none focus-visible:ring-3",
+          ink.ring,
+          PLOT_HEIGHT[surface],
+        )}
       >
         {geometry && (
           <svg
@@ -271,14 +412,14 @@ function Plot({
               x2={width}
               y1={geometry.y(view.target)}
               y2={geometry.y(view.target)}
-              stroke="var(--muted-foreground)"
+              stroke={ink.target}
               strokeWidth={1.5}
               strokeDasharray="6 5"
             />
             <path
               d={geometry.projectedPath}
               fill="none"
-              stroke={view.atRisk ? "var(--attention-text)" : "var(--primary)"}
+              stroke={view.atRisk ? ink.projectedAtRisk : ink.projected}
               strokeWidth={2.5}
               strokeDasharray="0.5 6"
               strokeLinejoin="round"
@@ -288,7 +429,7 @@ function Plot({
             <path
               d={geometry.actualPath}
               fill="none"
-              stroke="var(--foreground)"
+              stroke={ink.actual}
               strokeWidth={2.5}
               strokeLinejoin="round"
               strokeLinecap="round"
@@ -300,15 +441,15 @@ function Plot({
                   x2={geometry.x(scrubbed)}
                   y1={0}
                   y2={height}
-                  stroke="var(--muted-foreground)"
+                  stroke={ink.target}
                   strokeWidth={1}
                 />
                 <circle
                   cx={geometry.x(scrubbed)}
                   cy={geometry.y(point.amount)}
                   r={5}
-                  fill="var(--card)"
-                  stroke="var(--foreground)"
+                  fill={ink.marker}
+                  stroke={ink.actual}
                   strokeWidth={2.5}
                 />
               </g>
@@ -317,10 +458,7 @@ function Plot({
         )}
       </div>
       {/* Physical `left`, not a logical inset: the ticks follow the SVG's pixel x. */}
-      <div
-        aria-hidden="true"
-        className="text-muted-foreground text-caption relative h-4 tabular-nums"
-      >
+      <div aria-hidden="true" className={cn("text-caption relative h-4 tabular-nums", ink.muted)}>
         {geometry &&
           axisTicks(view).map((t) => (
             <span
@@ -328,7 +466,7 @@ function Plot({
               className={cn(
                 "absolute top-0 whitespace-nowrap",
                 TICK_ALIGN[t.align],
-                t.label === "today" && "text-foreground font-semibold",
+                t.label === "today" && cn(ink.strong, "font-semibold"),
               )}
               style={{ left: geometry.x(t.at) }}
             >
@@ -351,25 +489,42 @@ function Swatch({ className }: { className: string }) {
   return <span aria-hidden="true" className={cn("inline-block w-4 border-t-2", className)} />;
 }
 
-function Legend({ view }: { view: ForecastView }) {
+function Legend({ view, ink }: { view: ForecastView; ink: Ink }) {
   return (
-    <ul className="text-caption text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1">
+    <ul className={cn("text-caption flex flex-wrap items-center gap-x-4 gap-y-1", ink.muted)}>
       <li className="flex items-center gap-1.5">
-        <Swatch className="border-foreground" />
+        <Swatch className={ink.actualSwatch} />
         בפועל
       </li>
       <li className="flex items-center gap-1.5">
         <Swatch
-          className={
-            view.atRisk ? "border-attention-text border-dotted" : "border-primary border-dotted"
-          }
+          className={cn(
+            "border-dotted",
+            view.atRisk ? ink.projectedAtRiskSwatch : ink.projectedSwatch,
+          )}
         />
         {BASIS_COPY[view.basis].mark}
       </li>
       <li className="flex items-center gap-1.5">
-        <Swatch className="border-muted-foreground border-dashed" />
+        <Swatch className={cn("border-dashed", ink.targetSwatch)} />
         יעד <Amount amount={view.target} colorize={false} fractionDigits={0} />
       </li>
     </ul>
+  );
+}
+
+/** The month-end's distance from the target (#366): always in words, coral only on the card. */
+function Distance({ view, ink }: { view: ForecastView; ink: Ink }) {
+  const d = targetDistance(view);
+  return (
+    <span className={cn("text-body font-normal", d.side === "over" ? ink.over : ink.muted)}>
+      {" · "}
+      {d.side !== "on" && (
+        <>
+          <Amount amount={d.amount} colorize={false} fractionDigits={0} />{" "}
+        </>
+      )}
+      {d.words}
+    </span>
   );
 }
