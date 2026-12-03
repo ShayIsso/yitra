@@ -78,35 +78,46 @@ const TERM_LABEL: Record<EquationTerm["term"], string> = {
   remaining: "נשאר",
 };
 
+type Term = EquationTerm["term"];
+
 /*
- * The equation row's geometry, shared with the hero skeleton so the swap to
- * content moves nothing. Below `sm` the row always breaks before קבועים: two
- * rows whatever the amounts' widths, which the skeleton can't know. The
- * break's own empty line takes a row gap, hence the halved gap there.
+ * The equation and its skeleton share this row, so the swap to content moves
+ * nothing. Below `sm` the row always breaks before קבועים: two rows whatever
+ * the amounts' widths, which the skeleton can't know. The break's own empty
+ * line takes a row gap, hence the halved gap there.
  */
-export const EQUATION_ROW = "mt-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-y-2";
-export const EQUATION_BREAK = "h-0 basis-full sm:hidden";
-export const EQUATION_BREAK_BEFORE = 2;
-export const EQUATION_TERM = "flex items-center gap-1.5";
+const EQUATION_ROW = "mt-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-y-2";
 // Tight enough that two five-digit terms share a row at 360px.
-export const EQUATION_CHIP = "flex items-baseline gap-1 rounded-full px-2.5 py-1";
+const EQUATION_PILL = "flex items-baseline gap-1 rounded-full px-2.5 py-1";
+
+function TermSlot({ term, pill }: { term: Term; pill: React.ReactNode }) {
+  return (
+    <>
+      {term === "due" && <li aria-hidden="true" className="h-0 basis-full sm:hidden" />}
+      <li className="flex items-center gap-1.5">
+        {term !== "target" && (
+          <span aria-hidden="true" className="text-hero-muted">
+            {term === "remaining" ? "=" : "−"}
+          </span>
+        )}
+        {pill}
+      </li>
+    </>
+  );
+}
 
 /** Always on view (#363): the figure is read against the terms it came from. */
 function Equation({ terms }: { terms: EquationTerm[] }) {
   return (
     <ol aria-label="יעד פחות יצא פחות קבועים שווה נשאר" className={EQUATION_ROW}>
-      {terms.map((t, i) => (
-        <React.Fragment key={t.term}>
-          {i === EQUATION_BREAK_BEFORE && <li aria-hidden="true" className={EQUATION_BREAK} />}
-          <li className={EQUATION_TERM}>
-            {i > 0 && (
-              <span aria-hidden="true" className="text-hero-muted">
-                {t.term === "remaining" ? "=" : "−"}
-              </span>
-            )}
+      {terms.map((t) => (
+        <TermSlot
+          key={t.term}
+          term={t.term}
+          pill={
             <span
               className={cn(
-                EQUATION_CHIP,
+                EQUATION_PILL,
                 t.term === "remaining"
                   ? "bg-hero-foreground/15 ring-hero-foreground/25 ring-1"
                   : "bg-hero-foreground/10",
@@ -118,8 +129,38 @@ function Equation({ terms }: { terms: EquationTerm[] }) {
               </span>
               <HeroAmount amount={t.amount} className="text-body font-semibold" />
             </span>
-          </li>
-        </React.Fragment>
+          }
+        />
+      ))}
+    </ol>
+  );
+}
+
+/** Pill-width placeholders, in the equation's order. */
+const BONE_WIDTH: Record<Term, string> = {
+  target: "w-26",
+  spent: "w-24",
+  due: "w-28",
+  remaining: "w-26",
+};
+
+/** The equation's placeholder for the hero skeleton: the same row, its pills in the same type steps. */
+export function EquationSkeleton() {
+  return (
+    <ol className={EQUATION_ROW}>
+      {(Object.keys(BONE_WIDTH) as Term[]).map((term) => (
+        <TermSlot
+          key={term}
+          term={term}
+          pill={
+            <span
+              className={cn(EQUATION_PILL, "bg-hero-foreground/10 animate-pulse", BONE_WIDTH[term])}
+            >
+              <span className="text-caption">&nbsp;</span>
+              <span className="text-body font-semibold">&nbsp;</span>
+            </span>
+          }
+        />
       ))}
     </ol>
   );
@@ -165,10 +206,7 @@ function EquationNotes({ terms }: { terms: EquationTerm[] }) {
   );
 }
 
-/**
- * The active month's whole answer (figure, equation, notes) as one block, so
- * it can sit in a column of the hero as well as fill it.
- */
+/** The active month's whole answer (figure, equation, notes) as one block (#366 sets it in a column). */
 export function ActiveBody({ outlook, nowMs }: { outlook: ActiveOutlook; nowMs: number }) {
   const over = outlook.overBy !== null;
   const terms = equationTerms(outlook);
