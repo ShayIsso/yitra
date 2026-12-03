@@ -68,7 +68,9 @@ function addMonths(month: YearMonth, delta: number): YearMonth {
  * — an uncategorized posting adds nothing to spent, so it stays due (awaiting
  * a category, not late) rather than vanishing from both. A charge the bank
  * lists later in the month is due on that date; any other is due on its
- * projected date, which may be in the past (late but live).
+ * projected date, which may be in the past (late but live). Every spend row
+ * the series posted this month through today goes along as its postings, so
+ * `monthOutlook` can tell a reversed posting from an arrival.
  */
 function recurringCharges(
   patterns: PersistedRecurringPattern[],
@@ -92,12 +94,13 @@ function recurringCharges(
 
     const lastCharge = seen.lastObservedChargeDate.toISOString().slice(0, 10);
     const inMonth = lastCharge >= from && lastCharge <= to;
-    const lastChargeIsSpend = evidence.some(
+    const spendPostings = evidence.filter(
       (t) =>
-        t.date === lastCharge &&
+        t.date <= today &&
         spendIds.has(t.id) &&
         sameMerchant(merchantKey(t.description), pattern.merchant),
     );
+    const lastChargeIsSpend = spendPostings.some((t) => t.date === lastCharge);
     const posted = inMonth && lastCharge <= today;
     charges.push({
       id: pattern.id,
@@ -105,6 +108,7 @@ function recurringCharges(
       expectedDate: inMonth ? lastCharge : seen.projectedDate.toISOString().slice(0, 10),
       arrived: posted && lastChargeIsSpend,
       awaitingCategory: posted && !lastChargeIsSpend,
+      postingIds: spendPostings.map((t) => t.id),
       cadence: pattern.cadence,
     });
   });

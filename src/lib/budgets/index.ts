@@ -65,6 +65,7 @@ export {
   THIN_HISTORY_MIN_FULL_MONTHS,
   type MonthOutlook,
   type MonthOutlookInput,
+  type OutlookRecurringCharge,
   type OutlookRow,
 } from "./outlook";
 export {

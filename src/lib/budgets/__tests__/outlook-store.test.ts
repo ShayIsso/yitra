@@ -21,6 +21,7 @@ function spend(date: string, amount: number, over: Partial<OutlookRow> = {}): Ou
     date,
     description: `Invented Shop ${nextId}`,
     chargedAmount: -amount,
+    categoryId: null,
     categoryType: "expense",
     reconciliationRole: null,
     ...over,
