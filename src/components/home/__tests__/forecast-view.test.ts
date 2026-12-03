@@ -8,6 +8,7 @@ import {
   forecastWording,
   pointKind,
   scrubDay,
+  targetDistance,
   thinHistoryNeed,
 } from "@/components/home/forecast-view";
 import type { ActiveOutlook } from "@/components/home/outlook-view";
@@ -302,6 +303,75 @@ describe("axisTicks", () => {
   });
 });
 
+describe("targetDistance", () => {
+  const distance = (over: Partial<ActiveOutlook>) =>
+    targetDistance(forecastView(active(over), NOV)!);
+
+  it("tells how far under the target the month lands", () => {
+    expect(distance({})).toEqual({ side: "under", amount: 680, words: "מתחת ליעד" });
+  });
+
+  it("tells how far over the target a crossing month lands", () => {
+    expect(distance({ target: 5000, crossingDate: "2026-11-27" })).toEqual({
+      side: "over",
+      amount: 320,
+      words: "מעל היעד",
+    });
+  });
+
+  it("tells how far over the target a month already over lands", () => {
+    expect(distance({ target: 2000, remaining: -100, overBy: 100 })).toEqual({
+      side: "over",
+      amount: 3320,
+      words: "מעל היעד",
+    });
+  });
+
+  it("says the month lands on the target when the gap rounds to no whole shekel", () => {
+    expect(distance({ target: 5320.4 })).toEqual({ side: "on", amount: 0, words: "בדיוק ביעד" });
+  });
+
+  it("calls any overshoot over, as the crossing does", () => {
+    expect(distance({ target: 5319.8, crossingDate: "2026-11-30" })).toMatchObject({
+      side: "over",
+      words: "מעל היעד",
+    });
+  });
+
+  it("shows a sub-shekel overshoot as at least ₪1 over, never ₪0", () => {
+    expect(distance({ target: 5319.8, crossingDate: "2026-11-30" }).amount).toBe(1);
+  });
+
+  it("keeps the gap in agorot, free of float noise", () => {
+    expect(
+      distance({ projection: { ...active().projection!, total: 5320.1 }, target: 6000 }).amount,
+    ).toBe(679.9);
+  });
+});
+
+describe("forecastWording's stays-under sentence", () => {
+  const sentence = (over: Partial<ActiveOutlook>) =>
+    forecastWording(forecastView(active(over), NOV)!).staysUnder;
+
+  it("says this month's pace stays under the target", () => {
+    expect(sentence({})).toBe("בקצב הזה תישאר מתחת ליעד");
+  });
+
+  it("says the usual month stays under the target when history is the basis", () => {
+    expect(sentence({ projectionBasis: "usual-month" })).toBe(
+      "לפי החודש הרגיל שלך, תישאר מתחת ליעד",
+    );
+  });
+
+  it("has nothing to say when the projection crosses the target", () => {
+    expect(sentence({ target: 5000, crossingDate: "2026-11-27" })).toBeNull();
+  });
+
+  it("has nothing to say when the month is already over, though the outlook names no crossing", () => {
+    expect(sentence({ target: 2000, remaining: -100, overBy: 100 })).toBeNull();
+  });
+});
+
 // Synced on the 10th, today is the 16th: days 11–16 have no data yet.
 const stale = () =>
   forecastView(
@@ -390,6 +460,7 @@ describe("forecastWording", () => {
       mark: "צפי",
       end: "צפי לסוף החודש",
       crossing: null,
+      staysUnder: "בקצב הזה תישאר מתחת ליעד",
     });
   });
 
@@ -398,6 +469,7 @@ describe("forecastWording", () => {
       mark: "החודש הרגיל שלך",
       end: "סוף החודש, לפי החודש הרגיל שלך",
       crossing: null,
+      staysUnder: "לפי החודש הרגיל שלך, תישאר מתחת ליעד",
     });
   });
 

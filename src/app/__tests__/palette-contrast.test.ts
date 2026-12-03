@@ -80,6 +80,8 @@ const FILL_PAIRS: [text: string, fill: string][] = [
   ["--primary", "--background"],
   // A teal list link on its hover fill (home/sections upcoming "more" row).
   ["--primary", "--muted"],
+  // Also every text on the hero's forecast column (#366, home/forecast-chart.tsx):
+  // figures and today's tick in hero-foreground, captions, legend and ticks in hero-muted.
   ["--hero-foreground", "--hero"],
   ["--hero-muted", "--hero"],
   // The hero's light action on hover (home/hero-states.tsx).
@@ -163,9 +165,14 @@ describe.each([
  * (a failed bank or a code request in the first sync, home/first-sync-hero.tsx),
  * and the month forecast's lines on its card (home/forecast-chart.tsx): actual
  * spend, the target, the projected path (teal, or attention when at risk).
+ * On the hero (#366) the forecast draws actual and projected in hero-foreground
+ * and the target and scrub line in hero-muted; its crossing warning glyph is
+ * the coral above.
  */
 const MARK_PAIRS: [mark: string, surface: string][] = [
   ["--attention", "--hero"],
+  ["--hero-foreground", "--hero"],
+  ["--hero-muted", "--hero"],
   ["--foreground", "--card"],
   ["--muted-foreground", "--card"],
   ["--primary", "--card"],
