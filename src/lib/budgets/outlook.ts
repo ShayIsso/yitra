@@ -86,7 +86,7 @@ export type OutlookRecurringCharge = {
   /**
    * Ids of the month's spend rows the series posted through. A series whose
    * every posting is a `reversed posting` has not arrived, whatever `arrived`
-   * says. Absent: `arrived` is taken as given.
+   * says. Absent: `arrived` is taken as given (the store always sets it).
    */
   postingIds?: readonly string[];
   /**
@@ -258,10 +258,9 @@ export function outlookMonthExpenses(rows: readonly OutlookRow[], month: YearMon
 }
 
 /**
- * Arrival judged against the counted rows: a series whose postings were all
- * reversed (CONTEXT.md "reversed posting") is still due, so an arrived charge
- * is always one whose row is inside spent — the projection's pace subtracts
- * arrived charges from spent and must never subtract one spent nets to zero.
+ * Arrival judged against the counted rows (CONTEXT.md "month outlook",
+ * "reversed posting"). The store cannot judge it: reversal pairing needs the
+ * same counted rows spent is computed from.
  */
 function judgeArrivals(
   recurring: readonly OutlookRecurringCharge[],

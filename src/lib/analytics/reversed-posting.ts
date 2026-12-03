@@ -1,13 +1,11 @@
 /**
- * CONTEXT.md "reversed posting": an expense charge the bank took back. Spend
- * already nets the pair to zero; this answers the other question, "did this
- * charge happen?", for every reader that treats a row as an arrival (the month
- * outlook's recurring arrivals, the biggest-expense insight). Pure and
- * dependency-free like `month-window`, so client-safe code can import it from
- * this file without pulling the analytics index (and the DB client) along.
+ * The one owner of CONTEXT.md "reversed posting", read by every reader that
+ * treats a row as "this charge happened". Pure and dependency-free like
+ * `month-window` — it must import nothing from the analytics index, not even
+ * types — so client-safe code can import this file without pulling the DB
+ * client into the bundle.
  */
 import { toAgorot } from "./agorot";
-import type { AnalyticsTransaction } from "./index";
 
 /** A reversing credit is dated on its debit's day or up to this many days after it. */
 export const REVERSAL_WINDOW_DAYS = 7;
@@ -18,7 +16,7 @@ export type ReversalRow = {
   date: string;
   chargedAmount: number;
   categoryId: string | null;
-  categoryType: AnalyticsTransaction["categoryType"];
+  categoryType: string | null;
 };
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -32,12 +30,9 @@ const isCategorizedExpense = (r: ReversalRow) =>
   r.categoryType === "expense" && r.categoryId !== null;
 
 /**
- * Ids of the debits among `rows` that are reversed postings: an expense debit
- * with an expense credit of the same absolute amount, in the same category,
- * dated the same day or up to {@link REVERSAL_WINDOW_DAYS} after it. Credits
- * are paired in date order and each cancels at most one debit, the nearest
- * earlier unclaimed one (on a tie, the first in `rows`). The credits themselves
- * are never in the set: they are inflows, never read as an arrival.
+ * Ids of the debits among `rows` that are reversed postings. Of two equally
+ * near debits a credit cancels the first in `rows`. Amounts compare to the
+ * agora. The credits themselves are never in the set.
  */
 export function reversedPostingIds(rows: readonly ReversalRow[]): Set<string> {
   const expense = rows.filter(isCategorizedExpense);
