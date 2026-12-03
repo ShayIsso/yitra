@@ -136,7 +136,10 @@ export type DueRecurringCharge = JudgedRecurringCharge & {
 export type ProjectionBasis = "usual-month" | "this-month-pace";
 
 export type Projection = {
-  /** Where the month lands: spent + projected variable spend + recurring still due. */
+  /**
+   * Where the month lands: spend by the data day + projected variable spend +
+   * recurring still due as of the data day, never below what is spent.
+   */
   total: number;
   /** Cumulative net spend, index 0 = day 1, through the data day; empty without one. */
   actual: number[];
@@ -275,34 +278,51 @@ export function outlookMonthExpenses(rows: readonly OutlookRow[], month: YearMon
  * pace takes out of it. A series with no reversed posting counts its whole
  * amount, as it always has; one that arrived beside a reversed posting counts
  * at most what its unreversed postings hold, so a reversal never zeroes the
- * pace. `arrivedPostingIds` are the unreversed postings it came through.
+ * pace.
  */
 function judgeArrivals(
   recurring: readonly OutlookRecurringCharge[],
   counted: readonly OutlookRow[],
-): {
-  recurring: JudgedRecurringCharge[];
-  arrivedInSpent: number;
-  arrivedPostingIds: Set<string>;
-} {
+): { recurring: JudgedRecurringCharge[]; arrivedInSpent: number } {
   const reversed = reversedPostingIds(counted);
   const outflowById = new Map(counted.map((r) => [r.id, outflowContribution(r.chargedAmount)]));
   let arrivedInSpent = 0;
-  const arrivedPostingIds = new Set<string>();
   const judged = recurring.map(({ postingIds = [], ...charge }) => {
     if (!charge.arrived) return charge;
     const standing = postingIds.filter((id) => !reversed.has(id));
-    if (standing.length === 0 && postingIds.length > 0) return { ...charge, arrived: false };
-    for (const id of standing) arrivedPostingIds.add(id);
     if (standing.length === postingIds.length) {
       arrivedInSpent += charge.amount;
       return charge;
     }
+    if (standing.length === 0) return { ...charge, arrived: false };
     const held = standing.reduce((sum, id) => sum + (outflowById.get(id) ?? 0), 0);
     arrivedInSpent += Math.min(charge.amount, held);
     return charge;
   });
-  return { recurring: judged, arrivedInSpent, arrivedPostingIds };
+  return { recurring: judged, arrivedInSpent };
+}
+
+/**
+ * The recurring charges as the data day saw them: a posting dated after it
+ * was not yet known, so a series whose every posting is later had not
+ * arrived. A posting the rows don't date is kept, and so is a series with no
+ * postings listed (`arrived` taken as given).
+ */
+function asOfDataDay(
+  recurring: readonly OutlookRecurringCharge[],
+  rows: readonly OutlookRow[],
+  dataDate: string | null,
+): OutlookRecurringCharge[] {
+  const dateById = new Map(rows.map((r) => [r.id, r.date]));
+  const seen = (id: string) => {
+    const date = dateById.get(id);
+    return date === undefined || (dataDate !== null && date <= dataDate);
+  };
+  return recurring.map((c) => {
+    if (c.postingIds === undefined || c.postingIds.length === 0) return c;
+    const postingIds = c.postingIds.filter(seen);
+    return { ...c, postingIds, arrived: c.arrived && postingIds.length > 0 };
+  });
 }
 
 /**
@@ -343,69 +363,55 @@ function dailyNetExpense(rows: readonly OutlookRow[], days: number): number[] {
   return daily;
 }
 
+/**
+ * The projection stands on the data day (CONTEXT.md "data day"): this month's
+ * pace and the recurring charges still to land are judged on the rows through
+ * it, and the path runs on from what had been spent by then. Days after it
+ * are unknown, never zero-spend days, so the pace and the history weight
+ * count only days with data.
+ */
 function project(args: {
+  /** The month's counted rows through today. */
   counted: OutlookRow[];
   spent: number;
   usualMonth: number;
-  recurring: readonly JudgedRecurringCharge[];
-  /** What the arrived charges put in spent (`judgeArrivals`). */
-  arrivedInSpent: number;
-  arrivedPostingIds: ReadonlySet<string>;
-  dueCharges: readonly DueRecurringCharge[];
+  recurring: readonly OutlookRecurringCharge[];
   month: YearMonth;
   dataDay: number | null;
   dayOfMonth: number;
   daysInMonth: number;
 }): { projection: Projection; basis: ProjectionBasis } {
-  const {
-    counted,
-    spent,
-    usualMonth,
-    recurring,
-    arrivedInSpent,
-    arrivedPostingIds,
-    dueCharges,
-    month,
-    dataDay,
-    dayOfMonth,
-    daysInMonth,
-  } = args;
-  // Days after the data day are unknown, never zero-spend days (CONTEXT.md
-  // "data day"): the pace and the history weight count only days with data.
+  const { counted, spent, usualMonth, month, dataDay, dayOfMonth, daysInMonth } = args;
   const daysWithData = dataDay ?? 0;
+  const dataDate = dataDay === null ? null : isoDay(month, dataDay);
+  const monthStart = isoDay(month, 1);
+  const monthEnd = isoDay(month, daysInMonth);
 
   const daily = dailyNetExpense(counted, dayOfMonth);
   let cum = 0;
   const actual = daily.slice(0, daysWithData).map((amount) => toAgorot((cum += amount)));
-  // Rows can date after the data day: the data day is the oldest of the
-  // institutions' last syncs (`outlook-store`), so a fresher one has reported
-  // later days, and a bank can list rows ahead. They are in spent, so the
-  // projection lands them on their own days, on top of its rate (those days
-  // are still incomplete), and the actual line stops where every
-  // institution's data does.
+  // Rows can date after the data day: it follows the institution synced
+  // longest ago (`outlook-store`), so a fresher one has reported later days,
+  // and a bank can list rows ahead. The model's rate covers those days; the
+  // rows only floor the path, so no day is counted twice.
   const afterDataDay = daily.slice(daysWithData);
+  const spentByDataDay =
+    dataDay === null ? 0 : spent - afterDataDay.reduce((sum, amount) => sum + amount, 0);
+
+  const { recurring, arrivedInSpent } = judgeArrivals(
+    asOfDataDay(args.recurring, counted, dataDate),
+    counted.filter((r) => dataDate !== null && r.date <= dataDate),
+  );
 
   // Recurring charges are placed on their own dates, so both rates are of
   // variable spend only — rent on day 1 must not be extrapolated across the
   // month. A usual month holds every monthly series once but a quarterly or
   // annual one only now and then, so history sheds monthly charges only.
   const monthlyRecurring = recurring
-    .filter((c) => c.cadence === "monthly")
+    .filter((c) => c.cadence === "monthly" && (c.arrived || c.expectedDate <= monthEnd))
     .reduce((sum, c) => sum + c.amount, 0);
-  // A variable row after the data day already lands on its own day below, so
-  // the pace (spend through the data day) leaves it out; a series' posting
-  // there is already out through `arrivedInSpent`.
-  const variableAfterDataDay = counted
-    .filter(
-      (r) =>
-        r.categoryType === "expense" &&
-        dayOf(r.date) > daysWithData &&
-        !arrivedPostingIds.has(r.id),
-    )
-    .reduce((sum, r) => sum + outflowContribution(r.chargedAmount), 0);
   const paceRate =
-    Math.max(0, spent - arrivedInSpent - variableAfterDataDay) /
-    Math.max(daysWithData, PACE_MIN_DAYS);
+    Math.max(0, spentByDataDay - arrivedInSpent) / Math.max(daysWithData, PACE_MIN_DAYS);
   const historyRate = Math.max(0, usualMonth - monthlyRecurring) / daysInMonth;
   const historyWeight = Math.max(0, 1 - daysWithData / HISTORY_WEIGHT_DECAY_DAYS);
   const historyPart = historyWeight * historyRate;
@@ -416,29 +422,31 @@ function project(args: {
       ? "this-month-pace"
       : "usual-month";
 
-  // A charge expected on the data day or earlier — late as far as the data
-  // knows, possibly since last month — lands on the next day; on the month's
-  // last day there is no next day, so it lands that day. One expected on a
-  // later day, unsynced or still ahead, keeps its date. Due charges never fall
-  // after the month (`monthOutlook` filters them), so a later date is a day of
-  // this month.
-  const monthStart = isoDay(month, 1);
+  // A charge still due on the data day and expected by then — late as far as
+  // the data knows, possibly since last month — lands on the next day; on the
+  // month's last day there is no next day, so it lands that day. One expected
+  // later keeps its date. One that posted after the data day lands too: the
+  // floor below keeps its posting from counting twice.
   const landing = new Map<number, number>();
-  for (const c of dueCharges) {
+  for (const c of recurring) {
+    if (c.arrived || c.expectedDate > monthEnd) continue;
     const expected = c.expectedDate < monthStart ? 0 : dayOf(c.expectedDate);
     const landDay = Math.min(daysInMonth, Math.max(expected, daysWithData + 1));
     landing.set(landDay, (landing.get(landDay) ?? 0) + c.amount);
   }
 
-  let running = spent - afterDataDay.reduce((sum, amount) => sum + amount, 0);
+  // The path never drops below what is already known to be spent by a day.
+  let model = spentByDataDay;
+  let known = spentByDataDay;
   const projected: number[] = [];
   if (dataDay !== null) {
-    running += landing.get(dataDay) ?? 0;
-    projected.push(toAgorot(running));
+    model += landing.get(dataDay) ?? 0;
+    projected.push(toAgorot(model));
   }
   for (let d = daysWithData + 1; d <= daysInMonth; d++) {
-    running += rate + (landing.get(d) ?? 0) + (afterDataDay[d - daysWithData - 1] ?? 0);
-    projected.push(toAgorot(running));
+    model += rate + (landing.get(d) ?? 0);
+    known += afterDataDay[d - daysWithData - 1] ?? 0;
+    projected.push(toAgorot(Math.max(model, known)));
   }
 
   return {
@@ -450,19 +458,21 @@ function project(args: {
 /**
  * Null once the month is already committed over target (`overBy` is set):
  * spent plus what's due exceeds it whatever the variable pace does, so a
- * crossing date would only restate the overage. `firstDay` is the day of
- * `projected[0]`.
+ * crossing date would only restate the overage. Never the data day itself:
+ * that point is synced spend a later refund may already have offset, so the
+ * search starts on the first projected day.
  */
 function crossingDateOf(
   projected: readonly number[],
   remaining: number,
   target: number,
   month: YearMonth,
-  firstDay: number,
+  dataDay: number | null,
 ): string | null {
   if (remaining < 0) return null;
-  const index = projected.findIndex((cum) => cum > target);
-  return index === -1 ? null : isoDay(month, firstDay + index);
+  const from = dataDay === null ? 0 : 1;
+  const index = projected.findIndex((cum, i) => i >= from && cum > target);
+  return index === -1 ? null : isoDay(month, (dataDay ?? 1) + index);
 }
 
 export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
@@ -515,7 +525,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
   }
 
   const monthEnd = isoDay(month, elapsed.daysInMonth);
-  const { recurring, arrivedInSpent, arrivedPostingIds } = judgeArrivals(input.recurring, counted);
+  const { recurring } = judgeArrivals(input.recurring, counted);
   const dueCharges = recurring
     .filter((c) => !c.arrived && c.expectedDate <= monthEnd)
     .map((c) => ({ ...c, late: !c.awaitingCategory && c.expectedDate < today }));
@@ -532,10 +542,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
           counted,
           spent,
           usualMonth,
-          recurring: recurring.filter((c) => c.arrived || c.expectedDate <= monthEnd),
-          arrivedInSpent,
-          arrivedPostingIds,
-          dueCharges,
+          recurring: input.recurring,
           month,
           dataDay,
           dayOfMonth: elapsed.dayOfMonth,
@@ -555,7 +562,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
     dataDay,
     projection: projected?.projection ?? null,
     crossingDate: projected
-      ? crossingDateOf(projected.projection.projected, remaining, target, month, dataDay ?? 1)
+      ? crossingDateOf(projected.projection.projected, remaining, target, month, dataDay)
       : null,
     projectionBasis: projected?.basis ?? null,
     asOf,

@@ -210,37 +210,113 @@ describe("monthOutlook — stale mid-month (example 2)", () => {
     expect(outlook.projection?.projected.slice(0, 3)).toEqual([2100, 2683.33, 3166.67]);
   });
 
-  it("places a row dated on an unsynced day (a fresher institution, or listed ahead) on that day, the series meeting at the data day", () => {
-    // A row dated the 14th, after the data day: in spent, so on the projected path.
-    const listed = spend("2026-06-14", 500);
-    const outlook = active(monthOutlook(input({ rows: [...rows, listed] })));
-    const { actual, projected } = outlook.projection!;
+  it("covers a row dated after the data day with the projected rate, never adding it on top", () => {
+    // A fresher institution's 500 on the 14th: in spent, and the rate already stands for that day.
+    const later = spend("2026-06-14", 500);
+    const outlook = active(monthOutlook(input({ rows: [...rows, later] })));
+    const { actual, projected, total } = outlook.projection!;
     expect(outlook.spent).toBe(2600);
-    expect(actual[9]).toBe(2100);
     expect(projected[0]).toBe(actual[9]);
-    expect(projected[4] - projected[3]).toBeCloseTo(190 + 500, 2);
+    expect(projected[4] - projected[3]).toBeCloseTo(190, 2);
+    expect(total).toBe(5900);
   });
 
-  it("counts a row after the data day once, on its day, never again in the pace", () => {
-    // Pace stays 2,100 ÷ 10: 190 a day over 20 days, plus the 500 on the 14th.
-    const listed = spend("2026-06-14", 500);
-    const outlook = active(monthOutlook(input({ rows: [...rows, listed] })));
-    expect(outlook.projection?.total).toBe(2600 + 20 * 190);
+  it("floors the projected path at what is already spent by each day", () => {
+    // 3,000 on the 14th outruns the model (2,860 by then): the path holds at what
+    // is known until the model passes it, and the month still ends on the model.
+    const later = spend("2026-06-14", 3000);
+    const projected = active(monthOutlook(input({ rows: [...rows, later] }))).projection!.projected;
+    expect(projected.slice(3, 6)).toEqual([2670, 5100, 5100]);
+    expect(projected.at(-1)).toBe(5900);
   });
 
-  it("takes a series posting after the data day out of the pace once, through its arrival", () => {
+  it("lands a series that posted after the data day as due, its posting floored rather than added", () => {
     const posting = spend("2026-06-14", 300);
     const series = { ...monthly("2026-06-14", 300), arrived: true, postingIds: [posting.id] };
     const outlook = active(monthOutlook(input({ rows: [...rows, posting], recurring: [series] })));
-    // Pace (2,400 − 300 arrived) ÷ 10 = 210; history sheds the 300 series:
-    // 2/7 × 3,900 ÷ 30 + 5/7 × 210 = 187.14 a day over 20 days.
-    expect(outlook.spent).toBe(2400);
-    expect(outlook.projection?.total).toBeCloseTo(2400 + 20 * ((2 / 7) * 130 + 150), 1);
+    // As of the 10th the series had not arrived: pace 2,100 ÷ 10, history sheds
+    // it, 2/7 × 3,900 ÷ 30 + 5/7 × 210 = 187.14 a day, and the 300 lands on the 14th once.
+    const rate = (2 / 7) * 130 + 150;
+    expect(outlook).toMatchObject({ spent: 2400, dueRecurring: 0 });
+    expect(outlook.projection?.projected[4]).toBeCloseTo(2100 + 4 * rate + 300, 1);
+    expect(outlook.projection?.total).toBeCloseTo(2100 + 20 * rate + 300, 1);
   });
 
   it("can state a crossing on a day that has already passed, unsynced", () => {
     const outlook = active(monthOutlook(input({ rows, target: 2700 })));
     // 2,100 + 190 a day: 2,670 on the 13th, 2,860 on the 14th.
     expect(outlook.crossingDate).toBe("2026-06-14");
+  });
+});
+
+describe("monthOutlook — recurring postings around a stale data day", () => {
+  // Synced on the 10th, today is the 16th; 2,100 of variable spend through the 10th.
+  const variable = [spend("2026-06-02", 1050), spend("2026-06-09", 1050)];
+  const categorized = (id: string, date: string, chargedAmount: number): OutlookRow => ({
+    id,
+    date,
+    description: "ספק לדוגמה",
+    chargedAmount,
+    categoryId: "utilities",
+    categoryType: "expense",
+    reconciliationRole: null,
+  });
+  const series = (amount: number, postingIds?: string[]): OutlookRecurringCharge => ({
+    id: "series-utility",
+    amount,
+    expectedDate: "2026-06-05",
+    arrived: postingIds !== undefined,
+    awaitingCategory: false,
+    cadence: "monthly",
+    ...(postingIds ? { postingIds } : {}),
+  });
+
+  it("keeps a posting reversed after the data day out of the pace, projecting as if it never posted", () => {
+    // 300 posted on the 5th, its reversal credit dated the 12th (after the data day).
+    const debit = categorized("utility-5", "2026-06-05", -300);
+    const credit = categorized("utility-reversal-12", "2026-06-12", 300);
+    const reversed = active(
+      monthOutlook(
+        input({ rows: [...variable, debit, credit], recurring: [series(300, [debit.id])] }),
+      ),
+    );
+    const neverPosted = active(monthOutlook(input({ rows: variable, recurring: [series(300)] })));
+    expect(reversed).toMatchObject({ spent: 2100, dueRecurring: 300 });
+    expect(reversed.dueCharges[0]).toMatchObject({ late: true });
+    // 2,100 + 20 × (2/7 × 3,900 ÷ 30 + 5/7 × 210) + 300.
+    expect(neverPosted.projection?.total).toBeCloseTo(6142.86, 2);
+    expect(reversed.projection?.total).toBeCloseTo(neverPosted.projection!.total, 2);
+  });
+
+  it("takes a series out of the pace once when it posts both before and after the data day", () => {
+    const before = categorized("utility-5", "2026-06-05", -100);
+    const after = categorized("utility-14", "2026-06-14", -100);
+    const both = active(
+      monthOutlook(
+        input({
+          rows: [...variable, before, after],
+          recurring: [series(100, [before.id, after.id])],
+        }),
+      ),
+    );
+    const beforeOnly = active(
+      monthOutlook(input({ rows: [...variable, before], recurring: [series(100, [before.id])] })),
+    );
+    // Pace (2,200 − 100) ÷ 10 = 210: 2,200 + 20 × (2/7 × 4,100 ÷ 30 + 5/7 × 210).
+    expect(beforeOnly.projection?.total).toBeCloseTo(5980.95, 2);
+    expect(both.projection?.total).toBeCloseTo(beforeOnly.projection!.total, 2);
+  });
+});
+
+describe("monthOutlook — no crossing on the data day itself", () => {
+  it("starts the crossing search after the synced data day, which a later refund offset", () => {
+    // 1,000 by the 4th (synced), a 500 refund on the 13th (after the data day).
+    const refund: OutlookRow = { ...spend("2026-06-13", 0), chargedAmount: 500 };
+    const outlook = active(
+      monthOutlook(input({ target: 800, rows: [spend("2026-06-04", 1000), refund] })),
+    );
+    expect(outlook).toMatchObject({ spent: 500, remaining: 300 });
+    expect(outlook.projection?.projected[0]).toBe(1000);
+    expect(outlook.crossingDate).toBe("2026-06-11");
   });
 });

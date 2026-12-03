@@ -92,10 +92,10 @@ export type ForecastWording = {
 };
 
 /**
- * The chart's words for its basis and its crossing. A crossing on a day up to
- * today falls on a day the data hasn't reached (the outlook never projects
- * one onto a synced day), so it may already have happened: it is never told
- * as a coming date.
+ * The chart's words for its basis and its crossing. The outlook only puts a
+ * crossing on a day after the data day, so one up to today falls on a day
+ * the data hasn't reached and may already have happened: it is never told as
+ * a coming date.
  */
 export function forecastWording(v: ForecastView): ForecastWording {
   const copy = BASIS_COPY[v.basis];
