@@ -31,6 +31,7 @@ function row(over: Partial<OutlookRow> & Pick<OutlookRow, "date" | "chargedAmoun
   return {
     id: `row-${nextId}`,
     description: `Invented Shop ${nextId}`,
+    categoryId: null,
     categoryType: "expense",
     reconciliationRole: null,
     ...over,

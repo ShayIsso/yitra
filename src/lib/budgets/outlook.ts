@@ -21,6 +21,7 @@ import {
   computeMonthlySummary,
   excludeSettlementLumps,
   outflowContribution,
+  reversedPostingIds,
   toAgorot,
   type AnalyticsTransaction,
   type ReconciliationRole,
@@ -67,6 +68,8 @@ export type OutlookRow = {
   date: string;
   description: string;
   chargedAmount: number;
+  /** Pairs a `reversed posting` with its credit. */
+  categoryId: string | null;
   categoryType: AnalyticsTransaction["categoryType"];
   reconciliationRole: ReconciliationRole | null;
 };
@@ -80,6 +83,12 @@ export type OutlookRecurringCharge = {
   expectedDate: string;
   /** Posted this month as a row counted in spent. */
   arrived: boolean;
+  /**
+   * Ids of the month's spend rows the series posted through. A series whose
+   * every posting is a `reversed posting` has not arrived, whatever `arrived`
+   * says. Absent: `arrived` is taken as given.
+   */
+  postingIds?: readonly string[];
   /**
    * Posted this month, but as a row spent doesn't count yet (uncategorized):
    * still due, never late — the bill came, it just isn't categorized.
@@ -116,7 +125,10 @@ export type MonthOutlookInput = {
 
 export type SyncProgress = { running: boolean; banksDone: number; banksTotal: number };
 
-export type DueRecurringCharge = OutlookRecurringCharge & {
+/** A recurring charge once `monthOutlook` has judged its arrival. */
+type JudgedRecurringCharge = Omit<OutlookRecurringCharge, "postingIds">;
+
+export type DueRecurringCharge = JudgedRecurringCharge & {
   /** Its expected date has passed and it hasn't posted: still owed, any day. */
   late: boolean;
 };
@@ -245,6 +257,26 @@ export function outlookMonthExpenses(rows: readonly OutlookRow[], month: YearMon
   return wholeMonthSummary(rows, month).expenses;
 }
 
+/**
+ * Arrival judged against the counted rows: a series whose postings were all
+ * reversed (CONTEXT.md "reversed posting") is still due, so an arrived charge
+ * is always one whose row is inside spent — the projection's pace subtracts
+ * arrived charges from spent and must never subtract one spent nets to zero.
+ */
+function judgeArrivals(
+  recurring: readonly OutlookRecurringCharge[],
+  counted: readonly OutlookRow[],
+): JudgedRecurringCharge[] {
+  const reversed = reversedPostingIds(counted);
+  return recurring.map(({ postingIds, ...charge }) => {
+    const allReversed =
+      postingIds !== undefined &&
+      postingIds.length > 0 &&
+      postingIds.every((id) => reversed.has(id));
+    return allReversed ? { ...charge, arrived: false } : charge;
+  });
+}
+
 const ordinal = (month: YearMonth): number => month.year * 12 + month.month;
 
 /** Mean of the latest complete prior months with expense data, or null when history is thin. */
@@ -277,7 +309,7 @@ function project(args: {
   counted: OutlookRow[];
   spent: number;
   usualMonth: number;
-  recurring: readonly OutlookRecurringCharge[];
+  recurring: readonly JudgedRecurringCharge[];
   dueCharges: readonly DueRecurringCharge[];
   today: string;
   day: number;
@@ -398,7 +430,8 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
   }
 
   const monthEnd = isoDay(month, elapsed.daysInMonth);
-  const dueCharges = input.recurring
+  const recurring = judgeArrivals(input.recurring, counted);
+  const dueCharges = recurring
     .filter((c) => !c.arrived && c.expectedDate <= monthEnd)
     .map((c) => ({ ...c, late: !c.awaitingCategory && c.expectedDate < today }));
   const dueRecurring = toAgorot(dueCharges.reduce((sum, c) => sum + c.amount, 0));
@@ -413,7 +446,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
           counted,
           spent,
           usualMonth,
-          recurring: input.recurring.filter((c) => c.arrived || c.expectedDate <= monthEnd),
+          recurring: recurring.filter((c) => c.arrived || c.expectedDate <= monthEnd),
           dueCharges,
           today,
           day: elapsed.dayOfMonth,

@@ -28,6 +28,7 @@ import {
 
 import { toAgorot } from "./agorot";
 import { monthToDateWindow } from "./month-to-date";
+import { reversedPostingIds } from "./reversed-posting";
 
 export { monthDateRange, monthIndex, monthAtIndex } from "./month-window";
 export { toAgorot } from "./agorot";
@@ -35,6 +36,7 @@ export * from "./insights";
 export * from "./month-metrics";
 export * from "./month-to-date";
 export * from "./history-coverage";
+export * from "./reversed-posting";
 
 export type AnalyticsTransaction = {
   chargedAmount: number;
@@ -710,8 +712,11 @@ export function buildInsightFacts(sources: InsightSources): InsightFacts {
   const started = position.phase !== "not-started";
   const window = monthToDateWindow(month, today, sources.rows) ?? { month: [], previous: [] };
   // Lumps are filtered here for the row-level biggest-expense read; category
-  // spend drops them on its own.
-  const biggest = largestExpenseRow(excludeSettlementLumps(window.month));
+  // spend drops them on its own. A reversed posting never happened, so it is
+  // never the month's biggest expense.
+  const charges = excludeSettlementLumps(window.month);
+  const reversed = reversedPostingIds(charges);
+  const biggest = largestExpenseRow(charges.filter((r) => !reversed.has(r.id)));
   const spend = windowCategorySpend(window, categories);
 
   // A month still running has no story yet, so the recap tells last month's.
