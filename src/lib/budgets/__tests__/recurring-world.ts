@@ -1,0 +1,225 @@
+/**
+ * Invented recurring-charge worlds for the "due this month" rule (#353): each
+ * is one home screen's data — the series, every stored row, the month and the
+ * Israel calendar day — so the rule's own suite and the cross-surface agreement
+ * suite read the same fixtures. All names and figures are invented.
+ */
+import type { RecurringDueInput } from "@/lib/budgets";
+import type { OutlookRow, YearMonth } from "@/lib/budgets";
+import type {
+  Cadence,
+  DetectionTransaction,
+  PersistedRecurringPattern,
+} from "@/lib/recurring-detection";
+import { extractMerchant } from "@/lib/transaction-matching";
+
+export type RecurringWorld = {
+  month: YearMonth;
+  /** YYYY-MM-DD, the home calendar day. */
+  today: string;
+  /** An instant on `today` in Israel. */
+  now: Date;
+  patterns: PersistedRecurringPattern[];
+  /** Every stored row, any month. */
+  rows: OutlookRow[];
+};
+
+export function series(
+  description: string,
+  cadence: Cadence = "monthly",
+  over: Partial<PersistedRecurringPattern> = {},
+): PersistedRecurringPattern {
+  return {
+    id: `series-${description}`,
+    merchant: extractMerchant(description),
+    expectedAmount: 0,
+    cadence,
+    occurrenceDates: [],
+    lastMatchedTxnId: "unused",
+    patternFingerprint: `fp-${description}`,
+    nextExpectedDate: new Date("2026-01-01"),
+    displayName: null,
+    status: "active",
+    confirmedAt: new Date("2026-01-01"),
+    ...over,
+  };
+}
+
+/** A stored debit, categorized as an expense unless told otherwise. */
+export function debit(
+  description: string,
+  date: string,
+  amount: number,
+  over: Partial<OutlookRow> = {},
+): OutlookRow {
+  return {
+    id: `${description}@${date}`,
+    date,
+    description,
+    chargedAmount: -amount,
+    categoryId: `cat-${description}`,
+    categoryType: "expense",
+    reconciliationRole: null,
+    ...over,
+  };
+}
+
+/** Money-out evidence, as the recurring store reads it: debits only, uncategorized kept. */
+export function evidenceOf(rows: readonly OutlookRow[]): DetectionTransaction[] {
+  return rows
+    .filter((r) => r.chargedAmount < 0)
+    .map(({ id, description, date, chargedAmount }) => ({ id, description, date, chargedAmount }));
+}
+
+const monthPrefix = ({ year, month }: YearMonth) => `${year}-${String(month).padStart(2, "0")}-`;
+
+export function monthRows(world: RecurringWorld, month: YearMonth = world.month): OutlookRow[] {
+  return world.rows.filter((r) => r.date.startsWith(monthPrefix(month)));
+}
+
+export function inputOf(world: RecurringWorld): RecurringDueInput {
+  return {
+    month: world.month,
+    today: world.today,
+    patterns: world.patterns,
+    transactions: evidenceOf(world.rows),
+    rows: monthRows(world),
+  };
+}
+
+const JUNE = { year: 2026, month: 6 };
+const june = (today: string, patterns: PersistedRecurringPattern[], rows: OutlookRow[]) => ({
+  month: JUNE,
+  today,
+  now: new Date(`${today}T09:00:00Z`),
+  patterns,
+  rows,
+});
+
+/** Case 1: the bank already lists this month's charge for a later day, and next month's too. */
+export const listedAhead: RecurringWorld = june(
+  "2026-06-12",
+  [series("Invented Gym")],
+  [
+    debit("Invented Gym", "2026-04-20", 150),
+    debit("Invented Gym", "2026-05-20", 150),
+    debit("Invented Gym", "2026-06-20", 150),
+    debit("Invented Gym", "2026-07-20", 150),
+  ],
+);
+
+/** Case 2: this month's charge posted, but uncategorized. */
+export const awaitingCategory: RecurringWorld = june(
+  "2026-06-15",
+  [series("Invented Gym")],
+  [
+    debit("Invented Gym", "2026-04-02", 150),
+    debit("Invented Gym", "2026-05-02", 150),
+    debit("Invented Gym", "2026-06-02", 150, { categoryId: null, categoryType: null }),
+  ],
+);
+
+/** Case 4: one series arrived this month (its next cycle is under 31 days away), one is still due. */
+export const nextCycle: RecurringWorld = june(
+  "2026-06-15",
+  [series("Invented Stream"), series("Invented Phone")],
+  [
+    debit("Invented Stream", "2026-04-03", 40),
+    debit("Invented Stream", "2026-05-03", 40),
+    debit("Invented Stream", "2026-06-03", 40),
+    debit("Invented Phone", "2026-04-25", 90),
+    debit("Invented Phone", "2026-05-25", 90),
+  ],
+);
+
+/** Case 5: a bill last charged on Jan 31 belongs to February. */
+export const lastDayOfMonth: RecurringWorld = {
+  month: { year: 2026, month: 2 },
+  today: "2026-02-10",
+  now: new Date("2026-02-10T09:00:00Z"),
+  patterns: [series("Invented Insurance")],
+  rows: [
+    debit("Invented Insurance", "2025-11-30", 300),
+    debit("Invented Insurance", "2025-12-31", 300),
+    debit("Invented Insurance", "2026-01-31", 300),
+  ],
+};
+
+/** Case 5: a bill charged on the 1st of a 31-day month is paid for that month. */
+export const firstOfLongMonth: RecurringWorld = {
+  month: { year: 2026, month: 1 },
+  today: "2026-01-15",
+  now: new Date("2026-01-15T09:00:00Z"),
+  patterns: [series("Invented Club")],
+  rows: [
+    debit("Invented Club", "2025-11-01", 200),
+    debit("Invented Club", "2025-12-01", 200),
+    debit("Invented Club", "2026-01-01", 200),
+  ],
+};
+
+/** Its calendar due date passed and nothing posted. */
+export const late: RecurringWorld = june(
+  "2026-06-15",
+  [series("Invented Stream")],
+  [debit("Invented Stream", "2026-04-10", 40), debit("Invented Stream", "2026-05-10", 40)],
+);
+
+/** Longer cadences: due this month (one clamped to June 30, one late), later, and beyond the horizon. */
+export const longCadences: RecurringWorld = june(
+  "2026-06-15",
+  [
+    series("Invented Water", "quarterly"),
+    series("Invented License", "annual"),
+    series("Invented Tax", "quarterly"),
+    series("Invented Domain", "annual"),
+  ],
+  [
+    debit("Invented Water", "2025-09-30", 120),
+    debit("Invented Water", "2025-12-31", 120),
+    debit("Invented Water", "2026-03-31", 120),
+    debit("Invented License", "2024-06-05", 500),
+    debit("Invented License", "2025-06-05", 500),
+    debit("Invented Tax", "2026-01-10", 800),
+    debit("Invented Tax", "2026-04-10", 800),
+    debit("Invented Domain", "2025-08-01", 60),
+  ],
+);
+
+/** #362: this month's only posting was reversed, so the series has not arrived. */
+export const reversedPosting: RecurringWorld = june(
+  "2026-06-13",
+  [series("Invented Rent")],
+  [
+    debit("Invented Rent", "2026-04-10", 4000),
+    debit("Invented Rent", "2026-05-10", 4000),
+    debit("Invented Rent", "2026-06-10", 4000),
+    {
+      ...debit("Invented Rent", "2026-06-11", -4000),
+      id: "Invented Rent reversal",
+    },
+  ],
+);
+
+/** Rolling averages that don't end at the agora, so every surface must share one rounding. */
+export const unevenAmounts: RecurringWorld = june(
+  "2026-06-15",
+  [series("Invented Gym"), series("Invented Stream"), series("Invented Phone")],
+  ["Invented Gym", "Invented Stream", "Invented Phone"].flatMap((name) => [
+    debit(name, "2026-03-20", 33.33),
+    debit(name, "2026-04-20", 33.33),
+    debit(name, "2026-05-20", 33.34),
+  ]),
+);
+
+export const WORLDS = {
+  listedAhead,
+  awaitingCategory,
+  nextCycle,
+  lastDayOfMonth,
+  firstOfLongMonth,
+  late,
+  longCadences,
+  reversedPosting,
+  unevenAmounts,
+};

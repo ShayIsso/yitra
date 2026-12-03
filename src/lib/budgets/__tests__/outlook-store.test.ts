@@ -275,7 +275,7 @@ describe("getMonthOutlookWithStore", () => {
       state: "active",
       spent: 150,
       dueRecurring: 40,
-      dueCharges: [{ amount: 40, expectedDate: "2026-06-09", arrived: false, late: true }],
+      dueCharges: [{ amount: 40, expectedDate: "2026-06-10", arrived: false, late: true }],
     });
   });
 

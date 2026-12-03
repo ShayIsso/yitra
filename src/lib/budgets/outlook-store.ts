@@ -4,26 +4,19 @@
  * month query, the window every Dashboard and budget figure uses, so the
  * outlook's spend agrees with them.
  */
-import { monthDateRange } from "@/lib/analytics";
 import { historyCompleteSince, type AccountHistoryStart } from "@/lib/analytics/history-coverage";
 import { isBankType } from "@/lib/bank-registry";
-import {
-  projectSeries,
-  type DetectionTransaction,
-  type PersistedRecurringPattern,
-} from "@/lib/recurring-detection";
+import type { DetectionTransaction, PersistedRecurringPattern } from "@/lib/recurring-detection";
 import type { SyncRunSummary } from "@/lib/sync/runs";
-import { merchantKey, sameMerchant } from "@/lib/transaction-matching";
 import {
   monthOutlook,
   outlookMonthExpenses,
-  spendRowIds,
   type MonthOutlook,
-  type OutlookRecurringCharge,
-  type OutlookRow,
   type PriorMonthExpenses,
 } from "./outlook";
+import type { OutlookRow } from "./outlook-rows";
 import type { YearMonth } from "./pace";
+import { recurringDueThisMonth } from "./recurring-due";
 
 /** Prior months read for the usual month; it averages at most the latest three complete ones. */
 const HISTORY_MONTHS = 12;
@@ -60,59 +53,6 @@ export type OutlookClock = {
 function addMonths(month: YearMonth, delta: number): YearMonth {
   const index = month.year * 12 + (month.month - 1) + delta;
   return { year: Math.floor(index / 12), month: (index % 12) + 1 };
-}
-
-/**
- * Each live, active series' charge for the month. Its latest charge has
- * arrived only when that row is in the month up to today AND counts as spend
- * — an uncategorized posting adds nothing to spent, so it stays due (awaiting
- * a category, not late) rather than vanishing from both. A charge the bank
- * lists later in the month is due on that date; any other is due on its
- * projected date, which may be in the past (late but live). Every spend row
- * the series posted this month through today goes along as its postings, so
- * `monthOutlook` can tell a reversed posting from an arrival.
- */
-function recurringCharges(
-  patterns: PersistedRecurringPattern[],
-  transactions: DetectionTransaction[],
-  monthRows: OutlookRow[],
-  month: YearMonth,
-  today: string,
-): OutlookRecurringCharge[] {
-  const { from, to } = monthDateRange(month.year, month.month);
-  const spendIds = spendRowIds(monthRows);
-  // Rows the bank already lists for later months (installments) would make a
-  // series' latest charge next month's and hide this month's from both spent
-  // and due, so evidence stops at the month's end.
-  const evidence = transactions.filter((t) => t.date <= to);
-  const projections = projectSeries(patterns, evidence, new Date(`${today}T00:00:00.000Z`));
-  const charges: OutlookRecurringCharge[] = [];
-
-  patterns.forEach((pattern, i) => {
-    const { isLive, evidence: seen } = projections[i];
-    if (pattern.status !== "active" || !isLive || !seen) return;
-
-    const lastCharge = seen.lastObservedChargeDate.toISOString().slice(0, 10);
-    const inMonth = lastCharge >= from && lastCharge <= to;
-    const spendPostings = evidence.filter(
-      (t) =>
-        t.date <= today &&
-        spendIds.has(t.id) &&
-        sameMerchant(merchantKey(t.description), pattern.merchant),
-    );
-    const lastChargeIsSpend = spendPostings.some((t) => t.date === lastCharge);
-    const posted = inMonth && lastCharge <= today;
-    charges.push({
-      id: pattern.id,
-      amount: seen.observedAmount,
-      expectedDate: inMonth ? lastCharge : seen.projectedDate.toISOString().slice(0, 10),
-      arrived: posted && lastChargeIsSpend,
-      awaitingCategory: posted && !lastChargeIsSpend,
-      postingIds: spendPostings.map((t) => t.id),
-      cadence: pattern.cadence,
-    });
-  });
-  return charges;
 }
 
 /**
@@ -199,13 +139,13 @@ export async function getMonthOutlookWithStore(
     now: clock.now,
     target,
     rows: monthRows,
-    recurring: recurringCharges(
-      recurring.patterns,
-      recurring.transactions,
-      monthRows,
+    recurring: recurringDueThisMonth({
       month,
-      clock.today,
-    ),
+      today: clock.today,
+      patterns: recurring.patterns,
+      transactions: recurring.transactions,
+      rows: monthRows,
+    }).charges,
     history,
     historyCompleteSince: historyCompleteSince(accountStarts),
     lastSuccessfulSyncAt: lastSuccessfulSyncAt(successes, bankTypes, firstSuccess, runningSince),

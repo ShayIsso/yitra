@@ -15,12 +15,13 @@ import { BudgetsSection, type BudgetsSummary } from "./budgets-section";
 import { GoalsSection, type GoalsLadder } from "./goals-section";
 import { ANY_MONTH, useSectionLoad } from "./load";
 import { MerchantsSection } from "./merchants-section";
-import { UpcomingSection, type UpcomingForecast } from "./upcoming-section";
+import { UpcomingSection } from "./upcoming-section";
 import {
   expectsOnboarding,
   onboardingBalances,
   onboardingFacts,
   type AttentionCounts,
+  type UpcomingForecast,
 } from "./view";
 
 type BudgetsSummaryResponse = BudgetsSummary & { monthlyTargets: MonthlyTargetsData };
@@ -56,8 +57,10 @@ export const HomeSections = React.memo(function HomeSections({
   onMonthlyTargets: (targets: MonthlyTargetsData) => void;
   /**
    * The home calendar day from the home screen's clock (Asia/Jerusalem), so
-   * day labels and the late flag roll over at midnight with the hero. Null
-   * until that clock first reads; it changes once a day, so the memo holds.
+   * day labels roll over at midnight. Lateness is the server's verdict, judged
+   * when the outlook and the sections were read, so the two agree until the
+   * next read. Null until that clock first reads; it changes once a day, so
+   * the memo holds.
    */
   today: string | null;
 }) {

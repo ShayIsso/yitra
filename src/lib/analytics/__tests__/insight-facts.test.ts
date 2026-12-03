@@ -54,7 +54,8 @@ function sources(overrides: Partial<InsightSources> = {}): InsightSources {
     balances: [],
     attention: { uncategorized: 0, needsReview: 0 },
     budgets: [],
-    upcoming: [],
+    liveRecurring: [],
+    recurringDue: { charges: [], total: 0 },
     expenseTarget: null,
     ...overrides,
   };
@@ -68,7 +69,7 @@ describe("buildInsightFacts", () => {
       cardDebits: [],
       attention: { uncategorized: 0, needsReview: 0 },
       budgets: [],
-      upcomingRecurring: [],
+      upcomingRecurring: { charges: [], total: 0 },
       categoryChanges: [],
       biggestExpense: null,
       recap: null,
@@ -316,31 +317,10 @@ describe("buildInsightFacts", () => {
       row("2026-02-10", -4000, "moves"),
     ];
     const january = [row("2026-01-04", -1000, "super"), row("2026-01-09", -900, "car")];
-    const upcoming: InsightSources["upcoming"] = [
-      {
-        id: "r1",
-        name: "מנוי א",
-        amount: 40,
-        date: "2026-03-20",
-        lastChargeDate: "2026-02-18",
-        cadence: "monthly",
-      },
-      {
-        id: "r2",
-        name: "מנוי ב",
-        amount: 60,
-        date: "2026-03-22",
-        lastChargeDate: "2026-02-20",
-        cadence: "monthly",
-      },
-      {
-        id: "r3",
-        name: "ביטוח שנתי",
-        amount: 500,
-        date: "2026-03-25",
-        lastChargeDate: "2025-03-25",
-        cadence: "annual",
-      },
+    const liveRecurring: InsightSources["liveRecurring"] = [
+      { amount: 40, cadence: "monthly" },
+      { amount: 60, cadence: "monthly" },
+      { amount: 500, cadence: "annual" },
     ];
 
     it("recaps last month while the month is current, keeping the lump out of category figures", () => {
@@ -351,7 +331,7 @@ describe("buildInsightFacts", () => {
             previous: february,
             beforePrevious: january,
           },
-          upcoming,
+          liveRecurring,
           expenseTarget: 2000,
         }),
       );
@@ -456,15 +436,45 @@ describe("buildInsightFacts", () => {
     ]);
   });
 
-  it("passes the upcoming recurring charges through, rounded to agorot", () => {
-    const charge = {
-      id: "r1",
-      name: "מנוי לדוגמה",
+  it("passes the recurring charges due this month through with the rule's subtotal, named for display", () => {
+    const due = (id: string, displayName: string | null, amount: number) => ({
+      id,
+      merchant: `invented ${id}`,
+      displayName,
+      amount,
       date: "2026-03-20",
-      lastChargeDate: "2026-02-18",
+      late: false,
+      awaitingCategory: false,
       cadence: "monthly" as const,
-    };
-    const facts = buildInsightFacts(sources({ upcoming: [{ ...charge, amount: 100 / 3 }] }));
-    expect(facts.upcomingRecurring).toEqual([{ ...charge, amount: 33.33 }]);
+    });
+    const facts = buildInsightFacts(
+      sources({
+        recurringDue: {
+          charges: [due("r1", "מנוי לדוגמה", 33.33), due("r2", null, 20)],
+          total: 53.33,
+        },
+      }),
+    );
+    expect(facts.upcomingRecurring).toEqual({
+      charges: [
+        {
+          id: "r1",
+          name: "מנוי לדוגמה",
+          amount: 33.33,
+          date: "2026-03-20",
+          late: false,
+          cadence: "monthly",
+        },
+        {
+          id: "r2",
+          name: "invented r2",
+          amount: 20,
+          date: "2026-03-20",
+          late: false,
+          cadence: "monthly",
+        },
+      ],
+      total: 53.33,
+    });
   });
 });

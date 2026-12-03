@@ -14,6 +14,7 @@ import {
   matchesTransferDescriptor,
 } from "@/lib/transaction-matching";
 import { bankKindOf } from "@/lib/bank-registry";
+import type { Cadence } from "@/lib/recurring-detection";
 import {
   monthPosition,
   previousMonth,
@@ -547,7 +548,16 @@ export type InsightSources = {
   balances: AccountBalance[];
   attention: InsightFacts["attention"];
   budgets: Omit<BudgetFact, "categoryName">[];
-  upcoming: RecurringChargeFact[];
+  /** The live series as of today, whatever this month holds for them: the recap's recurring figure. */
+  liveRecurring: { cadence: Cadence; amount: number }[];
+  /** The budgets module's "due this month" group, as its rule judged it. */
+  recurringDue: {
+    charges: (Omit<RecurringChargeFact, "name"> & {
+      merchant: string;
+      displayName: string | null;
+    })[];
+    total: number;
+  };
   expenseTarget: number | null;
 };
 
@@ -665,7 +675,7 @@ function recapFact(
   const nodes = rollUpCategorySpend(rows, sources.categories);
   const byCategoryTotal = nodes.reduce((sum, n) => sum + n.amount, 0);
   const top = nodes[0];
-  const monthly = sources.upcoming.filter((c) => c.cadence === "monthly");
+  const monthly = sources.liveRecurring.filter((c) => c.cadence === "monthly");
   const target = sources.expenseTarget;
   return {
     month,
@@ -735,7 +745,19 @@ export function buildInsightFacts(sources: InsightSources): InsightFacts {
       ...b,
       categoryName: categoryById.get(b.categoryId)?.name ?? "",
     })),
-    upcomingRecurring: sources.upcoming.map((c) => ({ ...c, amount: toAgorot(c.amount) })),
+    upcomingRecurring: {
+      charges: sources.recurringDue.charges.map(
+        ({ id, merchant, displayName, amount, date, late, cadence }) => ({
+          id,
+          name: displayName ?? merchant,
+          amount,
+          date,
+          late,
+          cadence,
+        }),
+      ),
+      total: sources.recurringDue.total,
+    },
     categoryChanges: compareTopLevel(spend.month, spend.previous),
     biggestExpense: biggest && {
       transactionId: biggest.id,

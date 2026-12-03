@@ -11,7 +11,7 @@ import {
   onboardingBalances,
   onboardingFacts,
   relativeDayLabel,
-  upcomingList,
+  upcomingGroups,
   upcomingWhen,
   UPCOMING_SHOWN,
   type UpcomingCharge,
@@ -22,12 +22,17 @@ function charge(overrides: Partial<UpcomingCharge> = {}): UpcomingCharge {
     id: "series-1",
     merchant: "invented-gym",
     displayName: null,
-    expectedAmount: 120,
+    amount: 120,
     cadence: "monthly",
-    projectedDate: "2026-11-20",
+    date: "2026-11-20",
+    late: false,
+    awaitingCategory: false,
     ...overrides,
   };
 }
+
+const group = (charges: UpcomingCharge[], total = 0) => ({ charges, total });
+const NONE = group([]);
 
 const NO_COUNTS = { uncategorized: 0, needsReview: 0, anomalies: 0, reviewQueue: 0 };
 
@@ -63,18 +68,28 @@ describe("attentionItems", () => {
 describe("upcomingWhen", () => {
   const TODAY = "2026-11-12";
 
-  it("marks a charge whose date has passed as late, by the outlook's rule (strictly before today)", () => {
-    expect(upcomingWhen("2026-11-11", TODAY)).toEqual({ late: true });
-    expect(upcomingWhen("2026-10-02", TODAY)).toEqual({ late: true });
+  it("takes the rule's late verdict as sent", () => {
+    expect(upcomingWhen(charge({ date: "2026-11-11", late: true }), TODAY)).toEqual({
+      kind: "late",
+    });
   });
 
-  it("counts a charge expected today as due today, not late", () => {
-    expect(upcomingWhen(TODAY, TODAY)).toEqual({ late: false, inDays: 0 });
+  it("says a posting awaiting a category is waiting for one, never late, whatever its date", () => {
+    expect(upcomingWhen(charge({ date: "2026-11-02", awaitingCategory: true }), TODAY)).toEqual({
+      kind: "awaiting-category",
+    });
+  });
+
+  it("counts a charge expected today as due today", () => {
+    expect(upcomingWhen(charge({ date: TODAY }), TODAY)).toEqual({ kind: "on", inDays: 0 });
   });
 
   it("counts whole calendar days ahead, across a month end", () => {
-    expect(upcomingWhen("2026-11-13", TODAY)).toEqual({ late: false, inDays: 1 });
-    expect(upcomingWhen("2026-12-03", "2026-11-28")).toEqual({ late: false, inDays: 5 });
+    expect(upcomingWhen(charge({ date: "2026-11-13" }), TODAY)).toEqual({ kind: "on", inDays: 1 });
+    expect(upcomingWhen(charge({ date: "2026-12-03" }), "2026-11-28")).toEqual({
+      kind: "on",
+      inDays: 5,
+    });
   });
 });
 
@@ -96,28 +111,82 @@ describe("relativeDayLabel", () => {
   it("leaves anything further to the date itself", () => {
     expect(relativeDayLabel(8)).toBeNull();
   });
+
+  it("leaves a day already passed to the date itself", () => {
+    expect(relativeDayLabel(-1)).toBeNull();
+  });
 });
 
-describe("upcomingList", () => {
-  it("keeps the endpoint's order and flags each row's lateness", () => {
-    const { rows } = upcomingList(
-      [
-        charge({ id: "a", projectedDate: "2026-11-02" }),
-        charge({ id: "b", projectedDate: "2026-11-15" }),
-      ],
-      "2026-11-12",
+describe("upcomingGroups", () => {
+  const TODAY = "2026-11-12";
+  const many = (prefix: string, n: number) =>
+    Array.from({ length: n }, (_, i) => charge({ id: `${prefix}${i}` }));
+
+  it("puts this month's group first, each with its whole count and the endpoint's subtotal", () => {
+    const { groups, hidden } = upcomingGroups(
+      {
+        thisMonth: group([charge({ id: "a", late: true }), charge({ id: "b" })], 240),
+        later: group([charge({ id: "c", date: "2026-12-02" })], 120),
+      },
+      TODAY,
     );
-    expect(rows.map((r) => [r.id, r.when.late])).toEqual([
-      ["a", true],
-      ["b", false],
+    expect(groups.map((g) => [g.key, g.label, g.count, g.total])).toEqual([
+      ["this-month", "עוד החודש", 2, 240],
+      ["later", "בהמשך", 1, 120],
     ]);
+    expect(groups[0].rows.map((r) => [r.id, r.when.kind])).toEqual([
+      ["a", "late"],
+      ["b", "on"],
+    ]);
+    expect(hidden).toBe(0);
   });
 
-  it("shows at most UPCOMING_SHOWN rows and counts the rest", () => {
-    const charges = Array.from({ length: UPCOMING_SHOWN + 3 }, (_, i) => charge({ id: `s${i}` }));
-    const { rows, hidden } = upcomingList(charges, "2026-11-12");
-    expect(rows).toHaveLength(UPCOMING_SHOWN);
+  it("leaves out a group with no charges, so with nothing due this month only later shows", () => {
+    const { groups } = upcomingGroups(
+      { thisMonth: NONE, later: group([charge({ date: "2026-12-02" })], 120) },
+      TODAY,
+    );
+    expect(groups.map((g) => g.key)).toEqual(["later"]);
+  });
+
+  it("has no groups when nothing is due or coming", () => {
+    expect(upcomingGroups({ thisMonth: NONE, later: NONE }, TODAY).groups).toEqual([]);
+  });
+
+  it("caps the rows across both groups, this month first, and counts the rest for the more link", () => {
+    const { groups, hidden } = upcomingGroups(
+      { thisMonth: group(many("due", 3), 360), later: group(many("later", 4), 480) },
+      TODAY,
+    );
+    expect(groups.map((g) => [g.key, g.rows.length, g.count])).toEqual([
+      ["this-month", 3, 3],
+      ["later", UPCOMING_SHOWN - 3, 4],
+    ]);
+    expect(hidden).toBe(4 - (UPCOMING_SHOWN - 3));
+  });
+
+  it("leaves later a row when this month alone would fill the cap, so no heading stands rowless", () => {
+    const { groups, hidden } = upcomingGroups(
+      {
+        thisMonth: group(many("due", UPCOMING_SHOWN + 1), 720),
+        later: group(many("later", 2), 240),
+      },
+      TODAY,
+    );
+    expect(groups.map((g) => [g.key, g.rows.length, g.count, g.total])).toEqual([
+      ["this-month", UPCOMING_SHOWN - 1, UPCOMING_SHOWN + 1, 720],
+      ["later", 1, 2, 240],
+    ]);
     expect(hidden).toBe(3);
+  });
+
+  it("gives this month the whole cap when nothing comes later", () => {
+    const { groups, hidden } = upcomingGroups(
+      { thisMonth: group(many("due", UPCOMING_SHOWN + 2), 840), later: NONE },
+      TODAY,
+    );
+    expect(groups.map((g) => [g.key, g.rows.length])).toEqual([["this-month", UPCOMING_SHOWN]]);
+    expect(hidden).toBe(2);
   });
 });
 

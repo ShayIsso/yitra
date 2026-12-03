@@ -9,7 +9,6 @@
  */
 import type { Cadence } from "@/lib/recurring-detection";
 import { toAgorot } from "./agorot";
-import { monthDateRange } from "./month-window";
 
 export type InsightMonth = { year: number; month: number };
 
@@ -36,21 +35,20 @@ export type BudgetFact = {
   limit: number;
 };
 
+/** A recurring charge still due this month (CONTEXT.md "recurring due this month"). */
 export type RecurringChargeFact = {
   id: string;
   name: string;
-  /** Positive expected charge. */
+  /** Positive expected charge, to the agora. */
   amount: number;
-  /**
-   * YYYY-MM-DD. In facts, the recurring module's projection; in an
-   * `upcoming-recurring` insight, the calendar due date. Before `today` when the
-   * series is late but still live.
-   */
+  /** YYYY-MM-DD it is due this month; before `today` when it is late. */
   date: string;
-  /** YYYY-MM-DD of the series' last observed charge. */
-  lastChargeDate: string;
+  late: boolean;
   cadence: Cadence;
 };
+
+/** The recurring charges still due this month and their subtotal, as the shared rule judged them. */
+export type RecurringDueFact = { charges: RecurringChargeFact[]; total: number };
 
 /**
  * A top-level category (group or root leaf) under the spend floor, against the
@@ -114,7 +112,7 @@ export type InsightFacts = {
   cardDebits: CardDebitFact[];
   attention: { uncategorized: number; needsReview: number };
   budgets: BudgetFact[];
-  upcomingRecurring: RecurringChargeFact[];
+  upcomingRecurring: RecurringDueFact;
   categoryChanges: CategoryChangeFact[];
   biggestExpense: BiggestExpenseFact | null;
   recap: RecapFact | null;
@@ -212,45 +210,14 @@ function budgetRiskInsight(budgets: BudgetFact[]): Insight | null {
   return { kind: "budget-risk", budgets: atRisk };
 }
 
-const CADENCE_MONTHS: Record<Cadence, number> = { monthly: 1, quarterly: 3, annual: 12 };
-
-/** `isoDate` plus whole calendar months, the day clamped to the target month's length. */
-function addCalendarMonths(isoDate: string, months: number): string {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  const index = y * 12 + (m - 1) + months;
-  const year = Math.floor(index / 12);
-  const month = (index % 12) + 1;
-  const { to } = monthDateRange(year, month);
-  const day = Math.min(d, Number(to.slice(8, 10)));
-  return `${to.slice(0, 8)}${String(day).padStart(2, "0")}`;
-}
-
 /**
- * Which month a bill belongs to is a calendar fact: the next charge is the last
- * one plus the cadence in calendar months. The recurring module's projection
- * (last charge + 30/91/365 days) drifts across month ends: a charge on the 1st
- * of a 31-day month projects onto the 31st although it is already paid, one on
- * Jan 31 projects to Mar 2 although it is February's bill. A series is due this
- * month when it has not charged in it yet and its calendar due date is no later
- * than month end — earlier means late but still live, so still owed. The card
- * shows that calendar due date.
+ * The charges the month outlook counts as recurring still due, with its
+ * subtotal: the facts already hold the shared rule's verdict, so the card
+ * shows the hero's figure and never judges a date itself.
  */
-function upcomingRecurringInsight(
-  month: InsightMonth,
-  charges: RecurringChargeFact[],
-): Insight | null {
-  const { from, to } = monthDateRange(month.year, month.month);
-  const due = charges
-    .filter((c) => c.lastChargeDate < from)
-    .map((c) => ({ ...c, date: addCalendarMonths(c.lastChargeDate, CADENCE_MONTHS[c.cadence]) }))
-    .filter((c) => c.date <= to)
-    .sort((a, b) => a.date.localeCompare(b.date));
-  if (due.length === 0) return null;
-  return {
-    kind: "upcoming-recurring",
-    total: toAgorot(due.reduce((sum, c) => sum + c.amount, 0)),
-    charges: due,
-  };
+function upcomingRecurringInsight(due: RecurringDueFact): Insight | null {
+  if (due.charges.length === 0) return null;
+  return { kind: "upcoming-recurring", total: due.total, charges: due.charges };
 }
 
 /**
@@ -287,7 +254,7 @@ export function selectInsights(facts: InsightFacts): Insight[] {
     countInsight("uncategorized", facts.attention.uncategorized),
     countInsight("needs-review", facts.attention.needsReview),
     current ? budgetRiskInsight(facts.budgets) : null,
-    current ? upcomingRecurringInsight(facts.month, facts.upcomingRecurring) : null,
+    current ? upcomingRecurringInsight(facts.upcomingRecurring) : null,
     isMonthOverMonthChangeVisible(facts.month, facts.today)
       ? categoryJumpInsight(facts.categoryChanges)
       : null,

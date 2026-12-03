@@ -32,7 +32,9 @@ import {
   type YearMonth,
 } from "./pace";
 import { israelCalendarDay } from "@/lib/calendar";
+import { drizzleRecurringStore } from "@/lib/recurring-detection";
 import type { MonthOutlook } from "./outlook";
+import { recurringDueThisMonth, type RecurringDueThisMonth } from "./recurring-due";
 import { getMonthOutlookWithStore } from "./outlook-store";
 import { makeDrizzleMonthOutlookStore, readAccountHistoryStarts } from "./outlook-drizzle-store";
 
@@ -65,14 +67,22 @@ export {
   THIN_HISTORY_MIN_FULL_MONTHS,
   type MonthOutlook,
   type MonthOutlookInput,
-  type OutlookRecurringCharge,
-  type OutlookRow,
 } from "./outlook";
+export type { OutlookRow } from "./outlook-rows";
 export {
   getMonthOutlookWithStore,
   type MonthOutlookStore,
   type OutlookClock,
 } from "./outlook-store";
+export {
+  recurringDueThisMonth,
+  type DueRecurringCharge,
+  type OutlookRecurringCharge,
+  type RecurringDueInput,
+  type RecurringDueThisMonth,
+  type RecurringGroup,
+  type RecurringListedCharge,
+} from "./recurring-due";
 
 export type BudgetStatus = {
   budget: StoredBudget;
@@ -139,6 +149,22 @@ export async function getMonthOutlook(year: number, month: number): Promise<Mont
 
 /** The month outlook's coverage read, for other readers of history coverage. */
 export const getAccountHistoryStarts = readAccountHistoryStarts;
+
+/**
+ * The recurring charges still due this month and those coming after it, on
+ * the home calendar day: the month is the one that day falls in, so the
+ * figures are the current month outlook's.
+ */
+export async function getRecurringDueThisMonth(now: Date): Promise<RecurringDueThisMonth> {
+  const today = israelCalendarDay(now);
+  const month = { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) };
+  const [patterns, transactions, rows] = await Promise.all([
+    drizzleRecurringStore.getPersistedPatterns(),
+    drizzleRecurringStore.getTransactionsForDetection(),
+    getMonthTransactionDetails(month.year, month.month),
+  ]);
+  return recurringDueThisMonth({ month, today, patterns, transactions, rows });
+}
 
 /**
  * Pace verdict for every budget in `month`. Each budget evaluates independently

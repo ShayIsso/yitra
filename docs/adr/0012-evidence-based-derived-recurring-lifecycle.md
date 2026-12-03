@@ -65,3 +65,15 @@ instability, the same blind spot the Consequences section documents as closed by
 correction does not change the ADR's decision — evidence-based, derived liveness remains the
 chosen design — only the "why not the stored date" bullet's amount-drift claim was wrong. Tracked
 by #239.
+
+## Note 2026-12-03: projected dates and the current month (#353)
+
+The forecast's projected date (last observed charge + cadence interval) is unchanged, and so is
+the liveness decision above. What changed is where the day interval is allowed to speak: it
+drifts across month ends (a charge on Jan 31 projects to Mar 2, one on the 1st of a 31-day month
+onto the 31st), so on the home screen whether a live series is due in the current month, and on
+which day, is the calendar rule in CONTEXT.md `recurring due this month` (last charge plus the
+cadence in calendar months, the day clamped). The projection dates only charges beyond the
+current month, in the home upcoming section's "בהמשך" group; a projection that would land inside
+the month takes the calendar due date instead. Liveness for those surfaces is judged on the home
+calendar day.
