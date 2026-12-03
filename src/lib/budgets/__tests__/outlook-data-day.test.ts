@@ -210,8 +210,8 @@ describe("monthOutlook — stale mid-month (example 2)", () => {
     expect(outlook.projection?.projected.slice(0, 3)).toEqual([2100, 2683.33, 3166.67]);
   });
 
-  it("places a row the bank listed ahead of an unsynced day on that day, the series meeting at the data day", () => {
-    // A row dated the 14th, listed ahead of the sync: in spent, so on the projected path.
+  it("places a row dated on an unsynced day (a fresher institution, or listed ahead) on that day, the series meeting at the data day", () => {
+    // A row dated the 14th, after the data day: in spent, so on the projected path.
     const listed = spend("2026-06-14", 500);
     const outlook = active(monthOutlook(input({ rows: [...rows, listed] })));
     const { actual, projected } = outlook.projection!;
@@ -221,14 +221,14 @@ describe("monthOutlook — stale mid-month (example 2)", () => {
     expect(projected[4] - projected[3]).toBeCloseTo(190 + 500, 2);
   });
 
-  it("counts a row listed ahead once, on its day, never again in the pace", () => {
+  it("counts a row after the data day once, on its day, never again in the pace", () => {
     // Pace stays 2,100 ÷ 10: 190 a day over 20 days, plus the 500 on the 14th.
     const listed = spend("2026-06-14", 500);
     const outlook = active(monthOutlook(input({ rows: [...rows, listed] })));
     expect(outlook.projection?.total).toBe(2600 + 20 * 190);
   });
 
-  it("takes a series' posting listed ahead out of the pace once, through its arrival", () => {
+  it("takes a series posting after the data day out of the pace once, through its arrival", () => {
     const posting = spend("2026-06-14", 300);
     const series = { ...monthly("2026-06-14", 300), arrived: true, postingIds: [posting.id] };
     const outlook = active(monthOutlook(input({ rows: [...rows, posting], recurring: [series] })));

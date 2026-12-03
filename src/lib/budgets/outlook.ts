@@ -377,10 +377,13 @@ function project(args: {
   const daily = dailyNetExpense(counted, dayOfMonth);
   let cum = 0;
   const actual = daily.slice(0, daysWithData).map((amount) => toAgorot((cum += amount)));
-  // Rows dated after the data day were listed ahead by the bank: they are in
-  // spent, so the projection lands them on their own days instead of the
-  // actual line, which stops where the data does.
-  const listedAhead = daily.slice(daysWithData);
+  // Rows can date after the data day: the data day is the oldest of the
+  // institutions' last syncs (`outlook-store`), so a fresher one has reported
+  // later days, and a bank can list rows ahead. They are in spent, so the
+  // projection lands them on their own days, on top of its rate (those days
+  // are still incomplete), and the actual line stops where every
+  // institution's data does.
+  const afterDataDay = daily.slice(daysWithData);
 
   // Recurring charges are placed on their own dates, so both rates are of
   // variable spend only — rent on day 1 must not be extrapolated across the
@@ -389,10 +392,10 @@ function project(args: {
   const monthlyRecurring = recurring
     .filter((c) => c.cadence === "monthly")
     .reduce((sum, c) => sum + c.amount, 0);
-  // A variable row listed ahead already lands on its own day below, so the
-  // pace (spend through the data day) leaves it out; a series' posting listed
-  // ahead is already out through `arrivedInSpent`.
-  const listedAheadVariable = counted
+  // A variable row after the data day already lands on its own day below, so
+  // the pace (spend through the data day) leaves it out; a series' posting
+  // there is already out through `arrivedInSpent`.
+  const variableAfterDataDay = counted
     .filter(
       (r) =>
         r.categoryType === "expense" &&
@@ -401,7 +404,7 @@ function project(args: {
     )
     .reduce((sum, r) => sum + outflowContribution(r.chargedAmount), 0);
   const paceRate =
-    Math.max(0, spent - arrivedInSpent - listedAheadVariable) /
+    Math.max(0, spent - arrivedInSpent - variableAfterDataDay) /
     Math.max(daysWithData, PACE_MIN_DAYS);
   const historyRate = Math.max(0, usualMonth - monthlyRecurring) / daysInMonth;
   const historyWeight = Math.max(0, 1 - daysWithData / HISTORY_WEIGHT_DECAY_DAYS);
@@ -427,14 +430,14 @@ function project(args: {
     landing.set(landDay, (landing.get(landDay) ?? 0) + c.amount);
   }
 
-  let running = spent - listedAhead.reduce((sum, amount) => sum + amount, 0);
+  let running = spent - afterDataDay.reduce((sum, amount) => sum + amount, 0);
   const projected: number[] = [];
   if (dataDay !== null) {
     running += landing.get(dataDay) ?? 0;
     projected.push(toAgorot(running));
   }
   for (let d = daysWithData + 1; d <= daysInMonth; d++) {
-    running += rate + (landing.get(d) ?? 0) + (listedAhead[d - daysWithData - 1] ?? 0);
+    running += rate + (landing.get(d) ?? 0) + (afterDataDay[d - daysWithData - 1] ?? 0);
     projected.push(toAgorot(running));
   }
 
