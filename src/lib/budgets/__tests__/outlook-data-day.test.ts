@@ -1,0 +1,231 @@
+import { describe, it, expect } from "vitest";
+import {
+  monthOutlook,
+  type MonthOutlook,
+  type MonthOutlookInput,
+  type OutlookRecurringCharge,
+  type OutlookRow,
+} from "@/lib/budgets";
+
+/** All figures and names invented. */
+const history = (expenses: number) => [
+  { month: { year: 2026, month: 3 }, expenses },
+  { month: { year: 2026, month: 4 }, expenses },
+  { month: { year: 2026, month: 5 }, expenses },
+];
+
+function input(over: Partial<MonthOutlookInput> = {}): MonthOutlookInput {
+  return {
+    month: { year: 2026, month: 6 },
+    today: "2026-06-16",
+    now: new Date("2026-06-16T09:00:00Z"),
+    target: 8000,
+    rows: [],
+    recurring: [],
+    history: history(4200),
+    historyCompleteSince: "2025-06-01",
+    lastSuccessfulSyncAt: new Date("2026-06-10T06:00:00Z"),
+    credentialCount: 1,
+    sync: { running: false, banksDone: 0 },
+    ...over,
+  };
+}
+
+let nextId = 0;
+function spend(date: string, amount: number): OutlookRow {
+  nextId += 1;
+  return {
+    id: `row-${nextId}`,
+    date,
+    description: `חנות לדוגמה ${nextId}`,
+    chargedAmount: -amount,
+    categoryId: "groceries",
+    categoryType: "expense",
+    reconciliationRole: null,
+  };
+}
+
+function monthly(expectedDate: string, amount: number): OutlookRecurringCharge {
+  nextId += 1;
+  return {
+    id: `series-${nextId}`,
+    amount,
+    expectedDate,
+    arrived: false,
+    awaitingCategory: false,
+    cadence: "monthly",
+  };
+}
+
+const active = (outlook: MonthOutlook) => {
+  if (outlook.state !== "active") throw new Error(`expected active, got ${outlook.state}`);
+  return outlook;
+};
+
+describe("monthOutlook — the data day", () => {
+  it("is the Israel calendar day of the last successful sync", () => {
+    expect(active(monthOutlook(input())).dataDay).toBe(10);
+  });
+
+  it("caps a sync later than today at today", () => {
+    const outlook = monthOutlook(input({ lastSuccessfulSyncAt: new Date("2026-06-18T06:00:00Z") }));
+    expect(active(outlook).dataDay).toBe(16);
+  });
+
+  it("is day 1 for a sync on the month's first day in Israel, still May 31 in UTC", () => {
+    const outlook = monthOutlook(input({ lastSuccessfulSyncAt: new Date("2026-05-31T22:30:00Z") }));
+    expect(active(outlook).dataDay).toBe(1);
+  });
+
+  it("is none when the sync predates the month's first day in Israel", () => {
+    const outlook = monthOutlook(input({ lastSuccessfulSyncAt: new Date("2026-05-31T20:30:00Z") }));
+    expect(active(outlook).dataDay).toBeNull();
+  });
+});
+
+describe("monthOutlook — the sync is older than the month (example 1)", () => {
+  // Target 8,000; usual month 9,300, of which 3,100 is monthly recurring. Synced on
+  // June 28, today is July 3: nothing from July has been imported.
+  const july = () =>
+    active(
+      monthOutlook(
+        input({
+          month: { year: 2026, month: 7 },
+          today: "2026-07-03",
+          now: new Date("2026-07-03T09:00:00Z"),
+          history: [
+            { month: { year: 2026, month: 4 }, expenses: 9300 },
+            { month: { year: 2026, month: 5 }, expenses: 9300 },
+            { month: { year: 2026, month: 6 }, expenses: 9300 },
+          ],
+          lastSuccessfulSyncAt: new Date("2026-06-28T06:00:00Z"),
+          recurring: [
+            monthly("2026-07-05", 2000),
+            monthly("2026-07-10", 600),
+            monthly("2026-07-20", 500),
+          ],
+        }),
+      ),
+    );
+
+  it("has no data day and an empty actual series", () => {
+    const outlook = july();
+    expect(outlook.dataDay).toBeNull();
+    expect(outlook.projection?.actual).toEqual([]);
+  });
+
+  it("projects the usual month, on the usual-month basis", () => {
+    const outlook = july();
+    expect(outlook.projectionBasis).toBe("usual-month");
+    expect(outlook.projection?.total).toBe(9300);
+  });
+
+  it("projects every day of the month, day 1 holding one day of the usual rate", () => {
+    // (9,300 − 3,100) ÷ 31 = 200 a day.
+    const projected = july().projection!.projected;
+    expect(projected).toHaveLength(31);
+    expect(projected.slice(0, 5)).toEqual([200, 400, 600, 800, 3000]);
+  });
+
+  it("keeps remaining, per day and recurring still due as they were", () => {
+    expect(july()).toMatchObject({
+      spent: 0,
+      dueRecurring: 3100,
+      remaining: 4900,
+      daysLeft: 29,
+      perDay: 168.97,
+      stale: true,
+    });
+  });
+
+  it("states a crossing on the first day the projection exceeds the target", () => {
+    // 200 a day + 3,100 due: 7,900 on the 24th, 8,100 on the 25th.
+    expect(july().crossingDate).toBe("2026-07-25");
+  });
+
+  it("lands a charge late since last month on day 1", () => {
+    const outlook = active(
+      monthOutlook(
+        input({
+          month: { year: 2026, month: 7 },
+          today: "2026-07-03",
+          now: new Date("2026-07-03T09:00:00Z"),
+          history: history(3100),
+          lastSuccessfulSyncAt: new Date("2026-06-28T06:00:00Z"),
+          recurring: [monthly("2026-06-27", 500)],
+        }),
+      ),
+    );
+    // (3,100 − 500) ÷ 31 a day from day 1, plus the 500 owed since June 27 on day 1.
+    expect(outlook.projection?.projected[0]).toBe(583.87);
+  });
+});
+
+describe("monthOutlook — stale mid-month (example 2)", () => {
+  // Synced on the 10th, today is the 16th. Usual month 4,200 → 140 a day.
+  const rows = [spend("2026-06-02", 1050), spend("2026-06-09", 1050)];
+
+  it("spreads this month's pace over the 10 days with data, at the day-10 history weight", () => {
+    // Pace 2,100 ÷ 10 = 210 a day (not ÷ 16). Weight 1 − 10/14 = 2/7:
+    // 2/7 × 140 + 5/7 × 210 = 190 a day over the 20 days after the 10th.
+    const outlook = active(monthOutlook(input({ rows })));
+    expect(outlook.projection?.total).toBe(5900);
+    expect(outlook.projectionBasis).toBe("this-month-pace");
+  });
+
+  it("draws the actual series through the data day and starts the projection there", () => {
+    const outlook = active(monthOutlook(input({ rows })));
+    expect(outlook.dataDay).toBe(10);
+    expect(outlook.projection?.actual).toHaveLength(10);
+    expect(outlook.projection?.actual[9]).toBe(2100);
+    expect(outlook.projection?.projected).toHaveLength(21);
+    expect(outlook.projection?.projected.slice(0, 3)).toEqual([2100, 2290, 2480]);
+  });
+
+  it("keeps remaining, per day, recurring still due and the stale flag as they were", () => {
+    const outlook = active(monthOutlook(input({ rows, recurring: [monthly("2026-06-12", 300)] })));
+    expect(outlook).toMatchObject({
+      spent: 2100,
+      dueRecurring: 300,
+      remaining: 5600,
+      daysLeft: 15,
+      perDay: 373.33,
+      stale: true,
+      dueCharges: [{ expectedDate: "2026-06-12", late: true }],
+    });
+  });
+
+  it("lands a charge expected on an unsynced day on its own date, and an earlier one the day after the data day", () => {
+    const outlook = active(
+      monthOutlook(
+        input({
+          rows,
+          recurring: [monthly("2026-06-08", 400), monthly("2026-06-12", 300)],
+        }),
+      ),
+    );
+    // History sheds the 700 of monthly series: 3,500 ÷ 30 a day, weighted 2/7, plus
+    // 5/7 × 210 of pace = 183.33 a day. The 400 owed since the 8th lands on the
+    // 11th, the 300 on the 12th.
+    expect(outlook.projection?.projected.slice(0, 3)).toEqual([2100, 2683.33, 3166.67]);
+  });
+
+  it("places a row the bank listed ahead of an unsynced day on that day, the series meeting at the data day", () => {
+    // A row dated the 14th, listed ahead of the sync: in spent, so on the projected path.
+    const listed = spend("2026-06-14", 500);
+    const outlook = active(monthOutlook(input({ rows: [...rows, listed] })));
+    const { actual, projected, total } = outlook.projection!;
+    expect(outlook.spent).toBe(2600);
+    expect(actual[9]).toBe(2100);
+    expect(projected[0]).toBe(actual[9]);
+    // Pace 2,600 ÷ 10 = 260: 2/7 × 140 + 5/7 × 260 = 225.71 a day.
+    expect(projected[4] - projected[3]).toBeCloseTo(725.71, 1);
+    expect(total).toBeCloseTo(2600 + 20 * (40 + (5 / 7) * 260), 1);
+  });
+
+  it("can state a crossing on a day that has already passed, unsynced", () => {
+    const outlook = active(monthOutlook(input({ rows, target: 2700 })));
+    // 2,100 + 190 a day: 2,670 on the 13th, 2,860 on the 14th.
+    expect(outlook.crossingDate).toBe("2026-06-14");
+  });
+});

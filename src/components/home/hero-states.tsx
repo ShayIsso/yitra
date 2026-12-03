@@ -11,6 +11,7 @@ import { monthName, type HomeMonth } from "./month";
 import {
   closedVerdict,
   equationTerms,
+  paceLine,
   type ActiveOutlook,
   type ClosedOutlook,
   type EquationTerm,
@@ -207,9 +208,18 @@ function EquationNotes({ terms }: { terms: EquationTerm[] }) {
 }
 
 /** The active month's whole answer (figure, equation, notes) as one block (#366 sets it in a column). */
-export function ActiveBody({ outlook, nowMs }: { outlook: ActiveOutlook; nowMs: number }) {
+export function ActiveBody({
+  outlook,
+  month,
+  nowMs,
+}: {
+  outlook: ActiveOutlook;
+  month: HomeMonth;
+  nowMs: number;
+}) {
   const over = outlook.overBy !== null;
   const terms = equationTerms(outlook);
+  const line = paceLine(outlook, month);
   return (
     <div className="flex flex-col">
       <Label>
@@ -225,13 +235,15 @@ export function ActiveBody({ outlook, nowMs }: { outlook: ActiveOutlook; nowMs: 
         <Figure amount={outlook.remaining} />
       )}
       <p className="text-lead mt-3 tabular-nums">
-        {over ? (
+        {line.kind === "over" ? (
           "כל הוצאה נוספת החודש מגדילה את החריגה"
+        ) : line.kind === "unsynced" ? (
+          line.text
         ) : (
           <>
-            ≈ <HeroAmount amount={outlook.perDay} /> ליום
+            ≈ <HeroAmount amount={line.perDay} /> ליום
             <span className="text-hero-muted">
-              {outlook.daysLeft === 1 ? " · היום האחרון בחודש" : ` · עוד ${outlook.daysLeft} ימים`}
+              {line.daysLeft === 1 ? " · היום האחרון בחודש" : ` · עוד ${line.daysLeft} ימים`}
             </span>
           </>
         )}

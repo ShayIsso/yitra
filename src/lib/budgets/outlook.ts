@@ -138,9 +138,12 @@ export type ProjectionBasis = "usual-month" | "this-month-pace";
 export type Projection = {
   /** Where the month lands: spent + projected variable spend + recurring still due. */
   total: number;
-  /** Cumulative net spend, index 0 = day 1, through today. */
+  /** Cumulative net spend, index 0 = day 1, through the data day; empty without one. */
   actual: number[];
-  /** Cumulative projected spend, index 0 = today, through the month's last day. */
+  /**
+   * Cumulative projected spend through the month's last day, index 0 = the
+   * data day (where `actual` ends), or day 1 when there is no data day.
+   */
   projected: number[];
 };
 
@@ -175,11 +178,17 @@ export type MonthOutlook =
       perDay: number;
       /** −remaining when over target, else null. */
       overBy: number | null;
+      /**
+       * Day of the month the data reaches (CONTEXT.md "data day"); null when
+       * the last sync predates the month, so nothing of it has been imported.
+       */
+      dataDay: number | null;
       /** Null when history is thin. */
       projection: Projection | null;
       /**
        * YYYY-MM-DD of the first day the projection exceeds the target; null when
-       * it doesn't, and null whenever `overBy` is set.
+       * it doesn't, and null whenever `overBy` is set. A stale sync can put it
+       * on an unsynced day up to today: crossed or not, nobody has seen yet.
        */
       crossingDate: string | null;
       /**
@@ -290,6 +299,16 @@ function judgeArrivals(
   return { recurring: judged, arrivedInSpent };
 }
 
+/**
+ * The Israel calendar day the last successful sync's data reaches, capped at
+ * `today` (a clock ahead of ours); null when it predates the month's first day.
+ */
+function dataDayOf(month: YearMonth, today: string, syncedAt: Date): number | null {
+  const synced = israelCalendarDay(syncedAt);
+  const reached = synced < today ? synced : today;
+  return reached < isoDay(month, 1) ? null : dayOf(reached);
+}
+
 const ordinal = (month: YearMonth): number => month.year * 12 + month.month;
 
 /** Mean of the latest complete prior months with expense data, or null when history is thin. */
@@ -326,8 +345,9 @@ function project(args: {
   /** What the arrived charges put in spent (`judgeArrivals`). */
   arrivedInSpent: number;
   dueCharges: readonly DueRecurringCharge[];
-  today: string;
-  day: number;
+  month: YearMonth;
+  dataDay: number | null;
+  today: number;
   daysInMonth: number;
 }): { projection: Projection; basis: ProjectionBasis } {
   const {
@@ -337,13 +357,22 @@ function project(args: {
     recurring,
     arrivedInSpent,
     dueCharges,
+    month,
+    dataDay,
     today,
-    day,
     daysInMonth,
   } = args;
+  // Days after the data day are unknown, never zero-spend days (CONTEXT.md
+  // "data day"): the pace and the history weight count only days with data.
+  const known = dataDay ?? 0;
 
+  const daily = dailyNetExpense(counted, today);
   let cum = 0;
-  const actual = dailyNetExpense(counted, day).map((amount) => toAgorot((cum += amount)));
+  const actual = daily.slice(0, known).map((amount) => toAgorot((cum += amount)));
+  // Rows dated after the data day were listed ahead by the bank: they are in
+  // spent, so the projection lands them on their own days instead of the
+  // actual line, which stops where the data does.
+  const listedAhead = daily.slice(known);
 
   // Recurring charges are placed on their own dates, so both rates are of
   // variable spend only — rent on day 1 must not be extrapolated across the
@@ -352,9 +381,9 @@ function project(args: {
   const monthlyRecurring = recurring
     .filter((c) => c.cadence === "monthly")
     .reduce((sum, c) => sum + c.amount, 0);
-  const paceRate = Math.max(0, spent - arrivedInSpent) / Math.max(day, PACE_MIN_DAYS);
+  const paceRate = Math.max(0, spent - arrivedInSpent) / Math.max(known, PACE_MIN_DAYS);
   const historyRate = Math.max(0, usualMonth - monthlyRecurring) / daysInMonth;
-  const historyWeight = Math.max(0, 1 - day / HISTORY_WEIGHT_DECAY_DAYS);
+  const historyWeight = Math.max(0, 1 - known / HISTORY_WEIGHT_DECAY_DAYS);
   const historyPart = historyWeight * historyRate;
   const pacePart = (1 - historyWeight) * paceRate;
   const rate = historyPart + pacePart;
@@ -363,21 +392,28 @@ function project(args: {
       ? "this-month-pace"
       : "usual-month";
 
-  // A charge expected today or earlier — late, possibly since last month —
-  // lands on the next day; on the month's last day there is no next day, so it
-  // lands today. Due charges never fall after the month (`monthOutlook` filters
-  // them), so a later date is a day of this month.
+  // A charge expected on the data day or earlier — late as far as the data
+  // knows, possibly since last month — lands on the next day; on the month's
+  // last day there is no next day, so it lands that day. One expected on a
+  // later day, unsynced or still ahead, keeps its date. Due charges never fall
+  // after the month (`monthOutlook` filters them), so a later date is a day of
+  // this month.
+  const monthStart = isoDay(month, 1);
   const landing = new Map<number, number>();
   for (const c of dueCharges) {
-    const expected = c.expectedDate <= today ? day + 1 : dayOf(c.expectedDate);
-    const landDay = Math.min(daysInMonth, expected);
+    const expected = c.expectedDate < monthStart ? 0 : dayOf(c.expectedDate);
+    const landDay = Math.min(daysInMonth, Math.max(expected, known + 1));
     landing.set(landDay, (landing.get(landDay) ?? 0) + c.amount);
   }
 
-  let running = spent + (landing.get(day) ?? 0);
-  const projected = [toAgorot(running)];
-  for (let d = day + 1; d <= daysInMonth; d++) {
-    running += rate + (landing.get(d) ?? 0);
+  let running = spent - listedAhead.reduce((sum, amount) => sum + amount, 0);
+  const projected: number[] = [];
+  if (dataDay !== null) {
+    running += landing.get(dataDay) ?? 0;
+    projected.push(toAgorot(running));
+  }
+  for (let d = known + 1; d <= daysInMonth; d++) {
+    running += rate + (landing.get(d) ?? 0) + (listedAhead[d - known - 1] ?? 0);
     projected.push(toAgorot(running));
   }
 
@@ -390,18 +426,19 @@ function project(args: {
 /**
  * Null once the month is already committed over target (`overBy` is set):
  * spent plus what's due exceeds it whatever the variable pace does, so a
- * crossing date would only restate the overage.
+ * crossing date would only restate the overage. `firstDay` is the day of
+ * `projected[0]`.
  */
 function crossingDateOf(
   projected: readonly number[],
   remaining: number,
   target: number,
   month: YearMonth,
-  day: number,
+  firstDay: number,
 ): string | null {
   if (remaining < 0) return null;
   const index = projected.findIndex((cum) => cum > target);
-  return index === -1 ? null : isoDay(month, day + index);
+  return index === -1 ? null : isoDay(month, firstDay + index);
 }
 
 export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
@@ -462,6 +499,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
 
   const remaining = toAgorot(target - spent - dueRecurring);
   const daysLeft = elapsed.daysInMonth - elapsed.dayOfMonth + 1;
+  const dataDay = dataDayOf(month, today, asOf);
 
   const projected =
     usualMonth === null
@@ -473,8 +511,9 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
           recurring: recurring.filter((c) => c.arrived || c.expectedDate <= monthEnd),
           arrivedInSpent,
           dueCharges,
-          today,
-          day: elapsed.dayOfMonth,
+          month,
+          dataDay,
+          today: elapsed.dayOfMonth,
           daysInMonth: elapsed.daysInMonth,
         });
 
@@ -488,9 +527,10 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
     daysLeft,
     perDay: toAgorot(Math.max(0, remaining) / daysLeft),
     overBy: remaining < 0 ? toAgorot(-remaining) : null,
+    dataDay,
     projection: projected?.projection ?? null,
     crossingDate: projected
-      ? crossingDateOf(projected.projection.projected, remaining, target, month, elapsed.dayOfMonth)
+      ? crossingDateOf(projected.projection.projected, remaining, target, month, dataDay ?? 1)
       : null,
     projectionBasis: projected?.basis ?? null,
     asOf,

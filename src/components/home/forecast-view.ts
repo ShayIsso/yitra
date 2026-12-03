@@ -1,4 +1,4 @@
-import type { HomeMonth } from "./month";
+import { monthName, type HomeMonth } from "./month";
 import type { ActiveOutlook } from "./outlook-view";
 
 /**
@@ -7,13 +7,21 @@ import type { ActiveOutlook } from "./outlook-view";
  */
 export type ForecastView = {
   month: HomeMonth;
-  /** Day of the month the outlook stands on: the actual series' last day. */
+  /** Today's day of the month: the axis' "today" mark. */
   today: number;
+  /**
+   * The last day with data (CONTEXT.md "data day"), where the actual series
+   * ends; null when nothing of the month has synced. Later days, today's
+   * included, are projected.
+   */
+  dataDay: number | null;
+  /** The day of `projected[0]`: the data day, or day 1 without one. */
+  projectedFrom: number;
   daysInMonth: number;
   target: number;
-  /** Cumulative net spend, index 0 = day 1, through today. */
+  /** Cumulative net spend, index 0 = day 1, through the data day. */
   actual: readonly number[];
-  /** Cumulative projected spend, index 0 = today, through the last day. */
+  /** Cumulative projected spend, index 0 = `projectedFrom`, through the last day. */
   projected: readonly number[];
   /** Where the month lands. */
   total: number;
@@ -27,11 +35,15 @@ export type ForecastView = {
 export function forecastView(o: ActiveOutlook, month: HomeMonth): ForecastView | null {
   const p = o.projection;
   if (p === null) return null;
-  const today = p.actual.length;
+  const projectedFrom = o.dataDay ?? 1;
+  const daysInMonth = projectedFrom + p.projected.length - 1;
   return {
     month,
-    today,
-    daysInMonth: today + p.projected.length - 1,
+    // `daysLeft` counts today among the days left.
+    today: daysInMonth - o.daysLeft + 1,
+    dataDay: o.dataDay,
+    projectedFrom,
+    daysInMonth,
     target: o.target,
     actual: p.actual,
     projected: p.projected,
@@ -45,14 +57,60 @@ export function forecastView(o: ActiveOutlook, month: HomeMonth): ForecastView |
 export type ForecastPoint = { day: number; amount: number; kind: "actual" | "projected" };
 
 /**
- * Cumulative spend on `day`. Today reads the actual series: on the month's
- * last day the projection's first point already holds the late charges it
- * lands today, which haven't been spent.
+ * Cumulative spend on `day`. The data day reads the actual series: on the
+ * month's last day the projection's first point already holds the late
+ * charges it lands that day, which haven't been spent. A day after the data
+ * day is projected even when it has passed: nobody has seen its spend yet.
  */
 export function forecastPoint(v: ForecastView, day: number): ForecastPoint {
-  return day <= v.today
+  return v.dataDay !== null && day <= v.dataDay
     ? { day, amount: v.actual[day - 1], kind: "actual" }
-    : { day, amount: v.projected[day - v.today], kind: "projected" };
+    : { day, amount: v.projected[day - v.projectedFrom], kind: "projected" };
+}
+
+export function dayLabel(day: number, month: HomeMonth): string {
+  return `${day} ב${monthName(month)}`;
+}
+
+/** Early in the month the projection is mostly history: it is named so, not a prediction. */
+const BASIS_COPY = {
+  "this-month-pace": { mark: "צפי", crossing: "בקצב הזה", end: "צפי לסוף החודש" },
+  "usual-month": {
+    mark: "החודש הרגיל שלך",
+    crossing: "לפי החודש הרגיל שלך,",
+    end: "סוף החודש, לפי החודש הרגיל שלך",
+  },
+} as const;
+
+export type ForecastWording = {
+  /** The projected line's name: legend and scrub readout. */
+  mark: string;
+  /** The month-end figure's caption. */
+  end: string;
+  /** The crossing sentence, or null when the projection doesn't cross. */
+  crossing: string | null;
+};
+
+/**
+ * The chart's words for its basis and its crossing. A crossing on a day up to
+ * today falls on a day the data hasn't reached (the outlook never projects
+ * one onto a synced day), so it may already have happened: it is never told
+ * as a coming date.
+ */
+export function forecastWording(v: ForecastView): ForecastWording {
+  const copy = BASIS_COPY[v.basis];
+  const crossing =
+    v.crossingDay === null
+      ? null
+      : v.crossingDay <= v.today
+        ? `${copy.crossing} ייתכן שהיעד כבר נחצה מאז הסנכרון האחרון`
+        : `${copy.crossing} היעד ייחצה ב־${dayLabel(v.crossingDay, v.month)}`;
+  return { mark: copy.mark, end: copy.end, crossing };
+}
+
+/** What a scrubbed point is: observed, or the projection by its basis' name. */
+export function pointKind(v: ForecastView, point: ForecastPoint): string {
+  return point.kind === "actual" ? "בפועל" : BASIS_COPY[v.basis].mark;
 }
 
 const KEY_STEP: Record<string, number> = {
@@ -119,7 +177,7 @@ export function forecastGeometry(v: ForecastView, box: PlotBox): ForecastGeometr
     x,
     y,
     actualPath: path(v.actual, 1),
-    projectedPath: path(v.projected, v.today),
+    projectedPath: path(v.projected, v.projectedFrom),
   };
 }
 

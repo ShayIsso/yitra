@@ -9,16 +9,19 @@ import { cn } from "@/lib/utils";
 import {
   axisTicks,
   dayAtOffset,
+  dayLabel,
   forecastGeometry,
   forecastPoint,
   forecastView,
+  forecastWording,
+  pointKind,
   scrubDay,
   thinHistoryNeed,
   type AxisTick,
   type ForecastPoint,
   type ForecastView,
 } from "./forecast-view";
-import { monthName, type HomeMonth } from "./month";
+import type { HomeMonth } from "./month";
 import type { ActiveOutlook, OutlookOf } from "./outlook-view";
 
 /*
@@ -29,24 +32,6 @@ import type { ActiveOutlook, OutlookOf } from "./outlook-view";
 
 const PLOT_TOP = 8;
 const PLOT_BOTTOM = 6;
-
-/** Early in the month the projection is mostly history: it is named so, not a prediction. */
-const BASIS_COPY = {
-  "this-month-pace": { mark: "צפי", crossing: "בקצב הזה", end: "צפי לסוף החודש" },
-  "usual-month": {
-    mark: "החודש הרגיל שלך",
-    crossing: "לפי החודש הרגיל שלך,",
-    end: "סוף החודש, לפי החודש הרגיל שלך",
-  },
-} as const;
-
-function dayLabel(day: number, month: HomeMonth): string {
-  return `${day} ב${monthName(month)}`;
-}
-
-function pointKind(point: ForecastPoint, basis: ForecastView["basis"]): string {
-  return point.kind === "actual" ? "בפועל" : BASIS_COPY[basis].mark;
-}
 
 /**
  * The forecast section for an outlook that can have one: active, or thin
@@ -124,29 +109,27 @@ function Forecast({ view, titleId, busy }: { view: ForecastView; titleId: string
   }
   const readoutId = React.useId();
   const point = forecastPoint(view, scrubbed ?? view.today);
-  const copy = BASIS_COPY[view.basis];
+  const wording = forecastWording(view);
 
   return (
     <>
       <div className="flex flex-col gap-x-4 gap-y-2 sm:flex-row sm:items-center sm:justify-between">
         <Title id={titleId} />
-        <Legend view={view} />
+        <Legend view={view} mark={wording.mark} />
       </div>
 
-      {view.crossingDay !== null && (
+      {wording.crossing !== null && (
         <p className="text-body flex items-start gap-2 text-pretty">
           <WarningCircleIcon weight="fill" className="text-attention-text mt-0.5 size-4 shrink-0" />
-          <span>
-            {copy.crossing} היעד ייחצה ב־{dayLabel(view.crossingDay, view.month)}
-          </span>
+          <span>{wording.crossing}</span>
         </p>
       )}
 
       <div id={readoutId} className="flex flex-col">
         <p className="text-muted-foreground text-caption">
           {scrubbed === null
-            ? copy.end
-            : `${dayLabel(scrubbed, view.month)} · ${pointKind(point, view.basis)}`}
+            ? wording.end
+            : `${dayLabel(scrubbed, view.month)} · ${pointKind(view, point)}`}
         </p>
         <p className="text-lead font-semibold">
           {scrubbed === null ? (
@@ -226,7 +209,7 @@ function Plot({
         aria-valuemin={1}
         aria-valuemax={view.daysInMonth}
         aria-valuenow={point.day}
-        aria-valuetext={`${dayLabel(point.day, view.month)}: ${formatAmount(point.amount, "ILS", 0)}, ${pointKind(point, view.basis)}`}
+        aria-valuetext={`${dayLabel(point.day, view.month)}: ${formatAmount(point.amount, "ILS", 0)}, ${pointKind(view, point)}`}
         onKeyDown={(e) => {
           const next = scrubDay(view, scrubbed ?? view.today, e);
           if (next === null) return;
@@ -351,7 +334,7 @@ function Swatch({ className }: { className: string }) {
   return <span aria-hidden="true" className={cn("inline-block w-4 border-t-2", className)} />;
 }
 
-function Legend({ view }: { view: ForecastView }) {
+function Legend({ view, mark }: { view: ForecastView; mark: string }) {
   return (
     <ul className="text-caption text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1">
       <li className="flex items-center gap-1.5">
@@ -364,7 +347,7 @@ function Legend({ view }: { view: ForecastView }) {
             view.atRisk ? "border-attention-text border-dotted" : "border-primary border-dotted"
           }
         />
-        {BASIS_COPY[view.basis].mark}
+        {mark}
       </li>
       <li className="flex items-center gap-1.5">
         <Swatch className="border-muted-foreground border-dashed" />

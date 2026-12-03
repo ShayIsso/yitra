@@ -3,11 +3,16 @@ import { monthOutlook, type MonthOutlookInput, type OutlookRow } from "@/lib/bud
 
 const NOW = new Date("2026-06-15T09:00:00Z");
 
-/** A current-month input with a target, a year of history and a fresh sync. All figures invented. */
+/**
+ * A current-month input with a target, a year of history and a sync on the
+ * morning of `today`, so the data reaches today (unsynced days are
+ * outlook-data-day.test.ts's subject). All figures invented.
+ */
 function input(over: Partial<MonthOutlookInput> = {}): MonthOutlookInput {
+  const today = over.today ?? "2026-06-15";
   return {
     month: { year: 2026, month: 6 },
-    today: "2026-06-15",
+    today,
     now: NOW,
     target: 6000,
     rows: [],
@@ -18,7 +23,7 @@ function input(over: Partial<MonthOutlookInput> = {}): MonthOutlookInput {
       { month: { year: 2026, month: 5 }, expenses: 5400 },
     ],
     historyCompleteSince: "2025-06-01",
-    lastSuccessfulSyncAt: new Date("2026-06-15T06:00:00Z"),
+    lastSuccessfulSyncAt: new Date(`${today}T06:00:00Z`),
     credentialCount: 2,
     sync: { running: false, banksDone: 0 },
     ...over,

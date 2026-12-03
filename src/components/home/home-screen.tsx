@@ -402,7 +402,7 @@ function HeroBody({
     case "thin-history":
       return <ThinHistoryBody outlook={o} nowMs={nowMs} onSetTarget={onSetTarget} />;
     case "active":
-      return <ActiveBody outlook={o} nowMs={nowMs} />;
+      return <ActiveBody outlook={o} month={month} nowMs={nowMs} />;
     case "closed":
       return <ClosedBody outlook={o} month={month} nowMs={nowMs} />;
   }

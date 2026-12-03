@@ -1,4 +1,5 @@
 import type { MonthOutlook } from "@/lib/budgets";
+import { monthName, type HomeMonth } from "./month";
 
 /**
  * The month outlook as `/api/month-outlook` sends it: dates arrive as ISO
@@ -42,6 +43,24 @@ export function closedVerdict(o: ClosedOutlook): ClosedVerdict {
     o.target === null ? null : o.overBy !== null ? { over: o.overBy } : { within: o.target };
   // A display magnitude, not a total: the sign is told in words (`balance`).
   return { balance, by: Math.abs(o.net), target };
+}
+
+export type PaceLine =
+  | { kind: "over" }
+  | { kind: "unsynced"; text: string }
+  | { kind: "per-day"; perDay: number; daysLeft: number };
+
+/**
+ * The line under the hero's figure. With no data day nothing of the month has
+ * synced, so a per-day figure would treat its passed days as free: the line
+ * says so instead (#365). Over target, the overage is the news either way.
+ */
+export function paceLine(o: ActiveOutlook, month: HomeMonth): PaceLine {
+  if (o.overBy !== null) return { kind: "over" };
+  if (o.dataDay === null) {
+    return { kind: "unsynced", text: `עוד לא סונכרנו תנועות מ${monthName(month)}` };
+  }
+  return { kind: "per-day", perDay: o.perDay, daysLeft: o.daysLeft };
 }
 
 export type EquationTerm =

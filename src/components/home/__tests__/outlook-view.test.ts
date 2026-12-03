@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   closedVerdict,
   equationTerms,
+  paceLine,
   syncedAsOf,
   type ActiveOutlook,
   type ClosedOutlook,
@@ -83,6 +84,7 @@ function active(over: Partial<ActiveOutlook> = {}): ActiveOutlook {
     daysLeft: 19,
     perDay: 210.53,
     overBy: null,
+    dataDay: 12,
     projection: null,
     crossingDate: null,
     projectionBasis: null,
@@ -91,6 +93,33 @@ function active(over: Partial<ActiveOutlook> = {}): ActiveOutlook {
     ...over,
   };
 }
+
+describe("paceLine", () => {
+  const NOV = { year: 2026, month: 11 };
+
+  it("spreads what is left over the days left", () => {
+    expect(paceLine(active(), NOV)).toEqual({ kind: "per-day", perDay: 210.53, daysLeft: 19 });
+  });
+
+  it("spreads what is left over the days left when the data stops before today", () => {
+    expect(paceLine(active({ dataDay: 5, stale: true }), NOV)).toMatchObject({
+      kind: "per-day",
+    });
+  });
+
+  it("says nothing of the month has synced instead of a per-day figure", () => {
+    expect(paceLine(active({ dataDay: null, stale: true }), NOV)).toEqual({
+      kind: "unsynced",
+      text: "עוד לא סונכרנו תנועות מנובמבר",
+    });
+  });
+
+  it("keeps the over-target line when the month is over target, synced or not", () => {
+    const over = { spent: 8500, remaining: -1400, overBy: 1400, perDay: 0 };
+    expect(paceLine(active(over), NOV)).toEqual({ kind: "over" });
+    expect(paceLine(active({ ...over, dataDay: null }), NOV)).toEqual({ kind: "over" });
+  });
+});
 
 describe("equationTerms", () => {
   it("lays out target − spent − due = remaining from the returned figures", () => {
