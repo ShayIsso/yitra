@@ -15,6 +15,8 @@ import {
 import type { FannedOutRow } from "@/lib/merchant-memory";
 import type { Transaction } from "./types";
 
+const DESCRIPTION_NOT_SAVED = "התיאור לא נשמר. נסו שוב.";
+
 type UpdateRows = (fn: (rows: Transaction[]) => Transaction[]) => void;
 
 function patchRow(id: string, patch: Partial<Transaction>) {
@@ -62,9 +64,18 @@ export function useTransactionActions(updateRows: UpdateRows) {
     applyFanOut(categoryId, result.fannedOut);
   }
 
-  /** `null` clears the custom description; the bank's `description` is never edited. */
+  /**
+   * `null` clears the custom description; the bank's `description` is never
+   * edited. A request that never answers (network down, server error) fails
+   * like a refused one, because the sheet holds itself open on `false`.
+   */
   async function saveDescription(id: string, customDescription: string | null) {
-    const result = await updateTransactionAction({ id, customDescription });
+    let result: Awaited<ReturnType<typeof updateTransactionAction>>;
+    try {
+      result = await updateTransactionAction({ id, customDescription });
+    } catch {
+      result = { error: DESCRIPTION_NOT_SAVED };
+    }
     if (!settle(result)) return false;
     updateRows(patchRow(id, { customDescription }));
     return true;
