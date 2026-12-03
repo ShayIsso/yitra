@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   buildInsightFacts,
+  selectInsights,
   type InsightSources,
   type InsightTransactionRow,
   type RollupCategory,
@@ -263,6 +264,33 @@ describe("buildInsightFacts", () => {
         date: "2026-03-09",
         categoryId: "super",
         categoryName: "סופר",
+      });
+    });
+
+    describe("never names a reversed posting", () => {
+      const cardOf = (month: InsightTransactionRow[]) =>
+        selectInsights(
+          buildInsightFacts(sources({ rows: { month, previous: [], beforePrevious: [] } })),
+        ).find((i) => i.kind === "biggest-expense");
+
+      it("names the largest charge that was not reversed", () => {
+        const kept = row("2026-03-09", -800, "super");
+        expect(
+          cardOf([row("2026-03-05", -4000, "car"), row("2026-03-06", 4000, "car"), kept]),
+        ).toMatchObject({ kind: "biggest-expense", transactionId: kept.id, amount: 800 });
+      });
+
+      it("is absent when every charge was reversed", () => {
+        expect(cardOf([row("2026-03-05", -4000, "car"), row("2026-03-06", 4000, "car")])).toBe(
+          undefined,
+        );
+      });
+
+      it("still names a charge whose equal credit is not a reversal", () => {
+        const charge = row("2026-03-05", -4000, "car");
+        expect(
+          cardOf([charge, row("2026-03-06", 4000, "super"), row("2026-03-09", -800, "super")]),
+        ).toMatchObject({ transactionId: charge.id, amount: 4000 });
       });
     });
 

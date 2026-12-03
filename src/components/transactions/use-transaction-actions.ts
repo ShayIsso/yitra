@@ -15,6 +15,8 @@ import {
 import type { FannedOutRow } from "@/lib/merchant-memory";
 import type { Transaction } from "./types";
 
+const DESCRIPTION_NOT_SAVED = "התיאור לא נשמר. נסו שוב.";
+
 type UpdateRows = (fn: (rows: Transaction[]) => Transaction[]) => void;
 
 function patchRow(id: string, patch: Partial<Transaction>) {
@@ -62,9 +64,16 @@ export function useTransactionActions(updateRows: UpdateRows) {
     applyFanOut(categoryId, result.fannedOut);
   }
 
-  /** `null` clears the custom description; the bank's `description` is never edited. */
+  /**
+   * `null` clears the custom description; the bank's `description` is never
+   * edited. A request that throws (network down, server error) resolves to
+   * `false` with an error like a refused one, so the caller can keep the typed
+   * text instead of losing it to an unhandled rejection.
+   */
   async function saveDescription(id: string, customDescription: string | null) {
-    const result = await updateTransactionAction({ id, customDescription });
+    const result = await updateTransactionAction({ id, customDescription }).catch(() => ({
+      error: DESCRIPTION_NOT_SAVED,
+    }));
     if (!settle(result)) return false;
     updateRows(patchRow(id, { customDescription }));
     return true;

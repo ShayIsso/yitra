@@ -25,6 +25,7 @@ import { longDay } from "./days";
 import { CADENCE_LABELS } from "@/components/cadence-labels";
 import { displayName, isOutsideTotals } from "./row-basics";
 import { CategoryPicker, PendingMark, STATUS_LABELS, useBusy } from "./row-parts";
+import { sheetDismissal } from "./sheet-dismissal";
 import type { TransactionActions } from "./use-transaction-actions";
 import type { Transaction } from "./types";
 
@@ -37,10 +38,12 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
+type SheetBodyHandle = { requestClose: () => void };
+
 /**
  * A row's detail and edit sheet (a bottom sheet on phones, a dialog from md).
- * Category changes apply at once, like the table's inline picker; the custom
- * description is saved by the footer action.
+ * Category changes apply at once, like the table's inline picker. A changed
+ * custom description is saved before the sheet closes (`sheetDismissal`).
  */
 export function TransactionSheet({
   tx,
@@ -59,12 +62,22 @@ export function TransactionSheet({
   const [shown, setShown] = React.useState(tx);
   if (tx && tx !== shown) setShown(tx);
   const row = tx ?? shown;
+  // The body holds the draft, so the dialog's own ways out ask it first.
+  const body = React.useRef<SheetBodyHandle>(null);
   return (
-    <Dialog open={tx !== null} onOpenChange={(open) => !open && onClose()}>
+    <Dialog
+      open={tx !== null}
+      onOpenChange={(open) => {
+        if (open) return;
+        if (body.current) body.current.requestClose();
+        else onClose();
+      }}
+    >
       <DialogContent className="md:max-w-md">
         {row && (
           <SheetBody
             key={row.id}
+            ref={body}
             tx={row}
             category={row.categoryId ? categoryById.get(row.categoryId) : undefined}
             tree={tree}
@@ -78,12 +91,14 @@ export function TransactionSheet({
 }
 
 function SheetBody({
+  ref,
   tx,
   category,
   tree,
   actions,
   onClose,
 }: {
+  ref: React.Ref<SheetBodyHandle>;
   tx: Transaction;
   category: Category | undefined;
   tree: CategoryTreeNode<Category>[];
@@ -91,23 +106,47 @@ function SheetBody({
   onClose: () => void;
 }) {
   const [draft, setDraft] = React.useState(tx.customDescription ?? "");
-  const [saving, runSave] = useBusy();
+  // What this sheet last wrote: the row it renders while animating out
+  // predates the save, and a dismissal then must not send it again.
+  const [stored, setStored] = React.useState(tx.customDescription);
+  const [saving, setSaving] = React.useState(false);
+  // State lags a second dismissal in the same tick (a double press, Escape
+  // during the save button's request); the ref does not.
+  const inFlight = React.useRef(false);
   const [busy, run] = useBusy();
-  const next = draft.trim() === "" ? null : draft.trim();
-  const changed = next !== tx.customDescription;
+  const dismissal = sheetDismissal({ draft, stored, saving });
 
-  function save(e: React.FormEvent) {
+  async function saveThenClose(customDescription: string | null) {
+    inFlight.current = true;
+    setSaving(true);
+    try {
+      if (await actions.saveDescription(tx.id, customDescription)) {
+        setStored(customDescription);
+        onClose();
+      }
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
+    }
+  }
+
+  function requestClose() {
+    const decision = sheetDismissal({ draft, stored, saving: inFlight.current });
+    if (decision.kind === "close") onClose();
+    else if (decision.kind === "save") void saveThenClose(decision.customDescription);
+  }
+
+  React.useImperativeHandle(ref, () => ({ requestClose }));
+
+  function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!changed) return onClose();
-    return runSave(async () => {
-      if (await actions.saveDescription(tx.id, next)) onClose();
-    });
+    requestClose();
   }
 
   const suggestion = tx.pendingSuggestion;
 
   return (
-    <form onSubmit={save} className="contents">
+    <form onSubmit={submit} className="contents">
       <DialogHeader>
         <DialogTitle className="text-title leading-snug font-semibold">
           {displayName(tx)}
@@ -220,6 +259,7 @@ function SheetBody({
             id="tx-custom-description"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            readOnly={saving}
             placeholder="שם שיוצג במקום התיאור מהבנק"
             aria-describedby="tx-bank-description"
             className="h-11"
@@ -279,10 +319,10 @@ function SheetBody({
       </div>
 
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose}>
+        <Button type="button" variant="outline" onClick={requestClose}>
           סגירה
         </Button>
-        <Button type="submit" disabled={!changed || saving}>
+        <Button type="submit" disabled={dismissal.kind !== "save"}>
           {saving ? "שומר..." : "שמירת התיאור"}
         </Button>
       </DialogFooter>
