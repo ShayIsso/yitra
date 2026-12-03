@@ -100,6 +100,14 @@ describe("reversedPostingIds", () => {
     ).toHaveLength(1);
   });
 
+  it("breaks a tie between equally near debits by row id, whatever the input order", () => {
+    const a = row("2026-06-10", -4000, { id: "row-a" });
+    const b = row("2026-06-10", -4000, { id: "row-b" });
+    const credit = row("2026-06-11", 4000);
+    expect(reversed([a, b, credit])).toEqual(["row-a"]);
+    expect(reversed([b, a, credit])).toEqual(["row-a"]);
+  });
+
   it("lets two credits cancel two debits, each claiming its nearest unclaimed one", () => {
     const first = row("2026-06-08", -4000);
     const second = row("2026-06-10", -4000);

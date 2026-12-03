@@ -261,19 +261,33 @@ export function outlookMonthExpenses(rows: readonly OutlookRow[], month: YearMon
  * Arrival judged against the counted rows (CONTEXT.md "month outlook",
  * "reversed posting"). The store cannot judge it: reversal pairing needs the
  * same counted rows spent is computed from.
+ *
+ * `arrivedInSpent` is what the arrived charges put in spent, the amount the
+ * pace takes out of it. A series with no reversed posting counts its whole
+ * amount, as it always has; one that arrived beside a reversed posting counts
+ * at most what its unreversed postings hold, so a reversal never zeroes the
+ * pace.
  */
 function judgeArrivals(
   recurring: readonly OutlookRecurringCharge[],
   counted: readonly OutlookRow[],
-): JudgedRecurringCharge[] {
+): { recurring: JudgedRecurringCharge[]; arrivedInSpent: number } {
   const reversed = reversedPostingIds(counted);
-  return recurring.map(({ postingIds, ...charge }) => {
-    const allReversed =
-      postingIds !== undefined &&
-      postingIds.length > 0 &&
-      postingIds.every((id) => reversed.has(id));
-    return allReversed ? { ...charge, arrived: false } : charge;
+  const outflowById = new Map(counted.map((r) => [r.id, outflowContribution(r.chargedAmount)]));
+  let arrivedInSpent = 0;
+  const judged = recurring.map(({ postingIds = [], ...charge }) => {
+    if (!charge.arrived) return charge;
+    const standing = postingIds.filter((id) => !reversed.has(id));
+    if (standing.length === postingIds.length) {
+      arrivedInSpent += charge.amount;
+      return charge;
+    }
+    if (standing.length === 0) return { ...charge, arrived: false };
+    const held = standing.reduce((sum, id) => sum + (outflowById.get(id) ?? 0), 0);
+    arrivedInSpent += Math.min(charge.amount, held);
+    return charge;
   });
+  return { recurring: judged, arrivedInSpent };
 }
 
 const ordinal = (month: YearMonth): number => month.year * 12 + month.month;
@@ -309,12 +323,24 @@ function project(args: {
   spent: number;
   usualMonth: number;
   recurring: readonly JudgedRecurringCharge[];
+  /** What the arrived charges put in spent (`judgeArrivals`). */
+  arrivedInSpent: number;
   dueCharges: readonly DueRecurringCharge[];
   today: string;
   day: number;
   daysInMonth: number;
 }): { projection: Projection; basis: ProjectionBasis } {
-  const { counted, spent, usualMonth, recurring, dueCharges, today, day, daysInMonth } = args;
+  const {
+    counted,
+    spent,
+    usualMonth,
+    recurring,
+    arrivedInSpent,
+    dueCharges,
+    today,
+    day,
+    daysInMonth,
+  } = args;
 
   let cum = 0;
   const actual = dailyNetExpense(counted, day).map((amount) => toAgorot((cum += amount)));
@@ -323,11 +349,10 @@ function project(args: {
   // variable spend only — rent on day 1 must not be extrapolated across the
   // month. A usual month holds every monthly series once but a quarterly or
   // annual one only now and then, so history sheds monthly charges only.
-  const arrived = recurring.filter((c) => c.arrived).reduce((sum, c) => sum + c.amount, 0);
   const monthlyRecurring = recurring
     .filter((c) => c.cadence === "monthly")
     .reduce((sum, c) => sum + c.amount, 0);
-  const paceRate = Math.max(0, spent - arrived) / Math.max(day, PACE_MIN_DAYS);
+  const paceRate = Math.max(0, spent - arrivedInSpent) / Math.max(day, PACE_MIN_DAYS);
   const historyRate = Math.max(0, usualMonth - monthlyRecurring) / daysInMonth;
   const historyWeight = Math.max(0, 1 - day / HISTORY_WEIGHT_DECAY_DAYS);
   const historyPart = historyWeight * historyRate;
@@ -429,7 +454,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
   }
 
   const monthEnd = isoDay(month, elapsed.daysInMonth);
-  const recurring = judgeArrivals(input.recurring, counted);
+  const { recurring, arrivedInSpent } = judgeArrivals(input.recurring, counted);
   const dueCharges = recurring
     .filter((c) => !c.arrived && c.expectedDate <= monthEnd)
     .map((c) => ({ ...c, late: !c.awaitingCategory && c.expectedDate < today }));
@@ -446,6 +471,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
           spent,
           usualMonth,
           recurring: recurring.filter((c) => c.arrived || c.expectedDate <= monthEnd),
+          arrivedInSpent,
           dueCharges,
           today,
           day: elapsed.dayOfMonth,

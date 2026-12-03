@@ -29,17 +29,19 @@ function daysBetween(from: string, to: string): number {
 const isCategorizedExpense = (r: ReversalRow) =>
   r.categoryType === "expense" && r.categoryId !== null;
 
+/** Date, then id: the month reads carry no ORDER BY, so input order is not stable. */
+const byDateThenId = (a: ReversalRow, b: ReversalRow) =>
+  a.date.localeCompare(b.date) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
 /**
  * Ids of the debits among `rows` that are reversed postings. Of two equally
- * near debits a credit cancels the first in `rows`. Amounts compare to the
- * agora. The credits themselves are never in the set.
+ * near debits a credit cancels the one with the lower id. Amounts compare to
+ * the agora. The credits themselves are never in the set.
  */
 export function reversedPostingIds(rows: readonly ReversalRow[]): Set<string> {
   const expense = rows.filter(isCategorizedExpense);
   const debits = expense.filter((r) => r.chargedAmount < 0);
-  const credits = expense
-    .filter((r) => r.chargedAmount > 0)
-    .sort((a, b) => a.date.localeCompare(b.date));
+  const credits = expense.filter((r) => r.chargedAmount > 0).sort(byDateThenId);
 
   const reversed = new Set<string>();
   for (const credit of credits) {
@@ -50,7 +52,11 @@ export function reversedPostingIds(rows: readonly ReversalRow[]): Set<string> {
       if (toAgorot(-debit.chargedAmount) !== amount) continue;
       const gap = daysBetween(debit.date, credit.date);
       if (gap < 0 || gap > REVERSAL_WINDOW_DAYS) continue;
-      if (!nearest || debit.date > nearest.date) nearest = debit;
+      const nearer =
+        !nearest ||
+        debit.date > nearest.date ||
+        (debit.date === nearest.date && debit.id < nearest.id);
+      if (nearer) nearest = debit;
     }
     if (nearest) reversed.add(nearest.id);
   }

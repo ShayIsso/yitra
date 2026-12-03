@@ -182,6 +182,32 @@ describe("monthOutlook — a reversed posting is not an arrival", () => {
     expect(outlook.projection!.total).toBeGreaterThanOrEqual(outlook.spent + outlook.dueRecurring);
   });
 
+  describe("a series arrived through a smaller posting beside a reversed one", () => {
+    const rows = [
+      row("groceries-2", "2026-06-02", -800, "groceries"),
+      row("groceries-12", "2026-06-12", -1200, "groceries"),
+      rentDebit,
+      rentReversal,
+      row("rent-fee-12", "2026-06-12", -50, "rent"),
+    ];
+    const recurring = [rent("2026-06-10", [rentDebit.id, "rent-fee-12"])];
+
+    it("subtracts from the pace only what its unreversed postings put in spent", () => {
+      const outlook = active(monthOutlook(input({ today: "2026-06-20", rows, recurring })));
+      // Spent 2050, of which the series' unreversed posting is 50: pace 2000 ÷ 20 days.
+      expect(outlook).toMatchObject({ spent: 2050, dueRecurring: 0 });
+      expect(outlook.projectionBasis).toBe("this-month-pace");
+      expect(outlook.projection?.projected.slice(0, 3)).toEqual([2050, 2150, 2250]);
+      expect(outlook.projection?.total).toBe(3050);
+    });
+
+    it("keeps the pace basis mid-month instead of falling back to the usual month", () => {
+      const outlook = active(monthOutlook(input({ today: "2026-06-13", rows, recurring })));
+      expect(outlook.projectionBasis).toBe("this-month-pace");
+      expect(outlook.projection!.total).toBeGreaterThan(outlook.spent + outlook.dueRecurring);
+    });
+  });
+
   it("treats a series with an ordinary, unreversed posting exactly as before", () => {
     const rows = [groceries, rentDebit];
     const before = monthOutlook(input({ rows, recurring: [rent("2026-06-10")] }));
