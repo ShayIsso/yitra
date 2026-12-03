@@ -38,14 +38,12 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-/** What the sheet asks its body before any way out of the dialog. */
 type SheetBodyHandle = { requestClose: () => void };
 
 /**
  * A row's detail and edit sheet (a bottom sheet on phones, a dialog from md).
  * Category changes apply at once, like the table's inline picker. A changed
- * custom description is saved before the sheet closes, whichever way it is
- * closed; a failed save keeps the sheet open on the typed text (#364).
+ * custom description is saved before the sheet closes (`sheetDismissal`).
  */
 export function TransactionSheet({
   tx,
@@ -64,8 +62,7 @@ export function TransactionSheet({
   const [shown, setShown] = React.useState(tx);
   if (tx && tx !== shown) setShown(tx);
   const row = tx ?? shown;
-  // The X, swipe, backdrop and Escape all arrive here; the body holds the
-  // draft, so it decides whether the sheet may close yet.
+  // The body holds the draft, so the dialog's own ways out ask it first.
   const body = React.useRef<SheetBodyHandle>(null);
   return (
     <Dialog
@@ -117,7 +114,7 @@ function SheetBody({
   // during the save button's request); the ref does not.
   const inFlight = React.useRef(false);
   const [busy, run] = useBusy();
-  const pending = sheetDismissal({ draft, stored, saving });
+  const dismissal = sheetDismissal({ draft, stored, saving });
 
   async function saveThenClose(customDescription: string | null) {
     inFlight.current = true;
@@ -325,7 +322,7 @@ function SheetBody({
         <Button type="button" variant="outline" onClick={requestClose}>
           סגירה
         </Button>
-        <Button type="submit" disabled={pending.kind !== "save"}>
+        <Button type="submit" disabled={dismissal.kind !== "save"}>
           {saving ? "שומר..." : "שמירת התיאור"}
         </Button>
       </DialogFooter>

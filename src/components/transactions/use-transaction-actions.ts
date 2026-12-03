@@ -66,16 +66,14 @@ export function useTransactionActions(updateRows: UpdateRows) {
 
   /**
    * `null` clears the custom description; the bank's `description` is never
-   * edited. A request that never answers (network down, server error) fails
-   * like a refused one, because the sheet holds itself open on `false`.
+   * edited. A request that throws (network down, server error) resolves to
+   * `false` with an error like a refused one, so the caller can keep the typed
+   * text instead of losing it to an unhandled rejection.
    */
   async function saveDescription(id: string, customDescription: string | null) {
-    let result: Awaited<ReturnType<typeof updateTransactionAction>>;
-    try {
-      result = await updateTransactionAction({ id, customDescription });
-    } catch {
-      result = { error: DESCRIPTION_NOT_SAVED };
-    }
+    const result = await updateTransactionAction({ id, customDescription }).catch(() => ({
+      error: DESCRIPTION_NOT_SAVED,
+    }));
     if (!settle(result)) return false;
     updateRows(patchRow(id, { customDescription }));
     return true;

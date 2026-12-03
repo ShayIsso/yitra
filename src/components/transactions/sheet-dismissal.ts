@@ -28,11 +28,9 @@ export function sheetDismissal({
   stored,
   saving,
 }: {
-  /** The field's current text. */
   draft: string;
   /** The row's custom description as last written. */
   stored: string | null;
-  /** A description save is in flight. */
   saving: boolean;
 }): SheetDismissal {
   if (saving) return { kind: "wait" };
