@@ -10,12 +10,13 @@ import { toLocalDate } from "@/components/transactions/days";
 import { verdictNeedsAttention } from "@/lib/budgets/verdict";
 import { transactionsHref } from "@/lib/transactions/view-params";
 
-/** `/api/attention-counts`: four independent queue sizes. */
+/** `/api/attention-counts`: independent queue sizes. */
 export type AttentionCounts = {
   uncategorized: number;
   needsReview: number;
   anomalies: number;
   reviewQueue: number;
+  lateRecurring: number;
 };
 
 export type AttentionItem = {
@@ -24,6 +25,9 @@ export type AttentionItem = {
   href: string;
   count: number;
 };
+
+/** The upcoming section's anchor. The attention row's link is hash-only, so it keeps `?month=`. */
+export const UPCOMING_SECTION_ID = "upcoming-charges";
 
 // The subscriptions and reconciliation pages compute their whole alert and
 // inbox state on every load, so landing on the page is the filter.
@@ -37,6 +41,11 @@ const ATTENTION_DEFS: readonly Omit<AttentionItem, "count">[] = [
     key: "needsReview",
     label: "הצעות סיווג לאישור",
     href: transactionsHref({ needsReview: true }),
+  },
+  {
+    key: "lateRecurring",
+    label: "חיובים קבועים באיחור",
+    href: `#${UPCOMING_SECTION_ID}`,
   },
   { key: "anomalies", label: "חריגות במנויים", href: "/subscriptions" },
   { key: "reviewQueue", label: "התאמות לבדיקה", href: "/reconciliation" },
