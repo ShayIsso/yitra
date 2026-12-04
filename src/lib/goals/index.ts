@@ -132,11 +132,11 @@ export type GoalLadder = {
  * fill and pace verdict, plus the shared pool total and any unallocated surplus
  * (עודף ללא יעד). Archived goals are excluded.
  */
-export async function getGoalLadder(): Promise<GoalLadder> {
+export async function getGoalLadder(now: Date = new Date()): Promise<GoalLadder> {
   const all = await drizzleGoalStore.listGoals();
   const active = all.filter((g) => g.archivedAt == null).sort((a, b) => a.priority - b.priority);
   const trackingSinceMonth = await drizzleGoalStore.getTrackingSinceMonth();
-  const currentMonth = monthOfCalendarDay(israelCalendarDay(new Date()));
+  const currentMonth = monthOfCalendarDay(israelCalendarDay(now));
 
   if (active.length === 0) {
     return { trackingSinceMonth, pool: 0, surplus: 0, rungs: [] };

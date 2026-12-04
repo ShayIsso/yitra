@@ -13,7 +13,6 @@ import {
   computeDeadlinePace,
   computeGoalPaceVerdict,
   computeGoalProgress,
-  monthsBetween,
   type GoalPaceVerdict,
   type MonthlyTransactions,
   type YearMonth,
@@ -78,9 +77,6 @@ function foldFills(pool: number, goals: LadderGoal[]): number[] {
 
 const displayValue = (g: LadderGoal, fill: number) => Math.min(g.target, g.opening + fill);
 
-const onPaceUnlessOpenEnded = (expected: number | null): GoalPaceVerdict =>
-  expected === null ? "no-deadline" : "ahead-or-on-pace";
-
 /**
  * The stateless ladder fold. `goals` is already in priority order (top rung
  * first). Each rung's fill is `clamp(pool − needConsumedAbove, 0, need)`, so a
@@ -90,17 +86,16 @@ const onPaceUnlessOpenEnded = (expected: number | null): GoalPaceVerdict =>
  * Pace compares like with like (#382): the expected line counts ended months
  * only, so the verdict reads the same fold over `endedMonthsPool`, the pool at
  * the end of the month before `currentMonth`. Today's pool would count the
- * current month's partial net, which dips before salary day. `null` means no
- * month of the pool has ended yet, and a paced goal reads on pace.
+ * current month's partial net, which dips before salary day.
  */
 export function distributeLadder(
   pool: number,
   goals: LadderGoal[],
   currentMonth: YearMonth,
-  endedMonthsPool: number | null,
+  endedMonthsPool: number,
 ): LadderDistribution {
   const fills = foldFills(pool, goals);
-  const endedFills = endedMonthsPool === null ? null : foldFills(endedMonthsPool, goals);
+  const endedFills = foldFills(endedMonthsPool, goals);
 
   const rungs: LadderRung[] = goals.map((g, i) => {
     const expected = computeDeadlinePace(
@@ -110,10 +105,6 @@ export function distributeLadder(
       g.targetMonth,
       currentMonth,
     );
-    const paceVerdict: GoalPaceVerdict =
-      endedFills === null
-        ? onPaceUnlessOpenEnded(expected)
-        : computeGoalPaceVerdict(displayValue(g, endedFills[i]), expected);
     return {
       id: g.id,
       opening: g.opening,
@@ -122,7 +113,7 @@ export function distributeLadder(
       current: displayValue(g, fills[i]),
       target: g.target,
       expected,
-      paceVerdict,
+      paceVerdict: computeGoalPaceVerdict(displayValue(g, endedFills[i]), expected),
     };
   });
 
@@ -149,10 +140,12 @@ export function buildGoalLadder(input: {
   const { trackingSince, currentMonth, monthly, goals } = input;
   if (!trackingSince) return distributeLadder(0, goals, currentMonth, 0);
 
-  const pool = computeSavingsPool(trackingSince, currentMonth, monthly);
-  const endedMonthsPool =
-    monthsBetween(trackingSince, currentMonth) > 0
-      ? computeSavingsPool(trackingSince, previousMonth(currentMonth), monthly)
-      : null;
-  return distributeLadder(pool, goals, currentMonth, endedMonthsPool);
+  // An empty window (tracking starts this month) pools 0: no special case, so
+  // it reads like the no-tracking path above (#382 amendment).
+  return distributeLadder(
+    computeSavingsPool(trackingSince, currentMonth, monthly),
+    goals,
+    currentMonth,
+    computeSavingsPool(trackingSince, previousMonth(currentMonth), monthly),
+  );
 }

@@ -67,7 +67,7 @@ describe("distributeLadder — top-down fill and spill", () => {
       1000,
       [goal({ id: "a", target: 600 }), goal({ id: "b", target: 600 })],
       now,
-      null,
+      0,
     );
     expect(dist.rungs.map((r) => r.fill)).toEqual([600, 400]);
   });
@@ -77,7 +77,7 @@ describe("distributeLadder — top-down fill and spill", () => {
       1000,
       [goal({ id: "a", target: 600 }), goal({ id: "b", target: 600 })],
       now,
-      null,
+      0,
     );
     const totalFill = dist.rungs.reduce((s, r) => s + r.fill, 0);
     expect(totalFill).toBe(1000);
@@ -85,11 +85,11 @@ describe("distributeLadder — top-down fill and spill", () => {
   });
 
   it("reduces a rung's claim by its opening (per-goal head start)", () => {
-    const dist = distributeLadder(500, [goal({ id: "a", target: 1000, opening: 700 })], now, null);
-    expect(dist.rungs[0].need).toBe(300);
-    expect(dist.rungs[0].fill).toBe(300);
+    const dist = distributeLadder(500, [goal({ id: "a", target: 1000, opening: 800 })], now, 0);
+    expect(dist.rungs[0].need).toBe(200);
+    expect(dist.rungs[0].fill).toBe(200);
     expect(dist.rungs[0].current).toBe(1000);
-    expect(dist.surplus).toBe(200);
+    expect(dist.surplus).toBe(300);
   });
 });
 
@@ -99,7 +99,7 @@ describe("distributeLadder — capped fill (never past 100%)", () => {
       1500,
       [goal({ id: "a", target: 1000 }), goal({ id: "b", target: 1000 })],
       now,
-      null,
+      0,
     );
     expect(dist.rungs[0].current).toBe(1000);
     expect(dist.rungs[0].fill).toBe(1000);
@@ -108,16 +108,16 @@ describe("distributeLadder — capped fill (never past 100%)", () => {
   });
 
   it("never lets a rung's current exceed its target no matter how large the pool", () => {
-    const dist = distributeLadder(1_000_000, [goal({ id: "a", target: 1000 })], now, null);
+    const dist = distributeLadder(1_000_000, [goal({ id: "a", target: 1000 })], now, 0);
     expect(dist.rungs[0].current).toBe(1000);
     expect(dist.rungs[0].fill).toBe(1000);
   });
 
   it("reports unallocated surplus only once the pool exceeds all needs", () => {
-    const under = distributeLadder(900, [goal({ id: "a", target: 1000 })], now, null);
+    const under = distributeLadder(800, [goal({ id: "a", target: 1000 })], now, 0);
     expect(under.surplus).toBe(0);
 
-    const over = distributeLadder(1300, [goal({ id: "a", target: 1000 })], now, null);
+    const over = distributeLadder(1300, [goal({ id: "a", target: 1000 })], now, 0);
     expect(over.surplus).toBe(300);
   });
 });
@@ -145,7 +145,7 @@ describe("distributeLadder — one-goal ladder ≡ Pure Primary", () => {
 
   it("equals computeGoalProgress exactly when tracking-since = the goal's start month (under target)", () => {
     const pool = computeSavingsPool(start, current, monthly);
-    const dist = distributeLadder(pool, [only(100_000)], current, null);
+    const dist = distributeLadder(pool, [only(100_000)], current, 0);
     const primary = computeGoalProgress(opening, start, current, monthly);
 
     expect(dist.rungs[0].current).toBe(primary.current);
@@ -155,7 +155,7 @@ describe("distributeLadder — one-goal ladder ≡ Pure Primary", () => {
   it("diverges from Pure Primary by exactly the pre-start pool months when tracking-since ≠ start", () => {
     const trackingSince = ym(2026, 1); // two months earlier than the pace anchor
     const pool = computeSavingsPool(trackingSince, current, monthly);
-    const dist = distributeLadder(pool, [only(100_000)], current, null);
+    const dist = distributeLadder(pool, [only(100_000)], current, 0);
     const primary = computeGoalProgress(opening, start, current, monthly);
 
     // The ladder's pool window (Jan..Jun) includes Jan+Feb (3000) that the
@@ -171,16 +171,16 @@ describe("distributeLadder — negative pool retreats bottom-first", () => {
     const goals = [goal({ id: "a", target: 1000 }), goal({ id: "b", target: 1000 })];
 
     // Pool below the bottom rung's cumulative need: top full, bottom partial.
-    expect(distributeLadder(1200, goals, now, null).rungs.map((r) => r.fill)).toEqual([1000, 200]);
+    expect(distributeLadder(1200, goals, now, 0).rungs.map((r) => r.fill)).toEqual([1000, 200]);
     // Pool at the top rung's need: top full, bottom empty.
-    expect(distributeLadder(1000, goals, now, null).rungs.map((r) => r.fill)).toEqual([1000, 0]);
+    expect(distributeLadder(1000, goals, now, 0).rungs.map((r) => r.fill)).toEqual([1000, 0]);
     // Pool below the top rung's need: top partial, bottom empty.
-    expect(distributeLadder(400, goals, now, null).rungs.map((r) => r.fill)).toEqual([400, 0]);
+    expect(distributeLadder(400, goals, now, 0).rungs.map((r) => r.fill)).toEqual([400, 0]);
   });
 
   it("gives every rung zero fill when the pool is negative", () => {
     const goals = [goal({ id: "a", target: 1000 }), goal({ id: "b", target: 1000 })];
-    const dist = distributeLadder(-500, goals, now, null);
+    const dist = distributeLadder(-500, goals, now, 0);
     expect(dist.rungs.map((r) => r.fill)).toEqual([0, 0]);
     expect(dist.rungs.map((r) => r.current)).toEqual([0, 0]);
     expect(dist.surplus).toBe(0);
@@ -192,11 +192,11 @@ describe("distributeLadder — reorder recomputes statelessly", () => {
     const a = goal({ id: "a", target: 600 });
     const b = goal({ id: "b", target: 600 });
 
-    const abOrder = distributeLadder(1000, [a, b], now, null);
+    const abOrder = distributeLadder(1000, [a, b], now, 0);
     expect(abOrder.rungs.find((r) => r.id === "a")!.fill).toBe(600);
     expect(abOrder.rungs.find((r) => r.id === "b")!.fill).toBe(400);
 
-    const baOrder = distributeLadder(1000, [b, a], now, null);
+    const baOrder = distributeLadder(1000, [b, a], now, 0);
     expect(baOrder.rungs.find((r) => r.id === "b")!.fill).toBe(600);
     expect(baOrder.rungs.find((r) => r.id === "a")!.fill).toBe(400);
   });
@@ -208,13 +208,13 @@ describe("distributeLadder — vacation scenario (fold arithmetic)", () => {
     const below = goal({ id: "car", target: 5000 });
 
     // Before: completed goal fully funded, "car" gets the remainder.
-    const before = distributeLadder(1500, [completed, below], now, null);
+    const before = distributeLadder(1500, [completed, below], now, 0);
     expect(before.rungs.find((r) => r.id === "vac")!.fill).toBe(1000);
     expect(before.rungs.find((r) => r.id === "car")!.fill).toBe(500);
 
     // After archiving "vac" (out of the ladder) AND spending its ₪1000 (pool
     // drops by 1000): the only remaining rung sees exactly what it had.
-    const after = distributeLadder(500, [below], now, null);
+    const after = distributeLadder(500, [below], now, 0);
     expect(after.rungs.find((r) => r.id === "car")!.fill).toBe(500);
   });
 });
@@ -245,15 +245,21 @@ describe("distributeLadder — pace verdict rides on the ended-months fill", () 
     expect(verdictOf(risen, "low")).toBe("behind-pace");
   });
 
-  it("reads a paced rung on pace when no month of the pool has ended", () => {
-    const dist = distributeLadder(0, [top], ym(2026, 6), null);
-    expect(dist.rungs[0].paceVerdict).toBe("ahead-or-on-pace");
+  it("reads a rung in its start month on pace with nothing pooled by last month's end", () => {
+    const fresh = goal({
+      id: "fresh",
+      target: 1000,
+      startMonth: ym(2026, 6),
+      targetMonth: ym(2026, 12),
+    });
+    const dist = distributeLadder(0, [fresh], ym(2026, 6), 0);
+    expect(dist.rungs[0]).toMatchObject({ expected: 0, paceVerdict: "ahead-or-on-pace" });
   });
 
   it("is no-deadline for an open-ended rung regardless of fill", () => {
     const open = goal({ id: "a", target: 1000, targetMonth: null });
     expect(distributeLadder(100, [open], now, 100).rungs[0].paceVerdict).toBe("no-deadline");
-    expect(distributeLadder(100, [open], now, null).rungs[0].paceVerdict).toBe("no-deadline");
+    expect(distributeLadder(100, [open], now, -500).rungs[0].paceVerdict).toBe("no-deadline");
   });
 });
 
@@ -383,12 +389,17 @@ describe("buildGoalLadder — pace judged on the fill at the end of the last end
     });
   });
 
-  it("reads on pace while tracking starts in the current month (no ended month pooled yet)", () => {
-    const rung = rungOnDay(onRateRows, "2026-06-02", deadline, ym(2026, 6));
-    expect(rung).toMatchObject({ fill: 0, current: 0, expected: 5000 });
-    expect(rung.paceVerdict).toBe("ahead-or-on-pace");
-    expect(rungOnDay(onRateRows, "2026-07-01", deadline, ym(2026, 6)).paceVerdict).toBe(
-      "behind-pace",
-    );
+  it("reads behind, like the no-tracking path, when tracking starts this month after the goal's start", () => {
+    expect(rungOnDay(onRateRows, "2026-06-02", deadline, ym(2026, 6))).toMatchObject({
+      fill: 0,
+      current: 0,
+      expected: 5000,
+      paceVerdict: "behind-pace",
+    });
+    expect(rungOnDay(onRateRows, "2026-06-02", deadline, null)).toMatchObject({
+      fill: 0,
+      expected: 5000,
+      paceVerdict: "behind-pace",
+    });
   });
 });
