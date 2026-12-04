@@ -25,6 +25,7 @@ function input(over: Partial<MonthOutlookInput> = {}): MonthOutlookInput {
     history: history(4200),
     historyCompleteSince: "2025-06-01",
     lastSuccessfulSyncAt: new Date("2026-06-10T06:00:00Z"),
+    freshestSuccessfulSyncAt: new Date("2026-06-10T06:00:00Z"),
     credentialCount: 1,
     sync: { running: false, banksDone: 0 },
     ...over,
@@ -310,13 +311,16 @@ describe("monthOutlook — recurring postings around a stale data day", () => {
 
 describe("monthOutlook — no crossing on the data day itself", () => {
   it("starts the crossing search after the synced data day, which a later refund offset", () => {
-    // 1,000 by the 4th (synced), a 500 refund on the 13th (after the data day).
+    // 1,000 by the 4th (synced), a 500 refund on the 13th (after the data day): the
+    // path runs on from the 500 that stands, at 2/7 × 140 + 5/7 × 100 a day, and
+    // passes 800 on the 13th.
     const refund: OutlookRow = { ...spend("2026-06-13", 0), chargedAmount: 500 };
     const outlook = active(
       monthOutlook(input({ target: 800, rows: [spend("2026-06-04", 1000), refund] })),
     );
     expect(outlook).toMatchObject({ spent: 500, remaining: 300 });
     expect(outlook.projection?.projected[0]).toBe(1000);
-    expect(outlook.crossingDate).toBe("2026-06-11");
+    expect(outlook.projection?.projected[1]).toBeCloseTo(611.43, 2);
+    expect(outlook.crossingDate).toBe("2026-06-13");
   });
 });

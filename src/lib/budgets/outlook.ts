@@ -17,7 +17,12 @@
  * stored: the import's pending lifecycle already supersedes and sweeps them, so
  * a row beside a same-looking one is a repeat purchase.
  */
-import { computeMonthlySummary, outflowContribution, toAgorot } from "@/lib/analytics";
+import {
+  computeMonthlySummary,
+  outflowContribution,
+  reversalCredits,
+  toAgorot,
+} from "@/lib/analytics";
 import { isMonthHistoryComplete } from "@/lib/analytics/history-coverage";
 import { israelCalendarDay } from "@/lib/calendar";
 import { isMonthClosed, monthElapsed, type YearMonth } from "./pace";
@@ -83,6 +88,11 @@ export type MonthOutlookInput = {
    */
   historyCompleteSince: string | null;
   lastSuccessfulSyncAt: Date | null;
+  /**
+   * The latest of the connected institutions' latest successful syncs, where
+   * `lastSuccessfulSyncAt` is the oldest; null exactly when that is.
+   */
+  freshestSuccessfulSyncAt: Date | null;
   credentialCount: number;
   sync: { running: boolean; banksDone: number };
 };
@@ -93,8 +103,9 @@ export type ProjectionBasis = "usual-month" | "this-month-pace";
 
 export type Projection = {
   /**
-   * Where the month lands: spend by the data day + projected variable spend +
-   * recurring still due as of the data day, never below what is spent.
+   * Where the month lands: spend by the data day, less credits since, +
+   * projected variable spend + recurring still due as of the data day; never
+   * below spent + recurring still due today.
    */
   total: number;
   /** Cumulative net spend, index 0 = day 1, through the data day; empty without one. */
@@ -142,6 +153,13 @@ export type MonthOutlook =
        * the last sync predates the month, so nothing of it has been imported.
        */
       dataDay: number | null;
+      /**
+       * Whether some connected institution's latest successful sync falls in
+       * the month (on the home calendar day). Without a data day this tells
+       * "nothing synced" from a fresher institution already in; rows can't,
+       * since a bank lists installments ahead.
+       */
+      anySyncedThisMonth: boolean;
       /** Null when history is thin. */
       projection: Projection | null;
       /**
@@ -264,6 +282,31 @@ function dailyNetExpense(rows: readonly OutlookRow[], days: number): number[] {
 }
 
 /**
+ * The month's net spend dated after the data day — a fresher institution's
+ * rows, or rows a bank lists ahead (CONTEXT.md "data day", `outlook-store`) —
+ * read the way the projection counts it: `net` is all of it, `standingBy(day)`
+ * the part through `day` that no later row takes back (a running minimum from
+ * the end, so it never falls), and `creditBase` the credit that no earlier
+ * debit after the data day accounts for, which lowers the model's base.
+ */
+function spendAfterDataDay(daily: readonly number[], dataDay: number) {
+  const cumulative: number[] = [];
+  let net = 0;
+  for (const amount of daily.slice(dataDay)) cumulative.push((net += amount));
+  const standing = new Array<number>(cumulative.length);
+  let lowest = net;
+  for (let i = cumulative.length - 1; i >= 0; i--) {
+    lowest = Math.min(lowest, cumulative[i]);
+    standing[i] = lowest;
+  }
+  return {
+    net,
+    creditBase: Math.min(0, standing[0] ?? 0),
+    standingBy: (day: number): number => standing[day - dataDay - 1] ?? net,
+  };
+}
+
+/**
  * The projection stands on the data day (CONTEXT.md "data day"): this month's
  * pace and the recurring charges still to land are judged on the rows through
  * it, and the path runs on from what had been spent by then. Days after it
@@ -276,6 +319,8 @@ function project(args: {
   spent: number;
   usualMonth: number;
   recurring: readonly OutlookRecurringCharge[];
+  /** The outlook's due charges: still due as of today. */
+  dueToday: readonly DueRecurringCharge[];
   month: YearMonth;
   dataDay: number | null;
   dayOfMonth: number;
@@ -290,19 +335,41 @@ function project(args: {
   const daily = dailyNetExpense(counted, dayOfMonth);
   let cum = 0;
   const actual = daily.slice(0, daysWithData).map((amount) => toAgorot((cum += amount)));
-  // Rows can date after the data day: it follows the institution synced
-  // longest ago (`outlook-store`), so a fresher one has reported later days,
-  // and a bank can list rows ahead. The model's rate covers those days; the
-  // rows only floor the path, so no day is counted twice.
-  const afterDataDay = daily.slice(daysWithData);
   const spentByDataDay =
-    dataDay === null ? 0 : spent - afterDataDay.reduce((sum, amount) => sum + amount, 0);
+    dataDay === null ? 0 : spent - daily.slice(daysWithData).reduce((sum, a) => sum + a, 0);
 
+  const chargesAsOfDataDay = asOfDataDay(args.recurring, counted, dataDate);
   const { arrived, due, arrivedInSpent } = judgeRecurring(
-    asOfDataDay(args.recurring, counted, dataDate),
+    chargesAsOfDataDay,
     counted.filter((r) => dataDate !== null && r.date <= dataDate),
     monthEnd,
     dataDate ?? monthStart,
+  );
+
+  // A series the data day saw arrive, every posting it saw reversed since
+  // (#362): as of the data day it had arrived, so the model never lands it.
+  // One of those postings stays in the base as the charge's stand-in, so its
+  // reversal must not lower the base; the charge is then due again (the floor
+  // lands it) or posted again (a row the floor holds), and is counted once.
+  // Gated on the postings, not on today's due set: a charge reversed and
+  // posted again after the data day is not due, yet still needs its stand-in.
+  const reversedBy = reversalCredits(counted);
+  const dateById = new Map(counted.map((r) => [r.id, r.date]));
+  const standInReversals = new Set<string>();
+  for (const c of chargesAsOfDataDay) {
+    const seen = c.postingIds ?? [];
+    if (!c.arrived || seen.length === 0 || !seen.every((id) => reversedBy.has(id))) continue;
+    const credit = seen
+      .map((id) => reversedBy.get(id)!)
+      .find((id) => dataDate !== null && dateById.get(id)! > dataDate);
+    if (credit !== undefined) standInReversals.add(credit);
+  }
+  const after = spendAfterDataDay(
+    dailyNetExpense(
+      counted.filter((r) => !standInReversals.has(r.id)),
+      dayOfMonth,
+    ),
+    daysWithData,
   );
 
   // Recurring charges are placed on their own dates, so both rates are of
@@ -327,27 +394,40 @@ function project(args: {
   // A charge still due on the data day and expected by then — late as far as
   // the data knows, possibly since last month — lands on the next day; on the
   // month's last day there is no next day, so it lands that day. One expected
-  // later keeps its date. One that posted after the data day lands too: the
-  // floor below keeps its posting from counting twice.
-  const landing = new Map<number, number>();
-  for (const c of due) {
-    const expected = c.expectedDate < monthStart ? 0 : dayOf(c.expectedDate);
-    const landDay = Math.min(daysInMonth, Math.max(expected, daysWithData + 1));
-    landing.set(landDay, (landing.get(landDay) ?? 0) + c.amount);
-  }
+  // later keeps its date.
+  const landings = (charges: readonly DueRecurringCharge[]) => {
+    const byDay = new Map<number, number>();
+    for (const c of charges) {
+      const expected = c.expectedDate < monthStart ? 0 : dayOf(c.expectedDate);
+      const landDay = Math.min(daysInMonth, Math.max(expected, daysWithData + 1));
+      byDay.set(landDay, (byDay.get(landDay) ?? 0) + c.amount);
+    }
+    return byDay;
+  };
+  // The model lands what was due on the data day, one that posted after it
+  // too: the floor keeps that posting from counting twice. The floor lands
+  // today's due set, not the data day's, since such a posting is in the rows.
+  const landing = landings(due);
+  const stillDue = landings(args.dueToday);
 
-  // The path never drops below what is already known to be spent by a day.
+  // The floor (CONTEXT.md "month outlook"): spend that stands by a day plus
+  // what is still due today. Anchored on `spent`, so the month ends on no
+  // less than spent + recurring still due, to the agora.
+  const floorOn = (day: number, dueLanded: number) =>
+    spent - (after.net - after.standingBy(day)) + dueLanded;
+
   let model = spentByDataDay;
-  let known = spentByDataDay;
+  let dueLanded = 0;
   const projected: number[] = [];
   if (dataDay !== null) {
     model += landing.get(dataDay) ?? 0;
     projected.push(toAgorot(model));
   }
+  model += after.creditBase;
   for (let d = daysWithData + 1; d <= daysInMonth; d++) {
     model += rate + (landing.get(d) ?? 0);
-    known += afterDataDay[d - daysWithData - 1] ?? 0;
-    projected.push(toAgorot(Math.max(model, known)));
+    dueLanded += stillDue.get(d) ?? 0;
+    projected.push(toAgorot(Math.max(model, floorOn(d, dueLanded))));
   }
 
   return {
@@ -361,7 +441,10 @@ function project(args: {
  * spent plus what's due exceeds it whatever the variable pace does, so a
  * crossing date would only restate the overage. Never the data day itself:
  * that point is synced spend a later refund may already have offset, so the
- * search starts on the first projected day.
+ * search starts on the first projected day. From there the path never falls
+ * (`spendAfterDataDay`), so a crossing stays crossed: the month ends over
+ * the target exactly when there is one, and the forecast's month end never
+ * contradicts it.
  */
 function crossingDateOf(
   projected: readonly number[],
@@ -441,6 +524,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
           spent,
           usualMonth,
           recurring: input.recurring,
+          dueToday: dueCharges,
           month,
           dataDay,
           dayOfMonth: elapsed.dayOfMonth,
@@ -458,6 +542,9 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
     perDay: toAgorot(Math.max(0, remaining) / daysLeft),
     overBy: remaining < 0 ? toAgorot(-remaining) : null,
     dataDay,
+    anySyncedThisMonth:
+      input.freshestSuccessfulSyncAt !== null &&
+      israelCalendarDay(input.freshestSuccessfulSyncAt) >= isoDay(month, 1),
     projection: projected?.projection ?? null,
     crossingDate: projected
       ? crossingDateOf(projected.projection.projected, remaining, target, month, dataDay)

@@ -56,23 +56,26 @@ function addMonths(month: YearMonth, delta: number): YearMonth {
 }
 
 /**
- * When the data is complete up to: the OLDEST of the connected institutions'
- * latest successful syncs, the same worst-case reading the freshness pill
- * takes — one freshly synced bank must not hide another's old data. Null
- * throughout the first run (no success predates it), so the home screen keeps
- * showing that run's progress instead of one bank's partial month.
+ * The connected institutions' latest successful syncs, oldest and freshest.
+ * The data is complete up to the OLDEST, the same worst-case reading the
+ * freshness pill takes — one freshly synced bank must not hide another's old
+ * data. Both null throughout the first run (no success predates it), so the
+ * home screen keeps showing that run's progress instead of one bank's partial
+ * month.
  */
-function lastSuccessfulSyncAt(
+function successfulSyncs(
   successes: { bank: string; finishedAt: Date }[],
   credentialBankTypes: string[],
   firstSuccess: Date | null,
   runningSince: Date | null,
-): Date | null {
-  if (firstSuccess === null) return null;
-  if (runningSince !== null && firstSuccess.getTime() >= runningSince.getTime()) return null;
+): { oldest: Date | null; freshest: Date | null } {
+  const none = { oldest: null, freshest: null };
+  if (firstSuccess === null) return none;
+  if (runningSince !== null && firstSuccess.getTime() >= runningSince.getTime()) return none;
   const current = new Set(credentialBankTypes);
   const times = successes.filter((s) => current.has(s.bank)).map((s) => s.finishedAt.getTime());
-  return times.length === 0 ? null : new Date(Math.min(...times));
+  if (times.length === 0) return none;
+  return { oldest: new Date(Math.min(...times)), freshest: new Date(Math.max(...times)) };
 }
 
 /**
@@ -128,6 +131,8 @@ export async function getMonthOutlookWithStore(
   // is not connected: it neither counts as a bank nor holds the outlook stale.
   const bankTypes = storedBankTypes.filter(isBankType);
 
+  const synced = successfulSyncs(successes, bankTypes, firstSuccess, runningSince);
+
   const history: PriorMonthExpenses[] = priorMonths.map((prior, i) => ({
     month: prior,
     expenses: outlookMonthExpenses(priorRows[i], prior),
@@ -148,7 +153,8 @@ export async function getMonthOutlookWithStore(
     }).charges,
     history,
     historyCompleteSince: historyCompleteSince(accountStarts),
-    lastSuccessfulSyncAt: lastSuccessfulSyncAt(successes, bankTypes, firstSuccess, runningSince),
+    lastSuccessfulSyncAt: synced.oldest,
+    freshestSuccessfulSyncAt: synced.freshest,
     credentialCount: bankTypes.length,
     sync: {
       running: runningSince !== null,
