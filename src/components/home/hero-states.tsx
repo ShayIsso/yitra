@@ -9,9 +9,11 @@ import { cn } from "@/lib/utils";
 import { syncDayLabel } from "./freshness";
 import { monthName, type HomeMonth } from "./month";
 import {
+  activeHeadline,
   closedNote,
   closedVerdict,
   equationTerms,
+  notSyncedYetLine,
   paceLine,
   spentSoFar,
   type ActiveOutlook,
@@ -43,11 +45,24 @@ export function HeroAmount(props: { amount: number; className?: string }) {
   return <Amount {...props} colorize={false} fractionDigits={0} />;
 }
 
+const FIGURE_ROW = "mt-2 flex flex-wrap items-baseline gap-x-3";
+
 function Figure({ amount, children }: { amount: number; children?: React.ReactNode }) {
   return (
-    <p className="mt-2 flex flex-wrap items-baseline gap-x-3">
+    <p className={FIGURE_ROW}>
       <Amount amount={amount} size="display" colorize={false} fractionDigits={0} />
       {children}
+    </p>
+  );
+}
+
+/** No figure, in the figure's slot and type step so the body keeps its height; the line under it says why. */
+function FigureDash() {
+  return (
+    <p className={FIGURE_ROW}>
+      <span aria-hidden="true" className="text-display text-hero-muted">
+        —
+      </span>
     </p>
   );
 }
@@ -121,8 +136,13 @@ function TermSlot({ term, pill }: { term: Term; pill: React.ReactNode }) {
   );
 }
 
-/** Always on view (#363): the figure is read against the terms it came from. */
-function Equation({ terms }: { terms: EquationTerm[] }) {
+/**
+ * Always on view (#363): the figure is read against the terms it came from. A
+ * term with no figure yet keeps its skeleton's width, so the row doesn't move
+ * when the figures arrive; its dash is silent and a screen reader hears why,
+ * as #375's stat tiles do.
+ */
+function Equation({ terms, month }: { terms: EquationTerm[]; month: HomeMonth }) {
   return (
     <ol aria-label="יעד פחות יצא פחות קבועים שווה נשאר" className={EQUATION_ROW}>
       {terms.map((t) => (
@@ -136,13 +156,23 @@ function Equation({ terms }: { terms: EquationTerm[] }) {
                 t.term === "remaining"
                   ? "bg-hero-foreground/15 ring-hero-foreground/25 ring-1"
                   : "bg-hero-foreground/10",
+                "unsynced" in t && BONE_WIDTH[t.term],
               )}
             >
               <span className={cn("text-caption", t.term !== "remaining" && "text-hero-muted")}>
                 {TERM_LABEL[t.term]}
                 {t.term === "due" && t.count > 0 && ` (${t.count})`}
               </span>
-              <HeroAmount amount={t.amount} className="text-body font-semibold" />
+              {"unsynced" in t ? (
+                <>
+                  <span aria-hidden="true" className="text-body font-semibold">
+                    —
+                  </span>
+                  <span className="sr-only">{notSyncedYetLine(month)}</span>
+                </>
+              ) : (
+                <HeroAmount amount={t.amount} className="text-body font-semibold" />
+              )}
             </span>
           }
         />
@@ -231,7 +261,8 @@ export function ActiveBody({
   month: HomeMonth;
   nowMs: number;
 }) {
-  const over = outlook.overBy !== null;
+  const headline = activeHeadline(outlook);
+  const over = headline.kind === "over";
   const terms = equationTerms(outlook);
   const line = paceLine(outlook, month);
   return (
@@ -239,14 +270,17 @@ export function ActiveBody({
       <Label>
         {over && <WarningCircleIcon weight="fill" className="size-5" />}
         {over ? "חרגת מהיעד החודש" : "נשאר מיעד ההוצאות"}
-        <EstimateTag />
+        {/* Beside a dash nothing is being estimated. */}
+        {headline.kind !== "unsynced" && <EstimateTag />}
       </Label>
-      {over ? (
-        <Figure amount={outlook.overBy!}>
+      {headline.kind === "over" ? (
+        <Figure amount={headline.overBy}>
           <span className="text-title font-semibold">מעל היעד</span>
         </Figure>
+      ) : headline.kind === "remaining" ? (
+        <Figure amount={headline.amount} />
       ) : (
-        <Figure amount={outlook.remaining} />
+        <FigureDash />
       )}
       <p className="text-lead mt-3 tabular-nums">
         {line.kind === "over" ? (
@@ -263,7 +297,7 @@ export function ActiveBody({
         )}
       </p>
       <AsOf asOf={outlook.asOf} nowMs={nowMs} />
-      <Equation terms={terms} />
+      <Equation terms={terms} month={month} />
       <EquationNotes terms={terms} />
     </div>
   );

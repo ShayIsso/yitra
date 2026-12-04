@@ -108,6 +108,27 @@ export function spentSoFar(
     : { kind: "spent", amount: o.spent };
 }
 
+/**
+ * Within target while nothing of the month has synced: what it spent reads as
+ * ₪0, or as rows a bank listed ahead, so neither it nor what is left of the
+ * target is a figure yet (#391). Over target, the overage is the news either way.
+ */
+function unsyncedWithinTarget(o: ActiveOutlook): boolean {
+  return o.overBy === null && isMonthUnsynced(o);
+}
+
+export type ActiveHeadline =
+  | { kind: "over"; overBy: number }
+  | { kind: "remaining"; amount: number }
+  | { kind: "unsynced" };
+
+/** The active hero's figure. Unsynced, the pace line under it says why there is none. */
+export function activeHeadline(o: ActiveOutlook): ActiveHeadline {
+  if (o.overBy !== null) return { kind: "over", overBy: o.overBy };
+  if (unsyncedWithinTarget(o)) return { kind: "unsynced" };
+  return { kind: "remaining", amount: o.remaining };
+}
+
 export type PaceLine =
   | { kind: "over" }
   | { kind: "unsynced"; text: string }
@@ -133,20 +154,26 @@ export function paceLine(o: ActiveOutlook, month: HomeMonth): PaceLine {
 
 export type EquationTerm =
   | { term: "target" | "spent" | "remaining"; amount: number }
+  | { term: "spent" | "remaining"; unsynced: true }
   | { term: "due"; amount: number; count: number; late: number };
 
-/** יעד − יצא − קבועים = נשאר, exactly as the outlook computed it. */
+/**
+ * יעד − יצא − קבועים = נשאר, exactly as the outlook computed it. Within target
+ * while nothing of the month has synced, spent and remaining have no figure;
+ * the target and the charges still due stand on their own (#391).
+ */
 export function equationTerms(o: ActiveOutlook): EquationTerm[] {
+  const unsynced = unsyncedWithinTarget(o);
   return [
     { term: "target", amount: o.target },
-    { term: "spent", amount: o.spent },
+    unsynced ? { term: "spent", unsynced: true } : { term: "spent", amount: o.spent },
     {
       term: "due",
       amount: o.dueRecurring,
       count: o.dueCharges.length,
       late: o.dueCharges.filter((c) => c.late).length,
     },
-    { term: "remaining", amount: o.remaining },
+    unsynced ? { term: "remaining", unsynced: true } : { term: "remaining", amount: o.remaining },
   ];
 }
 
