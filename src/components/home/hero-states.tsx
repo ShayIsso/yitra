@@ -56,11 +56,16 @@ function Figure({ amount, children }: { amount: number; children?: React.ReactNo
   );
 }
 
-/** No figure, in the figure's slot and type step so the body keeps its height; the line under it says why. */
+/**
+ * No figure, in the figure's slot and type step so the body keeps its height;
+ * the line under it says why. In the figure's ink at regular weight: muted,
+ * or at the display step's heavy weight, the dash draws as a filled block
+ * that reads as a loading placeholder.
+ */
 function FigureDash() {
   return (
     <p className={FIGURE_ROW}>
-      <span aria-hidden="true" className="text-display text-hero-muted">
+      <span aria-hidden="true" className="text-display font-normal">
         —
       </span>
     </p>
