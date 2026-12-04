@@ -46,6 +46,7 @@ const november: OutlookResponse = {
   overBy: null,
   asOf: "2026-11-26T06:00:00.000Z",
   stale: true,
+  mayBeIncomplete: false,
 };
 
 function run(...actions: MonthLoadAction<Load>[]): MonthLoad<Load> {

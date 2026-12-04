@@ -24,6 +24,9 @@ vi.mock("@/lib/analytics", async (importOriginal) => {
     getMonthTransactionDetails: vi.fn(async (year: number, month: number) =>
       monthRows(world, { year, month }),
     ),
+    getTransactionDetailsBetween: vi.fn(async (from: string, to: string) =>
+      world.rows.filter((r) => r.date >= from && r.date <= to),
+    ),
     getRollupCategories: vi.fn(async () => []),
     getAccountBalances: vi.fn(async () => []),
   };

@@ -37,8 +37,9 @@ export type LadderRung = {
   /** opening + fill, capped at target — the display value, never past 100%. */
   current: number;
   target: number;
-  /** Linear deadline pace at currentMonth; null for open-ended goals. */
+  /** Linear deadline pace over the months ended before currentMonth; null for open-ended goals. */
   expected: number | null;
+  /** This rung's ended-months value (the same fold over the pool at last month's end) against `expected`. */
   paceVerdict: GoalPaceVerdict;
 };
 
@@ -62,23 +63,41 @@ export function computeSavingsPool(
   return computeGoalProgress(0, trackingSince, currentMonth, monthly).cumulativeNetSavings;
 }
 
+const need = (g: LadderGoal) => Math.max(0, g.target - g.opening);
+
+/** Each rung's `clamp(pool − needConsumedAbove, 0, need)`, top rung first. */
+function foldFills(pool: number, goals: LadderGoal[]): number[] {
+  let consumed = 0;
+  return goals.map((g) => {
+    const fill = Math.max(0, Math.min(need(g), pool - consumed));
+    consumed += need(g);
+    return fill;
+  });
+}
+
+const displayValue = (g: LadderGoal, fill: number) => Math.min(g.target, g.opening + fill);
+
 /**
  * The stateless ladder fold. `goals` is already in priority order (top rung
  * first). Each rung's fill is `clamp(pool − needConsumedAbove, 0, need)`, so a
  * negative or under-filling pool leaves lower rungs at 0 (bottom-first retreat)
  * and no shekel is counted toward two goals.
+ *
+ * Pace compares like with like (#382): the expected line counts ended months
+ * only, so the verdict reads the same fold over `endedMonthsPool`, the pool at
+ * the end of the month before `currentMonth`. Today's pool would count the
+ * current month's partial net, which dips before salary day.
  */
 export function distributeLadder(
   pool: number,
   goals: LadderGoal[],
   currentMonth: YearMonth,
+  endedMonthsPool: number,
 ): LadderDistribution {
-  let consumed = 0;
-  const rungs: LadderRung[] = goals.map((g) => {
-    const need = Math.max(0, g.target - g.opening);
-    const fill = Math.max(0, Math.min(need, pool - consumed));
-    consumed += need;
-    const current = Math.min(g.target, g.opening + fill);
+  const fills = foldFills(pool, goals);
+  const endedFills = foldFills(endedMonthsPool, goals);
+
+  const rungs: LadderRung[] = goals.map((g, i) => {
     const expected = computeDeadlinePace(
       g.opening,
       g.target,
@@ -89,14 +108,44 @@ export function distributeLadder(
     return {
       id: g.id,
       opening: g.opening,
-      need,
-      fill,
-      current,
+      need: need(g),
+      fill: fills[i],
+      current: displayValue(g, fills[i]),
       target: g.target,
       expected,
-      paceVerdict: computeGoalPaceVerdict(current, expected),
+      paceVerdict: computeGoalPaceVerdict(displayValue(g, endedFills[i]), expected),
     };
   });
 
-  return { pool, rungs, surplus: Math.max(0, pool - consumed) };
+  const totalNeed = goals.reduce((sum, g) => sum + need(g), 0);
+  return { pool, rungs, surplus: Math.max(0, pool - totalNeed) };
+}
+
+function previousMonth(m: YearMonth): YearMonth {
+  return m.month === 1 ? { year: m.year - 1, month: 12 } : { year: m.year, month: m.month - 1 };
+}
+
+/**
+ * The live ladder from the tracking-since month and the loaded months: the
+ * displayed fill from the pool through `currentMonth`, the pace verdict from
+ * the pool through the month before it (see {@link distributeLadder}). Without
+ * a tracking-since month the pool is 0 — the baseline is never inferred.
+ */
+export function buildGoalLadder(input: {
+  trackingSince: YearMonth | null;
+  currentMonth: YearMonth;
+  monthly: MonthlyTransactions[];
+  goals: LadderGoal[];
+}): LadderDistribution {
+  const { trackingSince, currentMonth, monthly, goals } = input;
+  if (!trackingSince) return distributeLadder(0, goals, currentMonth, 0);
+
+  // An empty window (tracking starts this month) pools 0: no special case, so
+  // it reads like the no-tracking path above (#382 amendment).
+  return distributeLadder(
+    computeSavingsPool(trackingSince, currentMonth, monthly),
+    goals,
+    currentMonth,
+    computeSavingsPool(trackingSince, previousMonth(currentMonth), monthly),
+  );
 }

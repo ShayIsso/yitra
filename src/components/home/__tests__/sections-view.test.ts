@@ -15,6 +15,7 @@ import {
   savingsTargetView,
   upcomingGroups,
   upcomingWhen,
+  UPCOMING_SECTION_ID,
   UPCOMING_SHOWN,
   type UpcomingCharge,
 } from "@/components/home/sections/view";
@@ -37,7 +38,13 @@ function charge(overrides: Partial<UpcomingCharge> = {}): UpcomingCharge {
 const group = (charges: UpcomingCharge[], total = 0) => ({ charges, total });
 const NONE = group([]);
 
-const NO_COUNTS = { uncategorized: 0, needsReview: 0, anomalies: 0, reviewQueue: 0 };
+const NO_COUNTS = {
+  uncategorized: 0,
+  needsReview: 0,
+  anomalies: 0,
+  reviewQueue: 0,
+  lateRecurring: 0,
+};
 
 describe("attentionItems", () => {
   it("lists only non-zero queues, in a fixed order, with their real counts", () => {
@@ -58,13 +65,27 @@ describe("attentionItems", () => {
       needsReview: 1,
       anomalies: 1,
       reviewQueue: 1,
+      lateRecurring: 1,
     });
     expect(Object.fromEntries(items.map((i) => [i.key, i.href]))).toEqual({
       uncategorized: "/transactions?uncategorized=true",
       needsReview: "/transactions?needsReview=true",
       anomalies: "/subscriptions",
       reviewQueue: "/reconciliation",
+      lateRecurring: `#${UPCOMING_SECTION_ID}`,
     });
+  });
+
+  it("counts late recurring charges as something waiting, so the all-clear never shows", () => {
+    const items = attentionItems({ ...NO_COUNTS, lateRecurring: 2 });
+    expect(items).toMatchObject([
+      { key: "lateRecurring", label: "חיובים קבועים באיחור", count: 2 },
+    ]);
+  });
+
+  it("links late recurring charges by hash alone, so the month in the URL survives", () => {
+    const [item] = attentionItems({ ...NO_COUNTS, lateRecurring: 1 });
+    expect(item.href.startsWith("#")).toBe(true);
   });
 });
 
