@@ -29,7 +29,12 @@ import {
 
 import { toAgorot } from "./agorot";
 import { monthToDateWindow } from "./month-to-date";
-import { reversalCredits, reversalMargin, reversedPostingIds } from "./reversed-posting";
+import {
+  reversalCredits,
+  reversalLeadIn,
+  reversalMargin,
+  reversedPostingIds,
+} from "./reversed-posting";
 
 export { monthDateRange, monthIndex, monthAtIndex } from "./month-window";
 export { toAgorot } from "./agorot";
@@ -654,14 +659,15 @@ function biggestChangeOf(
 /**
  * A reversed posting never happened, so it and the credit that reversed it
  * both leave the per-day figures: leaving out only the charge would understate
- * the reversal's own day. `marginRows`, the days after the month, only mark
- * reversals and never add to a day.
+ * the reversal's own day. A pair can cross either end of the month, so
+ * `boundaryRows`, the days just before and after it, only mark reversals and
+ * never add to a day.
  */
 function mostExpensiveDayOf(
   rows: readonly InsightTransactionRow[],
-  marginRows: readonly InsightTransactionRow[],
+  boundaryRows: readonly InsightTransactionRow[],
 ): RecapFact["mostExpensiveDay"] {
-  const reversals = reversalCredits([...rows, ...marginRows]);
+  const reversals = reversalCredits([...rows, ...boundaryRows]);
   const paired = new Set([...reversals.keys(), ...reversals.values()]);
   const standing = rows.filter((r) => !paired.has(r.id));
   const byDay = netOutflowsByKey(standing, (r) => (r.categoryType === "expense" ? r.date : null));
@@ -690,6 +696,12 @@ function recapFact(
   // Category spend filters lumps itself; the row-level day and biggest-expense
   // reads below need the rows filtered here.
   const rows = excludeSettlementLumps(allRows);
+  // The comparison rows are the whole month before, so they already hold the
+  // days a credit early in this month can reach back to: no read of their own.
+  const leadIn = reversalLeadIn(month);
+  const leadInRows = excludeSettlementLumps(comparisonRows).filter(
+    (r) => r.date >= leadIn.from && r.date <= leadIn.to,
+  );
   const nodes = rollUpCategorySpend(rows, sources.categories);
   const byCategoryTotal = nodes.reduce((sum, n) => sum + n.amount, 0);
   const top = nodes[0];
@@ -711,7 +723,7 @@ function recapFact(
         }
       : null,
     biggestChange: biggestChangeOf(nodes, rollUpCategorySpend(comparisonRows, sources.categories)),
-    mostExpensiveDay: mostExpensiveDayOf(rows, marginRows),
+    mostExpensiveDay: mostExpensiveDayOf(rows, [...leadInRows, ...marginRows]),
     recurring: {
       count: monthly.length,
       monthlyTotal: toAgorot(monthly.reduce((sum, c) => sum + c.amount, 0)),
