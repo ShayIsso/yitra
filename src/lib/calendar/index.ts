@@ -18,6 +18,15 @@ export function israelCalendarDay(now: Date): string {
 }
 
 /**
+ * `israelCalendarDay(now)` as a Date at UTC midnight: the "today" for day-floor
+ * arithmetic against evidence dates stored at UTC midnight (recurring
+ * projection, ADR-0012). The raw instant would floor onto the UTC day instead.
+ */
+export function israelDayAtUtcMidnight(now: Date): Date {
+  return new Date(`${israelCalendarDay(now)}T00:00:00.000Z`);
+}
+
+/**
  * Whether every connected institution has synced after `month` ended: the
  * Israel calendar day of `oldestSync`, the oldest of their latest successful
  * syncs (the month outlook's "as of"), falls after the month's last day. Until

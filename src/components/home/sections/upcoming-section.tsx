@@ -52,14 +52,7 @@ function When({ row }: { row: UpcomingRow }) {
  * within the 31-day horizon. Amounts are rolling averages; every figure is
  * the endpoint's, and no total spans both groups.
  */
-export function UpcomingSection({
-  load,
-  today,
-}: {
-  load: SectionLoad<UpcomingForecast>;
-  /** The home calendar day, live. */
-  today: string;
-}) {
+export function UpcomingSection({ load }: { load: SectionLoad<UpcomingForecast> }) {
   return (
     <Section
       id={UPCOMING_SECTION_ID}
@@ -80,7 +73,7 @@ export function UpcomingSection({
           </ListCard>
         }
       >
-        {(data) => <UpcomingList forecast={data} today={today} />}
+        {(data) => <UpcomingList forecast={data} />}
       </SectionBody>
     </Section>
   );
@@ -121,8 +114,8 @@ function ChargeRow({ row }: { row: UpcomingRow }) {
   );
 }
 
-function UpcomingList({ forecast, today }: { forecast: UpcomingForecast; today: string }) {
-  const { groups, hidden } = upcomingGroups(forecast, today);
+function UpcomingList({ forecast }: { forecast: UpcomingForecast }) {
+  const { groups, hidden } = upcomingGroups(forecast);
   if (groups.length === 0) {
     return (
       <SectionEmpty

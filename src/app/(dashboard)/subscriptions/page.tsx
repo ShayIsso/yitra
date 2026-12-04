@@ -8,6 +8,7 @@ import {
   drizzleRecurringStore,
   projectSeries,
 } from "@/lib/recurring-detection";
+import { israelDayAtUtcMidnight } from "@/lib/calendar";
 import { getAssignableCategories } from "@/lib/categories";
 import type { Category } from "@/lib/categories";
 import { SubscriptionsHeader } from "./header";
@@ -26,8 +27,9 @@ async function loadSubscriptions(): Promise<{
     drizzleRecurringStore.getTransactionsForDetection(),
   ]);
 
-  // Pass today once so the pure detectors and the row view agree on "now".
-  const today = new Date();
+  // One day for the pure detectors and the row view, the Israel calendar day:
+  // the UTC day would still be yesterday for the first hours of each local day.
+  const today = israelDayAtUtcMidnight(new Date());
   const projections = projectSeries(patterns, recentTxns, today);
   const subscriptions = patterns.map((pattern, i) =>
     toSubscriptionRow(pattern, projections[i], today),

@@ -61,10 +61,10 @@ export const HomeSections = React.memo(function HomeSections({
   onMonthlyTargets: (targets: MonthlyTargetsData) => void;
   /**
    * The home calendar day from the home screen's clock (Asia/Jerusalem), so
-   * day labels roll over at midnight. Lateness is the server's verdict, judged
-   * when the outlook and the sections were read, so the two agree until the
-   * next read. Null until that clock first reads; it changes once a day, so
-   * the memo holds.
+   * the activity feed's day labels roll over at midnight. The upcoming charges
+   * date theirs from the day the endpoint judged their lateness on instead
+   * (#376). Null until that clock first reads; it changes once a day, so the
+   * memo holds.
    */
   today: string | null;
 }) {
@@ -132,7 +132,7 @@ export const HomeSections = React.memo(function HomeSections({
             onboarding={onboardingFacts(attention.data, balances, lastSyncRuns)}
             expectOnboarding={expectsOnboarding(lastSyncRuns)}
           />
-          <UpcomingSection load={upcoming} today={day} />
+          <UpcomingSection load={upcoming} />
           <AccountsSection load={accounts} />
         </div>
       </div>

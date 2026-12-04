@@ -147,13 +147,11 @@ describe("upcomingGroups", () => {
     Array.from({ length: n }, (_, i) => charge({ id: `${prefix}${i}` }));
 
   it("puts this month's group first, each with its whole count and the endpoint's subtotal", () => {
-    const { groups, hidden } = upcomingGroups(
-      {
-        thisMonth: group([charge({ id: "a", late: true }), charge({ id: "b" })], 240),
-        later: group([charge({ id: "c", date: "2026-12-02" })], 120),
-      },
-      TODAY,
-    );
+    const { groups, hidden } = upcomingGroups({
+      today: TODAY,
+      thisMonth: group([charge({ id: "a", late: true }), charge({ id: "b" })], 240),
+      later: group([charge({ id: "c", date: "2026-12-02" })], 120),
+    });
     expect(groups.map((g) => [g.key, g.label, g.count, g.total])).toEqual([
       ["this-month", "עוד החודש", 2, 240],
       ["later", "בהמשך", 1, 120],
@@ -166,22 +164,24 @@ describe("upcomingGroups", () => {
   });
 
   it("leaves out a group with no charges, so with nothing due this month only later shows", () => {
-    const { groups } = upcomingGroups(
-      { thisMonth: NONE, later: group([charge({ date: "2026-12-02" })], 120) },
-      TODAY,
-    );
+    const { groups } = upcomingGroups({
+      today: TODAY,
+      thisMonth: NONE,
+      later: group([charge({ date: "2026-12-02" })], 120),
+    });
     expect(groups.map((g) => g.key)).toEqual(["later"]);
   });
 
   it("has no groups when nothing is due or coming", () => {
-    expect(upcomingGroups({ thisMonth: NONE, later: NONE }, TODAY).groups).toEqual([]);
+    expect(upcomingGroups({ today: TODAY, thisMonth: NONE, later: NONE }).groups).toEqual([]);
   });
 
   it("caps the rows across both groups, this month first, and counts the rest for the more link", () => {
-    const { groups, hidden } = upcomingGroups(
-      { thisMonth: group(many("due", 3), 360), later: group(many("later", 4), 480) },
-      TODAY,
-    );
+    const { groups, hidden } = upcomingGroups({
+      today: TODAY,
+      thisMonth: group(many("due", 3), 360),
+      later: group(many("later", 4), 480),
+    });
     expect(groups.map((g) => [g.key, g.rows.length, g.count])).toEqual([
       ["this-month", 3, 3],
       ["later", UPCOMING_SHOWN - 3, 4],
@@ -190,13 +190,11 @@ describe("upcomingGroups", () => {
   });
 
   it("leaves later a row when this month alone would fill the cap, so no heading stands rowless", () => {
-    const { groups, hidden } = upcomingGroups(
-      {
-        thisMonth: group(many("due", UPCOMING_SHOWN + 1), 720),
-        later: group(many("later", 2), 240),
-      },
-      TODAY,
-    );
+    const { groups, hidden } = upcomingGroups({
+      today: TODAY,
+      thisMonth: group(many("due", UPCOMING_SHOWN + 1), 720),
+      later: group(many("later", 2), 240),
+    });
     expect(groups.map((g) => [g.key, g.rows.length, g.count, g.total])).toEqual([
       ["this-month", UPCOMING_SHOWN - 1, UPCOMING_SHOWN + 1, 720],
       ["later", 1, 2, 240],
@@ -204,11 +202,33 @@ describe("upcomingGroups", () => {
     expect(hidden).toBe(3);
   });
 
+  it("dates the day labels from the day the forecast was judged on, so a late charge is never today or tomorrow", () => {
+    const { groups } = upcomingGroups({
+      today: "2026-11-20",
+      thisMonth: group([
+        charge({ id: "late", date: "2026-11-19", late: true }),
+        charge({ id: "due-today", date: "2026-11-20" }),
+        charge({ id: "due-tomorrow", date: "2026-11-21" }),
+      ]),
+      later: NONE,
+    });
+    const labels = groups[0].rows.map((row) => [
+      row.id,
+      row.when.kind === "on" ? relativeDayLabel(row.when.inDays) : row.when.kind,
+    ]);
+    expect(labels).toEqual([
+      ["late", "late"],
+      ["due-today", "היום"],
+      ["due-tomorrow", "מחר"],
+    ]);
+  });
+
   it("gives this month the whole cap when nothing comes later", () => {
-    const { groups, hidden } = upcomingGroups(
-      { thisMonth: group(many("due", UPCOMING_SHOWN + 2), 840), later: NONE },
-      TODAY,
-    );
+    const { groups, hidden } = upcomingGroups({
+      today: TODAY,
+      thisMonth: group(many("due", UPCOMING_SHOWN + 2), 840),
+      later: NONE,
+    });
     expect(groups.map((g) => [g.key, g.rows.length])).toEqual([["this-month", UPCOMING_SHOWN]]);
     expect(hidden).toBe(2);
   });

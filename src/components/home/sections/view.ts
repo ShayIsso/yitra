@@ -68,8 +68,11 @@ export function attentionItems(counts: AttentionCounts): AttentionItem[] {
 /** One `/api/recurring-upcoming` charge, as the shared "due this month" rule listed it. */
 export type UpcomingCharge = RecurringListedCharge;
 
-/** `/api/recurring-upcoming`: the month outlook's due charges, then the rest of the horizon. */
-export type UpcomingForecast = { thisMonth: RecurringGroup; later: RecurringGroup };
+/**
+ * `/api/recurring-upcoming`: the month outlook's due charges, then the rest of
+ * the horizon, and the home calendar day (YYYY-MM-DD) they were judged on.
+ */
+export type UpcomingForecast = { today: string; thisMonth: RecurringGroup; later: RecurringGroup };
 
 /** Rows the section shows across both groups before the rest fold into "more". */
 export const UPCOMING_SHOWN = 5;
@@ -99,8 +102,8 @@ export function upcomingWhen(charge: UpcomingCharge, today: string): UpcomingWhe
 
 /**
  * A charge's day in words up to a week ahead (Hebrew has a dual for two days);
- * null otherwise, including a day already passed (the list was judged before
- * midnight), where the date itself reads better.
+ * null otherwise, including a day already passed, where the date itself reads
+ * better.
  */
 export function relativeDayLabel(inDays: number): string | null {
   if (inDays < 0) return null;
@@ -138,11 +141,15 @@ const GROUP_LABEL: Record<UpcomingGroupView["key"], string> = {
  * lead) and its full count and subtotal. One cap covers both groups, filled
  * this month first but always leaving "בהמשך" a row, so no group shows a
  * heading without one; the hidden rows fold into the one "more" link.
+ *
+ * Days are counted from the forecast's own `today`, the day its late verdicts
+ * were judged on, never the client's clock, so around midnight the day labels
+ * and the late verdicts beside them come from the same day (#376).
  */
-export function upcomingGroups(
-  forecast: UpcomingForecast,
-  today: string,
-): { groups: UpcomingGroupView[]; hidden: number } {
+export function upcomingGroups(forecast: UpcomingForecast): {
+  groups: UpcomingGroupView[];
+  hidden: number;
+} {
   const laterRoom = Math.min(1, forecast.later.charges.length);
   const thisMonthShown = Math.min(forecast.thisMonth.charges.length, UPCOMING_SHOWN - laterRoom);
   const shownCount = {
@@ -163,7 +170,7 @@ export function upcomingGroups(
       label: GROUP_LABEL[key],
       count: group.charges.length,
       total: group.total,
-      rows: shown.map((c) => ({ ...c, when: upcomingWhen(c, today) })),
+      rows: shown.map((c) => ({ ...c, when: upcomingWhen(c, forecast.today) })),
     });
   }
   return { groups, hidden };

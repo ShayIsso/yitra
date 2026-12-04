@@ -102,6 +102,18 @@ describe("countPendingAnomalies", () => {
     expect(total).toBe(4);
   });
 
+  it("judges missed payments on the Israel calendar day, not the UTC one", async () => {
+    // Last charged Oct 30: 37 days of silence on Dec 6 (the grace boundary),
+    // 38 (missed) on Dec 7.
+    const pattern = makePattern({ id: "p1", merchant: "acme-gym" });
+    const store = makeFakeStore([pattern], [makeTxn("acme-gym", "2026-10-30")]);
+
+    // 23:30 on Dec 6 in Israel.
+    expect(await countPendingAnomalies(store, new Date("2026-12-06T21:30:00Z"))).toBe(0);
+    // 00:30 on Dec 7 in Israel, still Dec 6 in UTC.
+    expect(await countPendingAnomalies(store, new Date("2026-12-06T22:30:00Z"))).toBe(1);
+  });
+
   it("defaults `now` to the current time when not supplied", async () => {
     // Silent since 2000 — dormant regardless of when the test runs, so the
     // default-now path is exercised without a fixed clock.

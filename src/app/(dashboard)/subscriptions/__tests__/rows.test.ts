@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import type { PersistedRecurringPattern, SeriesProjection } from "@/lib/recurring-detection";
+import { israelDayAtUtcMidnight } from "@/lib/calendar";
+import {
+  projectSeries,
+  type PersistedRecurringPattern,
+  type SeriesProjection,
+} from "@/lib/recurring-detection";
 import {
   toSubscriptionRow,
   sortSubscriptionRows,
@@ -9,7 +14,7 @@ import {
   type SubscriptionRow,
 } from "../rows";
 
-const TODAY = new Date("2026-03-15T10:30:00.000Z");
+const TODAY = new Date("2026-03-15T00:00:00.000Z");
 
 function pattern(overrides: Partial<PersistedRecurringPattern> = {}): PersistedRecurringPattern {
   return {
@@ -92,6 +97,34 @@ describe("toSubscriptionRow liveness", () => {
     );
     expect(row.projectedDate).toBeNull();
     expect(row.liveness).toEqual({ kind: "no-evidence" });
+  });
+
+  describe("on the Israel calendar day (#376)", () => {
+    // 00:30 on Dec 7 in Israel, still Dec 6 in UTC.
+    const today = israelDayAtUtcMidnight(new Date("2026-12-06T22:30:00Z"));
+    const rowAfterLastCharge = (lastCharge: string) => {
+      const txns = [{ id: "t1", description: "STREAMBOX", chargedAmount: -39.9, date: lastCharge }];
+      const [live] = projectSeries([pattern()], txns, today);
+      return toSubscriptionRow(pattern(), live, today);
+    };
+
+    it("counts the days left from the new Israel day", () => {
+      expect(rowAfterLastCharge("2026-11-08").liveness).toEqual({
+        kind: "upcoming",
+        projectedDate: "2026-12-08",
+        lastChargeDate: "2026-11-08",
+        daysUntil: 1,
+      });
+    });
+
+    it("reads a charge projected for the Israel day before as a day late, not due today", () => {
+      expect(rowAfterLastCharge("2026-11-06").liveness).toEqual({
+        kind: "late",
+        projectedDate: "2026-12-06",
+        lastChargeDate: "2026-11-06",
+        daysLate: 1,
+      });
+    });
   });
 
   it("carries the pattern's identity, amount, cadence and status through", () => {
