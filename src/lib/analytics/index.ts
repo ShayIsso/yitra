@@ -545,8 +545,8 @@ export type InsightSources = {
     beforePrevious: InsightTransactionRow[];
   };
   /**
-   * Rows dated in `reversalMargins(month)`: they only tell which of
-   * the month's own postings were reversed, and count in no figure.
+   * Rows dated in `reversalMargin(month)`: they only tell which of the
+   * month's own postings were reversed, and count in no figure.
    */
   reversalMarginRows: InsightTransactionRow[];
   categories: RollupCategory[];

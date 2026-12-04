@@ -136,10 +136,9 @@ describe("GET /api/insights", () => {
       );
     });
 
-    it("reads the days on either side of the month apart from its rows", async () => {
+    it("reads the days after the month apart from its rows", async () => {
       await get("?year=2026&month=6");
-      expect(vi.mocked(getTransactionDetailsBetween).mock.calls.sort()).toEqual([
-        ["2026-05-25", "2026-05-31"],
+      expect(vi.mocked(getTransactionDetailsBetween).mock.calls).toEqual([
         ["2026-07-01", "2026-07-07"],
       ]);
     });

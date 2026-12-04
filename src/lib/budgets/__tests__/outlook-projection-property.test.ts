@@ -278,10 +278,11 @@ describe("monthOutlook — a corrected recurring charge over random stale months
 });
 
 /**
- * One random stale month twice: a recurring series the data day saw post twice
- * in different amounts, both postings reversed after the data day. The second
- * month swaps which amount posted first; each lists the postings in either
- * order. Null when neither posting is nearer the series amount, since a tie
+ * One random stale month twice, its rows after the data day kept: a recurring
+ * series the data day saw post twice in different amounts, both postings
+ * reversed after the data day, each amount's reversal on its own day. The
+ * second month swaps which amount posted first; each lists the postings in
+ * either order. Null when neither posting is nearer the series amount, since a tie
  * goes to the earlier posting by design.
  */
 function swappedPostings(seed: number): [MonthOutlookInput, MonthOutlookInput] | null {
@@ -314,9 +315,10 @@ function swappedPostings(seed: number): [MonthOutlookInput, MonthOutlookInput] |
 
   const earlyDay = int(Math.max(1, dataDay - 6), dataDay);
   const lateDay = int(earlyDay, dataDay);
-  const reversedOn = (day: number) => int(dataDay + 1, Math.min(todayDay, day + 7));
-  const [earlyReversal, lateReversal] = [reversedOn(earlyDay), reversedOn(lateDay)];
-  const known = world.rows.filter((r) => r.date <= dated(dataDay) || r.date > world.today);
+  // The same two reversal rows in both months: each amount's reversal keeps its
+  // day, within the window of either posting, wherever that amount posted.
+  const reversedOn = () => int(Math.max(dataDay + 1, lateDay), Math.min(todayDay, earlyDay + 7));
+  const reversals = [first, second].map((amount) => rent(reversedOn(), amount));
 
   const month = (early: number, late: number, listing: "by-date" | "reversed") => {
     const postings = [rent(earlyDay, -early), rent(lateDay, -late)];
@@ -332,8 +334,8 @@ function swappedPostings(seed: number): [MonthOutlookInput, MonthOutlookInput] |
     };
     return {
       ...world,
-      rows: [...known, ...postings, rent(earlyReversal, early), rent(lateReversal, late)],
-      recurring: [charge],
+      rows: [...world.rows, ...postings, ...reversals],
+      recurring: [...world.recurring, charge],
     };
   };
   const listing = () => (random() < 0.5 ? "by-date" : "reversed");

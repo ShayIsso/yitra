@@ -30,23 +30,19 @@ function daysBetween(from: string, to: string): number {
 const shiftDays = (isoDate: string, days: number): string =>
   new Date(Date.parse(isoDate) + days * MS_PER_DAY).toISOString().slice(0, 10);
 
-type DateRange = { from: string; to: string };
-
 /**
- * The days on either side of a month whose rows can take part in reversing
- * one of its postings: a debit late in the month is reversed early in the
- * next, and a credit early in the month may reverse one from the month before.
- * Inclusive YYYY-MM-DD bounds, strictly outside the month.
+ * The days after a month whose rows can reverse one of its postings: a debit
+ * late in the month is reversed early in the next. Inclusive YYYY-MM-DD bounds,
+ * strictly after the month. No margin is needed before it: a credit pairs with
+ * the nearest earlier unpaired debit, and any of the month's debits is nearer
+ * to a credit in the month than a debit from the month before.
  */
-export function reversalMargins(month: { year: number; month: number }): {
-  before: DateRange;
-  after: DateRange;
+export function reversalMargin(month: { year: number; month: number }): {
+  from: string;
+  to: string;
 } {
-  const { from, to } = monthDateRange(month.year, month.month);
-  return {
-    before: { from: shiftDays(from, -REVERSAL_WINDOW_DAYS), to: shiftDays(from, -1) },
-    after: { from: shiftDays(to, 1), to: shiftDays(to, REVERSAL_WINDOW_DAYS) },
-  };
+  const { to } = monthDateRange(month.year, month.month);
+  return { from: shiftDays(to, 1), to: shiftDays(to, REVERSAL_WINDOW_DAYS) };
 }
 
 const isCategorizedExpense = (r: ReversalRow) =>

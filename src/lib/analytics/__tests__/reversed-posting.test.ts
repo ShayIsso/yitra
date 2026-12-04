@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   REVERSAL_WINDOW_DAYS,
   reversalCredits,
-  reversalMargins,
+  reversalMargin,
   reversedPostingIds,
   type ReversalRow,
 } from "@/lib/analytics/reversed-posting";
@@ -139,33 +139,33 @@ describe("reversalCredits", () => {
   });
 });
 
-describe("reversalMargins", () => {
-  it("takes the window's days on either side of a month, none inside it", () => {
-    expect(reversalMargins({ year: 2026, month: 3 })).toEqual({
-      before: { from: "2026-02-22", to: "2026-02-28" },
-      after: { from: "2026-04-01", to: "2026-04-07" },
+describe("reversalMargin", () => {
+  it("takes the window's days after a month, none inside it", () => {
+    expect(reversalMargin({ year: 2026, month: 3 })).toEqual({
+      from: "2026-04-01",
+      to: "2026-04-07",
     });
   });
 
-  it("crosses a year on either side", () => {
-    expect(reversalMargins({ year: 2027, month: 1 }).before).toEqual({
-      from: "2026-12-25",
-      to: "2026-12-31",
-    });
-    expect(reversalMargins({ year: 2026, month: 12 }).after).toEqual({
+  it("crosses into the next year", () => {
+    expect(reversalMargin({ year: 2026, month: 12 })).toEqual({
       from: "2027-01-01",
       to: "2027-01-07",
     });
   });
 
-  it("follows the length of the month before and of the month itself", () => {
-    expect(reversalMargins({ year: 2028, month: 3 }).before).toEqual({
-      from: "2028-02-23",
-      to: "2028-02-29",
-    });
-    expect(reversalMargins({ year: 2026, month: 2 }).after).toEqual({
+  it("starts the day after the month's last day, a leap day included", () => {
+    expect(reversalMargin({ year: 2026, month: 2 })).toEqual({
       from: "2026-03-01",
       to: "2026-03-07",
+    });
+    expect(reversalMargin({ year: 2028, month: 2 })).toEqual({
+      from: "2028-03-01",
+      to: "2028-03-07",
+    });
+    expect(reversalMargin({ year: 2026, month: 4 })).toEqual({
+      from: "2026-05-01",
+      to: "2026-05-07",
     });
   });
 });

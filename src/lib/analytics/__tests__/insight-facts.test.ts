@@ -330,22 +330,9 @@ describe("buildInsightFacts", () => {
 
       it("never names a row from beyond the month", () => {
         const kept = row("2026-03-10", -800, "super");
-        const facts = closedMarch(
-          [kept],
-          [row("2026-02-27", -9000, "car"), row("2026-04-03", -9000, "car")],
-        );
+        const facts = closedMarch([kept], [row("2026-04-03", -9000, "car")]);
         expect(facts.biggestExpense).toMatchObject({ transactionId: kept.id });
         expect(facts.recap).toMatchObject({ expenses: 800 });
-      });
-
-      it("leaves the month's charge standing when the month's credit reversed one from the month before", () => {
-        // The 2nd's credit can only reverse a debit on or before it: February's.
-        const charge = row("2026-03-05", -4000, "car");
-        const facts = closedMarch(
-          [row("2026-03-02", 4000, "car"), charge],
-          [row("2026-02-26", -4000, "car")],
-        );
-        expect(facts.biggestExpense).toMatchObject({ transactionId: charge.id });
       });
 
       it("ignores a settlement lump among the margin rows", () => {
