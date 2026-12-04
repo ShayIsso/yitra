@@ -8,7 +8,7 @@
 import { db } from "@/db";
 import { transactions, categories } from "@/db/schema";
 import { and, gte, lte, eq } from "drizzle-orm";
-import type { AnalyticsTransaction } from "@/lib/analytics";
+import { previousMonth, type AnalyticsTransaction } from "@/lib/analytics";
 import {
   createGoalWithStore,
   updateGoalWithStore,
@@ -26,7 +26,6 @@ import {
   formatYearMonth,
   monthOfCalendarDay,
   parseYearMonth,
-  previousMonth,
   type MonthlyTransactions,
   type YearMonth,
 } from "./progress";
@@ -124,8 +123,8 @@ export type GoalLadderRung = LadderRung & { goal: StoredGoal };
 
 export type GoalLadder = {
   trackingSinceMonth: string | null;
-  /** YYYY-MM: the month the pace verdicts judge, the one a `withheld` verdict waits on. */
-  lastEndedMonth: string;
+  /** The month the pace verdicts judge, the one a `withheld` verdict waits on. */
+  lastEndedMonth: YearMonth;
   pool: number;
   surplus: number;
   rungs: GoalLadderRung[];
@@ -141,7 +140,7 @@ export async function getGoalLadder(now: Date = new Date()): Promise<GoalLadder>
   const active = all.filter((g) => g.archivedAt == null).sort((a, b) => a.priority - b.priority);
   const trackingSinceMonth = await drizzleGoalStore.getTrackingSinceMonth();
   const currentMonth = monthOfCalendarDay(israelCalendarDay(now));
-  const lastEndedMonth = formatYearMonth(previousMonth(currentMonth));
+  const lastEndedMonth = previousMonth(currentMonth);
 
   if (active.length === 0) {
     return { trackingSinceMonth, lastEndedMonth, pool: 0, surplus: 0, rungs: [] };

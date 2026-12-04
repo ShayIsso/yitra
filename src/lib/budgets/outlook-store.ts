@@ -82,7 +82,7 @@ export async function getMonthOutlookWithStore(
       store.lastRunPerBank(),
       readSuccessfulSyncs(store),
     ]);
-  const { connected: bankTypes, runningSince } = synced;
+  const { connected, runningSince } = synced;
 
   const history: PriorMonthExpenses[] = priorMonths.map((prior, i) => ({
     month: prior,
@@ -106,10 +106,10 @@ export async function getMonthOutlookWithStore(
     historyCompleteSince: historyCompleteSince(accountStarts),
     lastSuccessfulSyncAt: synced.oldest,
     freshestSuccessfulSyncAt: synced.freshest,
-    credentialCount: bankTypes.length,
+    credentialCount: connected.length,
     sync: {
       running: runningSince !== null,
-      banksDone: credentialsDone(bankTypes, lastRuns, runningSince),
+      banksDone: credentialsDone(connected, lastRuns, runningSince),
     },
   });
 }

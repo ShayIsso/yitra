@@ -9,13 +9,13 @@
  * Amended by #183 — supersedes the per-goal independent accumulation of #105 §5,
  * where the same shekel advanced every goal at once.
  */
+import { previousMonth } from "@/lib/analytics";
 import { monthFullySynced } from "@/lib/calendar";
 import {
   computeDeadlinePace,
   computeGoalPaceVerdict,
   computeGoalProgress,
   monthsBetween,
-  previousMonth,
   type GoalPaceVerdict,
   type MonthlyTransactions,
   type YearMonth,

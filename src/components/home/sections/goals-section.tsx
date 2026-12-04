@@ -4,7 +4,7 @@ import * as React from "react";
 import { PiggyBankIcon, WarningCircleIcon } from "@/components/icons";
 import { settingsSectionHref } from "@/components/settings/sections";
 import { Amount } from "@/components/ui/amount";
-import type { GoalPaceVerdict } from "@/lib/goals";
+import type { GoalPaceVerdict, YearMonth } from "@/lib/goals";
 import { cn } from "@/lib/utils";
 import { goalPaceView, type GoalPaceView } from "./goal-pace";
 import type { SectionLoad } from "./load";
@@ -23,8 +23,8 @@ export type GoalsLadder = {
   }[];
   /** Pool beyond every goal's need. */
   surplus: number;
-  /** YYYY-MM: the month the pace verdicts judge. */
-  lastEndedMonth: string;
+  /** The month the pace verdicts judge. */
+  lastEndedMonth: YearMonth;
 };
 
 const GOAL_ROW = "flex flex-col gap-2 px-4 py-3";
@@ -49,7 +49,7 @@ function GoalRow({
   lastEndedMonth,
 }: {
   goal: GoalsLadder["goals"][number];
-  lastEndedMonth: string;
+  lastEndedMonth: YearMonth;
 }) {
   const percent = goalFillPercent(goal.current, goal.target);
   return (

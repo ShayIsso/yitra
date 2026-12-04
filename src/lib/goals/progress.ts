@@ -59,10 +59,6 @@ export function monthsBetween(a: YearMonth, b: YearMonth): number {
   return (b.year - a.year) * 12 + (b.month - a.month);
 }
 
-export function previousMonth(m: YearMonth): YearMonth {
-  return m.month === 1 ? { year: m.year - 1, month: 12 } : { year: m.year, month: m.month - 1 };
-}
-
 function inRange(ym: YearMonth, start: YearMonth, end: YearMonth): boolean {
   return monthsBetween(start, ym) >= 0 && monthsBetween(ym, end) >= 0;
 }

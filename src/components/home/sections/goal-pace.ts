@@ -1,4 +1,4 @@
-import type { GoalPaceVerdict } from "@/lib/goals";
+import type { GoalPaceVerdict, YearMonth } from "@/lib/goals";
 import { monthName } from "../month";
 
 /**
@@ -11,8 +11,8 @@ export type GoalPaceView =
   | { kind: "verdict"; label: string; behind: boolean }
   | { kind: "withheld"; line: string };
 
-/** `lastEndedMonth` is the ladder's YYYY-MM, the month a withheld verdict waits on. */
-export function goalPaceView(verdict: GoalPaceVerdict, lastEndedMonth: string): GoalPaceView {
+/** `lastEndedMonth` is the ladder's, the month a withheld verdict waits on. */
+export function goalPaceView(verdict: GoalPaceVerdict, lastEndedMonth: YearMonth): GoalPaceView {
   switch (verdict) {
     case "ahead-or-on-pace":
       return { kind: "verdict", label: "בקצב או לפני הקצב", behind: false };
@@ -20,12 +20,7 @@ export function goalPaceView(verdict: GoalPaceVerdict, lastEndedMonth: string): 
       return { kind: "verdict", label: "מאחורי הקצב", behind: true };
     case "no-deadline":
       return { kind: "verdict", label: "ללא יעד זמן", behind: false };
-    case "withheld": {
-      const month = {
-        year: Number(lastEndedMonth.slice(0, 4)),
-        month: Number(lastEndedMonth.slice(5, 7)),
-      };
-      return { kind: "withheld", line: `הקצב יחושב אחרי סנכרון סוף ${monthName(month)}` };
-    }
+    case "withheld":
+      return { kind: "withheld", line: `הקצב יחושב אחרי סנכרון סוף ${monthName(lastEndedMonth)}` };
   }
 }

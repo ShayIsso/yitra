@@ -79,11 +79,7 @@ export {
   type MonthOutlookStore,
   type OutlookClock,
 } from "./outlook-store";
-export {
-  readSuccessfulSyncs,
-  type SuccessfulSyncStore,
-  type SuccessfulSyncs,
-} from "./successful-syncs";
+export { readSuccessfulSyncs, type SuccessfulSyncStore } from "./successful-syncs";
 export {
   recurringDueThisMonth,
   type DueRecurringCharge,
