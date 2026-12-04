@@ -97,6 +97,7 @@ export function equationTerms(o: ActiveOutlook): EquationTerm[] {
  */
 export function closedNote(o: ClosedOutlook, month: HomeMonth): string | null {
   if (!o.mayBeIncomplete) return null;
-  const syncedBefore = israelCalendarDay(new Date(o.asOf)).slice(0, 7) < monthKey(month);
-  return `ייתכן שחסרות תנועות מ${syncedBefore ? "" : "סוף "}${monthName(month)}`;
+  const name = monthName(month);
+  const syncedBeforeMonth = israelCalendarDay(new Date(o.asOf)).slice(0, 7) < monthKey(month);
+  return syncedBeforeMonth ? `ייתכן שחסרות תנועות מ${name}` : `ייתכן שחסרות תנועות מסוף ${name}`;
 }

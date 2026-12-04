@@ -22,8 +22,8 @@ export function israelCalendarDay(now: Date): string {
  * Israel calendar day of `oldestSync`, the oldest of their latest successful
  * syncs (the month outlook's "as of"), falls after the month's last day. Until
  * then a month's last days, and rows that post late, may still be missing.
- * False with no successful sync. The closed month's "may be incomplete" note
- * and the goal pace verdict share this one test.
+ * False with no successful sync. The one test for it (CONTEXT.md "fully
+ * synced"): never restate it.
  */
 export function monthFullySynced(
   oldestSync: Date | null,

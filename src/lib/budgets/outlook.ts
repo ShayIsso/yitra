@@ -186,10 +186,7 @@ export type MonthOutlook =
       /** A closed month still stands on the last sync: its rows can arrive days late. */
       asOf: Date;
       stale: boolean;
-      /**
-       * `asOf` falls on or before the month's last day (Israel calendar day,
-       * `monthFullySynced`): its last days, or late postings, may be missing.
-       */
+      /** The month isn't fully synced as of `asOf` (CONTEXT.md "fully synced"). */
       mayBeIncomplete: boolean;
     };
 
