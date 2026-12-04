@@ -65,8 +65,8 @@ function OnboardingPath({ facts }: { facts: OnboardingPathFacts }) {
 }
 
 /**
- * What waits for the owner (uncategorized rows, AI suggestions, subscription
- * anomalies, reconciliation groups), each a link to its filtered view, with
+ * What waits for the owner (uncategorized rows, AI suggestions, late recurring
+ * charges, subscription anomalies, reconciliation groups), each a link to its filtered view, with
  * the setup path above it while setup is unfinished. The two land together:
  * the skeleton stays until the setup facts are known too, so the path never
  * pushes the list (and everything below it) down after it drew.
@@ -113,7 +113,7 @@ function AttentionList({ counts }: { counts: AttentionCounts }) {
         <CheckCircleIcon weight="fill" className="text-primary size-8 shrink-0" />
         <div className="flex flex-col">
           <p className="text-body font-semibold">הכל מטופל</p>
-          <p className="text-body text-muted-foreground">אין תנועות או התאמות שמחכות לך.</p>
+          <p className="text-body text-muted-foreground">אין תנועות, חיובים או התאמות שמחכות לך.</p>
         </div>
       </Card>
     );
