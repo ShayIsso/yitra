@@ -5,7 +5,7 @@ import { getAssignableCategories } from "@/lib/categories";
 import type { Category } from "@/lib/categories";
 import { SubscriptionsHeader } from "./header";
 import { SubscriptionsLoadError } from "./load-error";
-import { toSubscriptionRow, type AnomalyAlerts, type SubscriptionRow } from "./rows";
+import { toSubscriptionRows, type AnomalyAlerts, type SubscriptionRow } from "./rows";
 import { SubscriptionsView } from "./subscriptions-view";
 
 async function loadSubscriptions(): Promise<{
@@ -20,13 +20,12 @@ async function loadSubscriptions(): Promise<{
   ]);
 
   // The attention anomaly count folds this same assessment, so its number is
-  // this page's alert list; the rows count their days from its `today`.
-  const { today, projections, alerts } = assessSeries(patterns, recentTxns, new Date());
-  const subscriptions = patterns.map((pattern, i) =>
-    toSubscriptionRow(pattern, projections[i], today),
-  );
-
-  return { subscriptions, alerts };
+  // this page's alert list.
+  const assessment = assessSeries(patterns, recentTxns, new Date());
+  return {
+    subscriptions: toSubscriptionRows(patterns, assessment),
+    alerts: assessment.alerts,
+  };
 }
 
 export default async function SubscriptionsPage() {

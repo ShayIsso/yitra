@@ -6,6 +6,7 @@ import {
 } from "@/lib/recurring-detection";
 import {
   toSubscriptionRow,
+  toSubscriptionRows,
   sortSubscriptionRows,
   filterSubscriptionRows,
   visibleFilters,
@@ -98,16 +99,13 @@ describe("toSubscriptionRow liveness", () => {
     expect(row.liveness).toEqual({ kind: "no-evidence" });
   });
 
-  describe("on the Israel calendar day, as the page composes it (#376)", () => {
+  describe("the page's rows, on the Israel calendar day (#376)", () => {
     const rowAfterLastCharge = (lastCharge: string) => {
       const txns = [{ id: "t1", description: "STREAMBOX", chargedAmount: -39.9, date: lastCharge }];
       // 00:30 on Dec 7 in Israel, still Dec 6 in UTC.
-      const { today, projections } = assessSeries(
-        [pattern()],
-        txns,
-        new Date("2026-12-06T22:30:00Z"),
-      );
-      return toSubscriptionRow(pattern(), projections[0], today);
+      const assessment = assessSeries([pattern()], txns, new Date("2026-12-06T22:30:00Z"));
+      const [row] = toSubscriptionRows([pattern()], assessment);
+      return row;
     };
 
     it("counts the days left from the new Israel day", () => {

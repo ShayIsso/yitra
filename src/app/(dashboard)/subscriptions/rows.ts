@@ -4,6 +4,7 @@ import type {
   NewlyDetectedAlert,
   PersistedRecurringPattern,
   PriceChangeAlert,
+  SeriesAssessment,
   SeriesProjection,
 } from "@/lib/recurring-detection";
 
@@ -95,6 +96,18 @@ export function toSubscriptionRow(
     status: pattern.status,
     confirmedAt: pattern.confirmedAt,
   };
+}
+
+/**
+ * The page's table rows: each pattern with its projection, counted from the
+ * day the assessment was judged on, so the page never holds a day of its own
+ * to get wrong (#376).
+ */
+export function toSubscriptionRows(
+  patterns: PersistedRecurringPattern[],
+  { projections, today }: SeriesAssessment,
+): SubscriptionRow[] {
+  return patterns.map((pattern, i) => toSubscriptionRow(pattern, projections[i], today));
 }
 
 export type SortKey = "expectedAmount" | "projectedDate";
