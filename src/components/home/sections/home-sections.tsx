@@ -8,7 +8,7 @@ import type { MonthlyTargetsData } from "@/lib/budgets";
 import type { Category } from "@/lib/categories";
 import type { SyncRunSummary } from "@/lib/sync/runs";
 import type { HomeMonth } from "../month";
-import { notSyncedYetLine } from "../outlook-view";
+import { sectionFigures, type MonthSyncFact } from "../outlook-view";
 import { AccountsSection } from "./accounts-section";
 import { ACTIVITY_LIMIT, ActivitySection } from "./activity-section";
 import { AttentionSection } from "./attention-section";
@@ -47,14 +47,14 @@ export const HomeSections = React.memo(function HomeSections({
   lastSyncRuns,
   onMonthlyTargets,
   today,
-  unsynced,
+  syncFact,
 }: {
   categories: Category[];
   month: HomeMonth;
   refreshKey: string;
   visible: boolean;
-  /** The outlook's `isMonthUnsynced` for this month: the budgets show no pace. */
-  unsynced: boolean;
+  /** This month's sync fact: the budgets wait while it is unknown, and show no pace unsynced. */
+  syncFact: MonthSyncFact;
   /** Last run per current institution; [] when that read failed (unknown, not "none"). */
   lastSyncRuns: SyncRunSummary[];
   /** Hands the monthly targets up once read, so the target dialog needn't read them again. */
@@ -121,7 +121,7 @@ export const HomeSections = React.memo(function HomeSections({
           <BudgetsSection
             load={budgets}
             categoriesById={categoriesById}
-            notSynced={unsynced ? notSyncedYetLine(month) : null}
+            figures={sectionFigures(syncFact, month)}
           />
           <GoalsSection load={goals} />
           <MerchantsSection load={merchants} />

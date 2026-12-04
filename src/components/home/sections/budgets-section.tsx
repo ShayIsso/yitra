@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import type { BudgetStatus, SavingsTargetStatus } from "@/lib/budgets";
 import type { Category } from "@/lib/categories";
 import { cn } from "@/lib/utils";
+import type { SectionFigures } from "../outlook-view";
 import type { SectionLoad } from "./load";
 import { Bone, Section, SectionBody, SectionEmpty } from "./parts";
 import { budgetTileView, savingsTargetView } from "./view";
@@ -182,24 +183,26 @@ const GRID = "grid grid-cols-1 gap-2 sm:grid-cols-2";
 /**
  * The month's budgets as rings, driven by the pace the budgets module
  * computed (CONTEXT.md "budget pace"), and the savings target when one is set.
- * While nothing of the current month has synced, `notSynced` is the line
- * saying so, shown in place of each pace (#375).
+ * The budgets wait as the skeleton while the month's sync fact is unknown;
+ * while nothing of the current month has synced, the line saying so stands in
+ * place of each pace (#375).
  */
 export function BudgetsSection({
   load,
   categoriesById,
-  notSynced,
+  figures,
 }: {
   load: SectionLoad<BudgetsSummary>;
   categoriesById: ReadonlyMap<string, Category>;
-  notSynced: string | null;
+  figures: SectionFigures;
 }) {
   const { last } = load;
   const skeletonTiles = last ? Math.max(1, last.budgets.length) : 2;
+  const notSynced = figures.kind === "show" ? figures.notSynced : null;
   return (
     <Section title="תקציבים" link={{ label: "ניהול", href: settingsSectionHref("budgets") }}>
       <SectionBody
-        load={load}
+        load={figures.kind === "show" ? load : { ...load, data: null }}
         what="התקציבים"
         skeleton={
           <div className="flex flex-col gap-2">

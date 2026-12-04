@@ -10,7 +10,7 @@ import { useMonthLoad } from "../month-load";
 import { monthName, sameMonth, shiftMonth, type HomeMonth, type MonthRange } from "../month";
 import { CategoryList, CategoryListSkeleton } from "./category-list";
 import { StatTiles, StatTilesSkeleton } from "./stat-tiles";
-import { notSyncedYetLine } from "../outlook-view";
+import { sectionFigures, type MonthSyncFact } from "../outlook-view";
 import { comparisonLabel, statsCaption } from "./trends-view";
 import { YearChart, YearChartSkeleton } from "./year-chart";
 
@@ -34,15 +34,15 @@ export const HomeTrends = React.memo(function HomeTrends({
   range,
   refreshKey,
   visible,
-  unsynced,
+  syncFact,
   onSelect,
 }: {
   month: HomeMonth;
   range: MonthRange;
   refreshKey: string;
   visible: boolean;
-  /** The outlook's `isMonthUnsynced` for this month: the stat tiles show no figures. */
-  unsynced: boolean;
+  /** This month's sync fact: the stat tiles wait while it is unknown, and show no figures unsynced. */
+  syncFact: MonthSyncFact;
   onSelect: (month: HomeMonth) => void;
 }) {
   const [attempt, setAttempt] = React.useState(0);
@@ -62,19 +62,22 @@ export const HomeTrends = React.memo(function HomeTrends({
   const comparedTo = data?.comparison.state === "shown" ? comparisonLabel(data.comparison) : null;
   const previous = shiftMonth(month, -1);
   const running = sameMonth(month, range.current);
-  const notSynced = unsynced ? notSyncedYetLine(month) : null;
+  const figures = sectionFigures(syncFact, month);
+  const notSynced = figures.kind === "show" ? figures.notSynced : null;
+  // Held as the skeleton while the sync fact is unknown, so a month's ₪0 never flashes.
+  const tiles = figures.kind === "show" ? data : null;
 
   return (
     <>
       <Section
         id="home-stats"
         title="המספרים של החודש"
-        description={data ? statsCaption(data.comparison, notSynced) : "\u00a0"}
+        description={tiles ? statsCaption(tiles.comparison, notSynced) : "\u00a0"}
       >
         {failed ? (
           <SectionError what="המספרים של החודש" onRetry={retry} retrying={retrying} />
-        ) : data ? (
-          <StatTiles data={data} comparedTo={comparedTo} notSynced={notSynced} />
+        ) : tiles ? (
+          <StatTiles data={tiles} comparedTo={comparedTo} notSynced={notSynced} />
         ) : (
           <StatTilesSkeleton />
         )}
