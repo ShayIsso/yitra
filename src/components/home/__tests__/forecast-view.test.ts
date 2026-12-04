@@ -390,7 +390,8 @@ const stale = () =>
     NOV,
   )!;
 
-// Synced before the month began, today is the 3rd: no day has data.
+// Synced before the month began, today is the 3rd: no day has data. The usual
+// month lands exactly on the target, so there is no crossing.
 const unsynced = () =>
   forecastView(
     active({
