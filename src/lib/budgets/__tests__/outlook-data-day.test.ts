@@ -84,6 +84,73 @@ describe("monthOutlook — the data day", () => {
   });
 });
 
+describe("monthOutlook — the data day without a target (#375)", () => {
+  // Today is June 5. The oldest institution last synced on May 26.
+  const may26 = new Date("2026-05-26T06:00:00Z");
+  const june5 = (over: Partial<MonthOutlookInput>) =>
+    monthOutlook(
+      input({
+        today: "2026-06-05",
+        now: new Date("2026-06-05T09:00:00Z"),
+        target: null,
+        ...over,
+      }),
+    );
+  const thin = { history: [], historyCompleteSince: "2026-05-20" };
+
+  it.each([
+    ["no-target", {}],
+    ["thin-history", thin],
+  ] as const)("%s: none synced this month, an installment listed ahead or not", (state, over) => {
+    const outlook = june5({
+      ...over,
+      lastSuccessfulSyncAt: may26,
+      freshestSuccessfulSyncAt: may26,
+      rows: [spend("2026-06-02", 250)],
+    });
+    expect(outlook).toMatchObject({
+      state,
+      spent: 250,
+      dataDay: null,
+      anySyncedThisMonth: false,
+    });
+  });
+
+  it.each([
+    ["no-target", {}],
+    ["thin-history", thin],
+  ] as const)("%s: a fresher institution synced this month", (state, over) => {
+    const outlook = june5({
+      ...over,
+      lastSuccessfulSyncAt: may26,
+      freshestSuccessfulSyncAt: new Date("2026-06-04T06:00:00Z"),
+    });
+    expect(outlook).toMatchObject({ state, dataDay: null, anySyncedThisMonth: true });
+  });
+
+  it.each([
+    ["no-target", {}],
+    ["thin-history", thin],
+  ] as const)("%s: the data day is the oldest institution's sync day", (state, over) => {
+    const outlook = june5({
+      ...over,
+      lastSuccessfulSyncAt: new Date("2026-06-04T06:00:00Z"),
+      freshestSuccessfulSyncAt: new Date("2026-06-05T06:00:00Z"),
+    });
+    expect(outlook).toMatchObject({ state, dataDay: 4, anySyncedThisMonth: true });
+  });
+
+  it("agrees with the active state on the same syncs", () => {
+    const syncs = {
+      lastSuccessfulSyncAt: may26,
+      freshestSuccessfulSyncAt: new Date("2026-06-04T06:00:00Z"),
+    };
+    const { dataDay, anySyncedThisMonth } = active(june5({ ...syncs, target: 5000 }));
+    expect(june5(syncs)).toMatchObject({ dataDay, anySyncedThisMonth });
+    expect(june5({ ...syncs, ...thin })).toMatchObject({ dataDay, anySyncedThisMonth });
+  });
+});
+
 describe("monthOutlook — the sync is older than the month (example 1)", () => {
   // Target 8,000; usual month 9,300, of which 3,100 is monthly recurring. Synced on
   // June 28, today is July 3: nothing from July has been imported.

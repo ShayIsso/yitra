@@ -15,6 +15,8 @@ const thin: OutlookResponse = {
   spent: 1200,
   asOf: "2026-11-12T08:00:00.000Z",
   stale: false,
+  dataDay: null,
+  anySyncedThisMonth: false,
 };
 
 describe("firstSyncRunEnded", () => {

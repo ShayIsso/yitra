@@ -3,6 +3,7 @@ import {
   attentionItems,
   balanceTone,
   budgetRing,
+  budgetTileView,
   debitDayHint,
   goalFillPercent,
   merchantBarPercents,
@@ -11,12 +12,14 @@ import {
   onboardingBalances,
   onboardingFacts,
   relativeDayLabel,
+  savingsTargetView,
   upcomingGroups,
   upcomingWhen,
   UPCOMING_SECTION_ID,
   UPCOMING_SHOWN,
   type UpcomingCharge,
 } from "@/components/home/sections/view";
+import type { BudgetPace, SavingsTargetStatus } from "@/lib/budgets";
 
 function charge(overrides: Partial<UpcomingCharge> = {}): UpcomingCharge {
   return {
@@ -254,6 +257,83 @@ describe("budgetRing", () => {
     expect(budgetRing({ spentFraction: 1, verdict: "over" }).attention).toBe(true);
     expect(budgetRing({ spentFraction: 0.5, verdict: "on-pace" }).attention).toBe(false);
     expect(budgetRing({ spentFraction: 0.1, verdict: "comfortably-under" }).attention).toBe(false);
+  });
+});
+
+describe("budgetTileView", () => {
+  // All figures invented. The 5th of a month; nothing of it synced yet.
+  const NOT_SYNCED = "עוד לא סונכרנו תנועות מדצמבר";
+  const pace = (over: Partial<BudgetPace> = {}): BudgetPace => ({
+    limit: 2000,
+    spent: 0,
+    spentFraction: 0,
+    elapsedFraction: 0.16,
+    verdict: "on-pace",
+    ...over,
+  });
+
+  it("is the ring, spent of limit and verdict while synced, ₪0 month included", () => {
+    const synced = pace();
+    expect(budgetTileView(synced, null)).toEqual({
+      kind: "pace",
+      ring: budgetRing(synced),
+      spent: 0,
+      limit: 2000,
+      verdict: "on-pace",
+    });
+  });
+
+  it("lists the limit with the not-synced line and no verdict or percent while unsynced", () => {
+    expect(budgetTileView(pace(), NOT_SYNCED)).toEqual({
+      kind: "unsynced",
+      limit: 2000,
+      text: NOT_SYNCED,
+    });
+  });
+
+  it("hides spend a bank listed ahead too: the flag decides, not the figures", () => {
+    const ahead = pace({ spent: 1650, spentFraction: 0.825, verdict: "at-risk" });
+    expect(budgetTileView(ahead, NOT_SYNCED)).toEqual({
+      kind: "unsynced",
+      limit: 2000,
+      text: NOT_SYNCED,
+    });
+  });
+
+  it("draws the same figures the day a sync brings the month's rows", () => {
+    const synced = pace({ spent: 400, spentFraction: 0.2 });
+    expect(budgetTileView(synced, null)).toMatchObject({
+      kind: "pace",
+      ring: { fill: 0.2, percent: 20, attention: false },
+      spent: 400,
+    });
+  });
+});
+
+describe("savingsTargetView", () => {
+  const NOT_SYNCED = "עוד לא סונכרנו תנועות מדצמבר";
+  const status = {
+    target: 5000,
+    netSavings: 0,
+    monthClosed: false,
+    verdict: null,
+  } satisfies SavingsTargetStatus;
+
+  it("is net savings of the target and the verdict while synced", () => {
+    expect(savingsTargetView(status, null)).toEqual({
+      kind: "result",
+      netSavings: 0,
+      target: 5000,
+      verdict: null,
+    });
+  });
+
+  it("is the target alone with the not-synced line while unsynced", () => {
+    expect(savingsTargetView({ ...status, netSavings: -250 }, NOT_SYNCED)).toEqual({
+      kind: "unsynced",
+      target: 5000,
+      text: NOT_SYNCED,
+    });
   });
 });
 

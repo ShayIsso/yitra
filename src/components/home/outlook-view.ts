@@ -2,6 +2,7 @@ import type { MonthOutlook } from "@/lib/budgets";
 import { israelCalendarDay } from "@/lib/calendar";
 import { monthKey } from "@/components/reports/format";
 import { monthName, type HomeMonth } from "./month";
+import type { MonthLoadView } from "./month-load";
 
 /**
  * The month outlook as `/api/month-outlook` sends it: dates arrive as ISO
@@ -47,6 +48,66 @@ export function closedVerdict(o: ClosedOutlook): ClosedVerdict {
   return { balance, by: Math.abs(o.net), target };
 }
 
+/**
+ * The open month with nothing of it synced: no data day, and no institution's
+ * latest sync falls in it. Closed months and first-run states are never it.
+ * Rows can't tell, since a bank lists installments ahead (#375).
+ */
+export function isMonthUnsynced(o: OutlookResponse | null): boolean {
+  return o !== null && "dataDay" in o && o.dataDay === null && !o.anySyncedThisMonth;
+}
+
+/** Whether the shown month has synced, as far as home knows yet. */
+export type MonthSyncFact = "synced" | "unsynced" | "unknown";
+
+/**
+ * The shown month's sync fact, from its outlook read (#375). Unknown while no
+ * outlook for that month has arrived, a previous month's included, since the
+ * sections can answer first. A failed read with nothing to go on counts as
+ * synced: the hero shows the error, and the figures show as before.
+ */
+export function monthSyncFact(
+  load: Pick<MonthLoadView<{ outlook: OutlookResponse }>, "data" | "current" | "failed">,
+): MonthSyncFact {
+  if (load.current && load.data !== null) {
+    return isMonthUnsynced(load.data.outlook) ? "unsynced" : "synced";
+  }
+  return load.failed ? "synced" : "unknown";
+}
+
+/** How home's month figures below the hero draw: held as a skeleton, or shown. */
+export type SectionFigures = { kind: "wait" } | { kind: "show"; notSynced: string | null };
+
+/**
+ * Held while the sync fact is unknown, so an unsynced month's ₪0 never shows
+ * for a moment; shown otherwise, with the not-synced line when it applies.
+ */
+export function sectionFigures(fact: MonthSyncFact, month: HomeMonth): SectionFigures {
+  if (fact === "unknown") return { kind: "wait" };
+  return { kind: "show", notSynced: fact === "unsynced" ? notSyncedYetLine(month) : null };
+}
+
+/** The one wording for a month nothing of which has synced: the hero's and home's below it. */
+export function notSyncedYetLine(month: HomeMonth): string {
+  return `עוד לא סונכרנו תנועות מ${monthName(month)}`;
+}
+
+export type SpentSoFar = { kind: "spent"; amount: number } | { kind: "unsynced"; text: string };
+
+/**
+ * The hero's figure for a month with no target or thin history: spent so far,
+ * or, while nothing of the month has synced, the line saying so, since its ₪0
+ * (or rows a bank listed ahead) would read as a result (#375).
+ */
+export function spentSoFar(
+  o: OutlookOf<"no-target"> | OutlookOf<"thin-history">,
+  month: HomeMonth,
+): SpentSoFar {
+  return isMonthUnsynced(o)
+    ? { kind: "unsynced", text: notSyncedYetLine(month) }
+    : { kind: "spent", amount: o.spent };
+}
+
 export type PaceLine =
   | { kind: "over" }
   | { kind: "unsynced"; text: string }
@@ -64,7 +125,7 @@ export function paceLine(o: ActiveOutlook, month: HomeMonth): PaceLine {
   if (o.dataDay === null) {
     const text = o.anySyncedThisMonth
       ? `חלק מהחשבונות עוד לא סונכרנו מ${monthName(month)}`
-      : `עוד לא סונכרנו תנועות מ${monthName(month)}`;
+      : notSyncedYetLine(month);
     return { kind: "unsynced", text };
   }
   return { kind: "per-day", perDay: o.perDay, daysLeft: o.daysLeft };

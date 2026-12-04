@@ -260,6 +260,8 @@ describe("monthOutlook — without a target", () => {
       suggestedTarget: 5500,
       asOf: new Date("2026-06-15T06:00:00Z"),
       stale: false,
+      dataDay: 15,
+      anySyncedThisMonth: true,
     });
   });
 
@@ -277,6 +279,8 @@ describe("monthOutlook — without a target", () => {
       spent: 400,
       asOf: new Date("2026-06-15T06:00:00Z"),
       stale: false,
+      dataDay: 15,
+      anySyncedThisMonth: true,
     });
   });
 

@@ -10,21 +10,19 @@ import {
 } from "@/components/icons";
 import { Amount } from "@/components/ui/amount";
 import { formatPercent } from "@/components/reports/format";
-import { DeltaChip, type DeltaView, type GoodDirection } from "@/components/reports/parts";
+import { DeltaChip, type GoodDirection } from "@/components/reports/parts";
 import { cn } from "@/lib/utils";
-import type {
-  HomeTrendComparison,
-  HomeTrendPoint,
-  HomeTrendTotals,
-} from "@/lib/reports/home-trends";
 import { Bone } from "../sections/parts";
 import { Sparkline } from "./sparkline";
-import { changeView, rateChangeView } from "./trends-view";
-
-type MoneyKey = "income" | "expenses" | "netSavings" | "investment";
+import {
+  statTileView,
+  type StatTileKey,
+  type StatTilesData,
+  type StatTileView,
+} from "./trends-view";
 
 type Tile = {
-  key: MoneyKey | "savingsRate";
+  key: StatTileKey;
   label: string;
   icon: React.ComponentType<{ className?: string; weight?: "duotone" }>;
   good: GoodDirection;
@@ -54,71 +52,64 @@ function TileHead({ tile }: { tile: Tile }) {
   );
 }
 
-function rateExplainer(totals: HomeTrendTotals): string {
-  return totals.income <= 0 ? "אין הכנסה בחודש" : "לא בר השוואה החודש";
-}
-
-function TileValue({ tile, totals }: { tile: Tile; totals: HomeTrendTotals }) {
-  if (tile.key === "savingsRate") {
-    return totals.savingsRate === null ? (
+function TileValue({ tile, value }: { tile: Tile; value: StatTileView["value"] }) {
+  switch (value.kind) {
+    case "none":
       // The explainer under it says why, in words.
-      <span aria-hidden>—</span>
-    ) : (
-      <span className="tabular-nums">{formatPercent(totals.savingsRate)}</span>
-    );
+      return <span aria-hidden>—</span>;
+    case "unsynced":
+      // The section's description says it once on screen; each tile says it to a screen reader.
+      return (
+        <>
+          <span aria-hidden className="text-muted-foreground">
+            —
+          </span>
+          <span className="sr-only">{value.text}</span>
+        </>
+      );
+    case "rate":
+      return <span className="tabular-nums">{formatPercent(value.rate)}</span>;
+    case "amount":
+      return (
+        <Amount
+          amount={value.amount}
+          fractionDigits={0}
+          figure
+          // Net savings is the one money figure here whose sign is the news; the
+          // minus sign carries it alongside the colour.
+          colorize={tile.key === "netSavings"}
+        />
+      );
   }
-  const amount = totals[tile.key];
-  return (
-    <Amount
-      amount={amount}
-      fractionDigits={0}
-      figure
-      // Net savings is the one money figure here whose sign is the news; the
-      // minus sign carries it alongside the colour.
-      colorize={tile.key === "netSavings"}
-    />
-  );
-}
-
-function tileChange(tile: Tile, comparison: HomeTrendComparison): DeltaView | null {
-  if (comparison.state !== "shown") return null;
-  if (tile.key === "savingsRate") {
-    return comparison.savingsRate === null ? null : rateChangeView(comparison.savingsRate);
-  }
-  return changeView(comparison[tile.key]);
 }
 
 /**
  * The month's five headline figures (#320), each with its change against the
  * month before and a twelve-month sparkline. The comparison's wording sits once
- * in the section header; a tile shows only its chip.
+ * in the section header; a tile shows only its chip. A current month nothing of
+ * which has synced shows no figures (#375): `notSynced` is then the line saying
+ * so, which the header carries.
  */
 export function StatTiles({
-  totals,
-  months,
-  selectedIndex,
-  comparison,
+  data,
   comparedTo,
+  notSynced,
 }: {
-  totals: HomeTrendTotals;
-  months: HomeTrendPoint[];
-  selectedIndex: number;
-  comparison: HomeTrendComparison;
+  data: StatTilesData;
   /** The comparison in words, for screen readers; null when there is none. */
   comparedTo: string | null;
+  notSynced: string | null;
 }) {
   return (
     <ul className={GRID}>
       {TILES.map((tile, i) => {
-        const change = tileChange(tile, comparison);
-        // A month with no rows is unknown, not ₪0: the line breaks there.
-        const series = months.map((m) => (m.hasData ? m[tile.key] : null));
+        const view = statTileView(tile.key, data, notSynced);
         return (
           <li key={tile.key} className={cn(TILE, i === TILES.length - 1 && LAST_WIDE)}>
             <TileHead tile={tile} />
             <p className="text-title font-extrabold tracking-tight">
-              <TileValue tile={tile} totals={totals} />
-              {tile.key === "investment" && totals.investment < 0 && (
+              <TileValue tile={tile} value={view.value} />
+              {view.netWithdrawal && (
                 // Net deployment below zero: more came back than went in (CONTEXT.md "net outflow").
                 <span className="text-caption text-muted-foreground ms-2 font-normal tracking-normal">
                   משיכה נטו
@@ -126,13 +117,17 @@ export function StatTiles({
               )}
             </p>
             <p className="text-caption text-muted-foreground flex min-h-5 items-center">
-              {tile.key === "savingsRate" && totals.savingsRate === null ? (
-                rateExplainer(totals)
-              ) : change && comparedTo ? (
-                <DeltaChip change={change} good={tile.good} comparedTo={comparedTo} />
+              {view.note?.kind === "explainer" ? (
+                view.note.text
+              ) : view.note?.kind === "change" && comparedTo ? (
+                <DeltaChip change={view.note.change} good={tile.good} comparedTo={comparedTo} />
               ) : null}
             </p>
-            <Sparkline values={series} highlight={selectedIndex} className="mt-auto h-8 w-full" />
+            <Sparkline
+              values={view.series}
+              highlight={data.selectedIndex}
+              className="mt-auto h-8 w-full"
+            />
           </li>
         );
       })}

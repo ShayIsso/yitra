@@ -39,7 +39,7 @@ import {
   type HomeMonth,
   type MonthRange,
 } from "./month";
-import { syncedAsOf, type OutlookResponse } from "./outlook-view";
+import { monthSyncFact, syncedAsOf, type OutlookResponse } from "./outlook-view";
 import { HomeTrends } from "./trends/home-trends";
 
 // Both dialogs open on demand only, so they stay out of the home route's first load.
@@ -264,6 +264,7 @@ export function HomeScreen({
   const heroForecast =
     shown?.outlook.state === "active" ? forecastView(shown.outlook, shown.month) : null;
   const sectionsShown = answered && !welcoming;
+  const syncFact = monthSyncFact(outlook);
   const sectionsKey = `${version}:${sectionsNudge}`;
   const homeDay = nowMs === null ? null : israelCalendarDay(new Date(nowMs));
 
@@ -339,6 +340,7 @@ export function HomeScreen({
           range={range}
           refreshKey={sectionsKey}
           visible={sectionsShown}
+          syncFact={syncFact}
           onSelect={select}
         />
       )}
@@ -352,6 +354,7 @@ export function HomeScreen({
           lastSyncRuns={runs ?? NO_RUNS}
           onMonthlyTargets={setTargets}
           today={homeDay}
+          syncFact={syncFact}
         />
       )}
 
@@ -410,9 +413,9 @@ function HeroBody({
         />
       );
     case "no-target":
-      return <NoTargetBody outlook={o} nowMs={nowMs} onSetTarget={onSetTarget} />;
+      return <NoTargetBody outlook={o} month={month} nowMs={nowMs} onSetTarget={onSetTarget} />;
     case "thin-history":
-      return <ThinHistoryBody outlook={o} nowMs={nowMs} onSetTarget={onSetTarget} />;
+      return <ThinHistoryBody outlook={o} month={month} nowMs={nowMs} onSetTarget={onSetTarget} />;
     case "active":
       return forecast === null ? (
         <ActiveBody outlook={o} month={month} nowMs={nowMs} />

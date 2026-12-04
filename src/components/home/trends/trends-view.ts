@@ -1,5 +1,10 @@
 import type { MonthChange } from "@/lib/analytics/month-metrics";
-import type { CategoryChange, HomeTrendComparison } from "@/lib/reports/home-trends";
+import type {
+  CategoryChange,
+  HomeTrendComparison,
+  HomeTrendTotals,
+  HomeTrends,
+} from "@/lib/reports/home-trends";
 import { toAgorot } from "@/lib/analytics/agorot";
 import {
   formatPointsDelta,
@@ -48,6 +53,91 @@ export function rateChangeView(points: number): DeltaView {
 export function categoryChangeView(change: CategoryChange): DeltaView {
   if (change.previousWhole <= 0) return { direction: "flat", label: "חדש" };
   return changeView(change);
+}
+
+export const STAT_TILE_KEYS = [
+  "income",
+  "expenses",
+  "netSavings",
+  "savingsRate",
+  "investment",
+] as const satisfies readonly (keyof HomeTrendTotals)[];
+
+export type StatTileKey = (typeof STAT_TILE_KEYS)[number];
+
+export type StatTilesData = Pick<HomeTrends, "totals" | "months" | "selectedIndex" | "comparison">;
+
+export type StatTileView = {
+  value:
+    | { kind: "amount"; amount: number }
+    | { kind: "rate"; rate: number }
+    /** No rate: the explainer note says why. */
+    | { kind: "none" }
+    /** Nothing of the month has synced: no figure at all (#375). */
+    | { kind: "unsynced"; text: string };
+  /** Net deployment below zero: more came back than went in (CONTEXT.md "net outflow"). */
+  netWithdrawal: boolean;
+  note: { kind: "explainer"; text: string } | { kind: "change"; change: DeltaView } | null;
+  /** The tile's twelve months; a month with no rows is unknown, not ₪0, so the line breaks there. */
+  series: (number | null)[];
+};
+
+function tileChange(key: StatTileKey, comparison: HomeTrendComparison): DeltaView | null {
+  if (comparison.state !== "shown") return null;
+  if (key === "savingsRate") {
+    return comparison.savingsRate === null ? null : rateChangeView(comparison.savingsRate);
+  }
+  return changeView(comparison[key]);
+}
+
+/**
+ * One stat tile. `notSynced` is the line for a current month nothing of which
+ * has synced (`isMonthUnsynced`), else null: then no figure, change or point
+ * of this month is drawn, since its ₪0 (or the rows a bank lists ahead) would
+ * read as a result. Decided by that flag, never by the figures.
+ */
+export function statTileView(
+  key: StatTileKey,
+  { totals, months, selectedIndex, comparison }: StatTilesData,
+  notSynced: string | null,
+): StatTileView {
+  const hidden = notSynced === null ? -1 : selectedIndex;
+  const series = months.map((m, i) => (m.hasData && i !== hidden ? m[key] : null));
+  if (notSynced !== null) {
+    return {
+      value: { kind: "unsynced", text: notSynced },
+      netWithdrawal: false,
+      note: null,
+      series,
+    };
+  }
+  const change = tileChange(key, comparison);
+  if (key === "savingsRate") {
+    const rate = totals.savingsRate;
+    return {
+      value: rate === null ? { kind: "none" } : { kind: "rate", rate },
+      netWithdrawal: false,
+      note:
+        rate === null
+          ? {
+              kind: "explainer",
+              text: totals.income <= 0 ? "אין הכנסה בחודש" : "לא בר השוואה החודש",
+            }
+          : change && { kind: "change", change },
+      series,
+    };
+  }
+  return {
+    value: { kind: "amount", amount: totals[key] },
+    netWithdrawal: key === "investment" && totals.investment < 0,
+    note: change && { kind: "change", change },
+    series,
+  };
+}
+
+/** Under the stat tiles' heading: the month isn't synced yet, or the comparison. */
+export function statsCaption(comparison: HomeTrendComparison, notSynced: string | null): string {
+  return notSynced ?? comparisonCaption(comparison);
 }
 
 /** The comparison, or why there is none, under the stat tiles' heading. */
