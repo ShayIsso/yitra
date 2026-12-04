@@ -2,18 +2,26 @@ import { NextResponse } from "next/server";
 import { getUncategorizedTransactionCount } from "@/lib/transactions";
 import { createReviewStore } from "@/lib/ai-categorization";
 import { countPendingAnomalies } from "@/lib/recurring-detection";
+import { getRecurringDueThisMonth } from "@/lib/budgets";
 import { getPendingGroupCount } from "@/lib/reconciliation/inbox-store";
 
-// Four independent scalars for the dashboard's attention feeder (#196) — the
-// widget that renders them (C3) fetches this route rather than re-fetching
-// full row lists or opening each source page. No input, so no Zod boundary.
+// Independent scalars for the dashboard's attention feeder (#196): the widget
+// that renders them fetches this route rather than re-fetching full row lists
+// or opening each source page. No input, so no Zod boundary.
+//
+// `lateRecurring` is judged on the current Israel month whatever month home
+// shows, by the shared "due this month" rule (#353): it is the number of late
+// charges `/api/recurring-upcoming` lists. A series that is also a missed-payment
+// alert counts in `anomalies` too: each count equals what its own link opens (#374).
 export async function GET() {
-  const [uncategorized, needsReview, anomalies, reviewQueue] = await Promise.all([
+  const [uncategorized, needsReview, anomalies, reviewQueue, dueThisMonth] = await Promise.all([
     getUncategorizedTransactionCount(),
     createReviewStore().getPendingSuggestionCount(),
     countPendingAnomalies(),
     getPendingGroupCount(),
+    getRecurringDueThisMonth(new Date()),
   ]);
+  const lateRecurring = dueThisMonth.due.charges.filter((charge) => charge.late).length;
 
-  return NextResponse.json({ uncategorized, needsReview, anomalies, reviewQueue });
+  return NextResponse.json({ uncategorized, needsReview, anomalies, reviewQueue, lateRecurring });
 }

@@ -30,15 +30,18 @@ function SectionLink({ target, className }: { target: LinkTarget; className?: st
 export function Section({
   title,
   link,
+  id,
   children,
 }: {
   title: string;
   link?: LinkTarget;
+  /** An anchor other parts of home link to. */
+  id?: string;
   children: React.ReactNode;
 }) {
   const titleId = React.useId();
   return (
-    <section aria-labelledby={titleId} className="flex min-w-0 flex-col gap-2">
+    <section id={id} aria-labelledby={titleId} className="flex min-w-0 scroll-mt-4 flex-col gap-2">
       <div className="flex min-h-11 items-center justify-between gap-3 px-1">
         <h2 id={titleId} className="text-title font-bold">
           {title}
