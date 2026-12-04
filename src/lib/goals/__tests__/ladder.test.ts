@@ -1,6 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { computeSavingsPool, distributeLadder, type LadderGoal } from "../ladder";
-import { computeGoalProgress, type MonthlyTransactions, type YearMonth } from "../progress";
+import {
+  computeGoalProgress,
+  monthOfCalendarDay,
+  type MonthlyTransactions,
+  type YearMonth,
+} from "../progress";
 import type { AnalyticsTransaction } from "@/lib/analytics";
 
 const ym = (year: number, month: number): YearMonth => ({ year, month });
@@ -225,5 +230,105 @@ describe("distributeLadder — pace verdict rides on ladder fill", () => {
   it("is no-deadline for an open-ended rung regardless of fill", () => {
     const dist = distributeLadder(100, [goal({ id: "a", target: 1000, targetMonth: null })], now);
     expect(dist.rungs[0].paceVerdict).toBe("no-deadline");
+  });
+});
+
+describe("distributeLadder — deadline pace judged on a calendar day against ended months", () => {
+  // Invented: ₪12,000 over Jan→Dec 2026 (₪1,000 a month), tracking since the
+  // start month, each month's saving landing on its 15th.
+  const start = ym(2026, 1);
+  const deadline = ym(2026, 12);
+  const savingsGoal = (targetMonth: YearMonth | null): LadderGoal => ({
+    id: "g",
+    opening: 0,
+    target: 12_000,
+    startMonth: start,
+    targetMonth,
+  });
+  const DEPOSIT_DAY = 15;
+  const RATE = 1000;
+
+  const lastDayOf = (m: YearMonth) => new Date(Date.UTC(m.year, m.month, 0)).getUTCDate();
+  const isoDay = (m: YearMonth, d: number) =>
+    `${m.year}-${String(m.month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const monthsFrom = (first: YearMonth, count: number): YearMonth[] =>
+    Array.from({ length: count }, (_, i) => {
+      const index = first.month - 1 + i;
+      return ym(first.year + Math.floor(index / 12), (index % 12) + 1);
+    });
+  const sameMonth = (a: YearMonth, b: YearMonth) => a.year === b.year && a.month === b.month;
+
+  /** The ladder as it reads on `day`: deposits on or before that day, month of that day. */
+  const rungOnDay = (day: string, skipped: YearMonth | null, targetMonth: YearMonth | null) => {
+    const today = monthOfCalendarDay(day);
+    const monthly = monthsFrom(start, 24)
+      .filter((m) => !(skipped && sameMonth(m, skipped)))
+      .filter((m) => isoDay(m, DEPOSIT_DAY) <= day)
+      .map((m) => month(m.year, m.month, [income(RATE)]));
+    const pool = computeSavingsPool(start, today, monthly);
+    return distributeLadder(pool, [savingsGoal(targetMonth)], today).rungs[0];
+  };
+
+  const checkedDays = (m: YearMonth) => [1, 14, lastDayOf(m)].map((d) => isoDay(m, d));
+
+  it("reads an on-rate saver on pace on the 1st, 14th and last day of every month through the deadline", () => {
+    for (const m of monthsFrom(start, 12)) {
+      for (const day of checkedDays(m)) {
+        expect({ day, verdict: rungOnDay(day, null, deadline).paceVerdict }).toEqual({
+          day,
+          verdict: "ahead-or-on-pace",
+        });
+      }
+    }
+  });
+
+  it("expects the full target once the deadline month has ended", () => {
+    const after = rungOnDay("2027-01-01", null, deadline);
+    expect(after.expected).toBe(12_000);
+    expect(after.current).toBe(12_000);
+    expect(after.paceVerdict).toBe("ahead-or-on-pace");
+  });
+
+  it("reads a saver one month short behind from the 1st of the following month", () => {
+    const missed = ym(2026, 4);
+    for (const day of checkedDays(missed)) {
+      expect(rungOnDay(day, missed, deadline).paceVerdict).toBe("ahead-or-on-pace");
+    }
+    const laterDays = [
+      ...monthsFrom(ym(2026, 5), 8).flatMap((m) => [isoDay(m, 1), isoDay(m, 14)]),
+      "2027-01-01",
+    ];
+    for (const day of laterDays) {
+      expect({ day, verdict: rungOnDay(day, missed, deadline).paceVerdict }).toEqual({
+        day,
+        verdict: "behind-pace",
+      });
+    }
+  });
+
+  it("stays no-deadline without a target month", () => {
+    expect(rungOnDay("2026-06-01", null, null).paceVerdict).toBe("no-deadline");
+    expect(rungOnDay("2026-06-01", null, null).expected).toBeNull();
+  });
+
+  it("leaves the fold untouched: fill and current are the landed deposits", () => {
+    expect(rungOnDay("2026-06-14", null, deadline)).toMatchObject({
+      need: 12_000,
+      fill: 5000,
+      current: 5000,
+      expected: 5000,
+    });
+    expect(rungOnDay("2026-06-15", null, deadline)).toMatchObject({
+      fill: 6000,
+      current: 6000,
+      expected: 5000,
+    });
+  });
+});
+
+describe("monthOfCalendarDay", () => {
+  it("is the year-month of a YYYY-MM-DD calendar day", () => {
+    expect(monthOfCalendarDay("2026-12-01")).toEqual(ym(2026, 12));
+    expect(monthOfCalendarDay("2027-01-31")).toEqual(ym(2027, 1));
   });
 });

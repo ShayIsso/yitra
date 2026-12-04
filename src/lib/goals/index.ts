@@ -20,8 +20,10 @@ import {
   type GoalWriteData,
   type StoredGoal,
 } from "./store";
+import { israelCalendarDay } from "@/lib/calendar";
 import {
   formatYearMonth,
+  monthOfCalendarDay,
   parseYearMonth,
   type MonthlyTransactions,
   type YearMonth,
@@ -115,10 +117,6 @@ async function loadMonthlyTransactions(
   }));
 }
 
-function currentMonthFrom(today: Date): YearMonth {
-  return { year: today.getFullYear(), month: today.getMonth() + 1 };
-}
-
 /** A ladder rung joined back to its stored goal, for display. */
 export type GoalLadderRung = LadderRung & { goal: StoredGoal };
 
@@ -139,7 +137,7 @@ export async function getGoalLadder(): Promise<GoalLadder> {
   const all = await drizzleGoalStore.listGoals();
   const active = all.filter((g) => g.archivedAt == null).sort((a, b) => a.priority - b.priority);
   const trackingSinceMonth = await drizzleGoalStore.getTrackingSinceMonth();
-  const currentMonth = currentMonthFrom(new Date());
+  const currentMonth = monthOfCalendarDay(israelCalendarDay(new Date()));
 
   if (active.length === 0) {
     return { trackingSinceMonth, pool: 0, surplus: 0, rungs: [] };

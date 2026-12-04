@@ -37,7 +37,7 @@ export type LadderRung = {
   /** opening + fill, capped at target — the display value, never past 100%. */
   current: number;
   target: number;
-  /** Linear deadline pace at currentMonth; null for open-ended goals. */
+  /** Linear deadline pace over the months ended before currentMonth; null for open-ended goals. */
   expected: number | null;
   paceVerdict: GoalPaceVerdict;
 };
