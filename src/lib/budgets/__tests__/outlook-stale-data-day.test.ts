@@ -231,6 +231,59 @@ describe("monthOutlook — a recurring charge corrected around a stale data day"
   });
 });
 
+describe("monthOutlook — two postings of different amounts, both reversed after the data day", () => {
+  // 1,000 on the 2nd; two postings of a 3,000 rent series seen by the data day
+  // (the 5th), each reversed on the 7th and the 8th. Today is the 15th.
+  const variable = expense("2026-06-02", -1000);
+  const month = (first: number, second: number, postingOrder: "by-date" | "reversed") => {
+    const a = expense("2026-06-03", -first, "rent");
+    const b = expense("2026-06-04", -second, "rent");
+    const postingIds = postingOrder === "by-date" ? [a.id, b.id] : [b.id, a.id];
+    return active(
+      monthOutlook(
+        input({
+          rows: [
+            variable,
+            a,
+            b,
+            expense("2026-06-07", first, "rent"),
+            expense("2026-06-08", second, "rent"),
+          ],
+          recurring: [
+            {
+              id: "series-rent",
+              amount: 3000,
+              expectedDate: b.date,
+              arrived: true,
+              awaitingCategory: false,
+              cadence: "monthly",
+              postingIds,
+            },
+          ],
+        }),
+      ),
+    );
+  };
+  // Pace (6,900 − 3,000) ÷ 7 at 5/14, history (4,200 − 3,000) ÷ 30 at 9/14.
+  const rate = (5 / 14) * (3900 / 7) + (9 / 14) * 40;
+
+  it("keeps the posting closest to the series amount as its stand-in, whichever posted first", () => {
+    // The 3,000 stands in; the 2,900's reversal lowers the base to 4,000.
+    for (const outlook of [month(3000, 2900, "by-date"), month(2900, 3000, "by-date")]) {
+      expect(outlook).toMatchObject({ spent: 1000, dueRecurring: 3000 });
+      expect(outlook.projection?.total).toBeCloseTo(4000 + 25 * rate, 2);
+    }
+  });
+
+  it("keeps the earlier posting when both are as close, whatever order the postings are listed in", () => {
+    // 3,100 on the 3rd stands in; the 2,900's reversal lowers the base to 4,100.
+    const pace = (5 / 14) * (4000 / 7) + (9 / 14) * 40;
+    for (const order of ["by-date", "reversed"] as const) {
+      expect(month(3100, 2900, order).projection?.total).toBeCloseTo(4100 + 25 * pace, 2);
+    }
+  });
+});
+
 describe("monthOutlook — a purchase and its refund both after the data day (example 3)", () => {
   // 9,000 on the 8th refunded on the 12th; synced on the 5th, target 8,000.
   const rows = [expense("2026-06-08", -9000), expense("2026-06-12", 9000)];

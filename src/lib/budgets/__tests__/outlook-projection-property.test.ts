@@ -276,3 +276,84 @@ describe("monthOutlook — a corrected recurring charge over random stale months
     expect(compared).toBeGreaterThan(1000);
   });
 });
+
+/**
+ * One random stale month twice, its rows after the data day kept: a recurring
+ * series the data day saw post twice in different amounts, both postings
+ * reversed after the data day, each amount's reversal on its own day. The
+ * second month swaps which amount posted first; each lists the postings in
+ * either order. Null when neither posting is nearer the series amount, since a tie
+ * goes to the earlier posting by design.
+ */
+function swappedPostings(seed: number): [MonthOutlookInput, MonthOutlookInput] | null {
+  const world = randomMonth(seed);
+  const random = rng(seed * 104_729);
+  const int = (lo: number, hi: number) => lo + Math.floor(random() * (hi - lo + 1));
+  const todayDay = Number(world.today.slice(8, 10));
+  const synced = world.lastSuccessfulSyncAt!.toISOString().slice(0, 10);
+  if (synced.slice(0, 7) !== world.today.slice(0, 7)) return null;
+  const dataDay = Math.min(Number(synced.slice(8, 10)), todayDay);
+  if (dataDay >= todayDay) return null;
+
+  const prefix = world.today.slice(0, 8);
+  const dated = (day: number) => `${prefix}${pad(day)}`;
+  let id = 0;
+  const rent = (day: number, chargedAmount: number): OutlookRow => ({
+    id: `rent-${(id += 1)}`,
+    date: dated(day),
+    description: "דירה לדוגמה",
+    chargedAmount,
+    categoryId: "rent",
+    categoryType: "expense",
+    reconciliationRole: null,
+  });
+  const seriesAmount = int(50_000, 600_000) / 100;
+  const near = () => Math.max(0.01, seriesAmount + int(-30_000, 30_000) / 100);
+  const [first, second] = [near(), near()];
+  const gap = (amount: number) => Math.abs(agorot(amount) - agorot(seriesAmount));
+  if (agorot(first) === agorot(second) || gap(first) === gap(second)) return null;
+
+  const earlyDay = int(Math.max(1, dataDay - 6), dataDay);
+  const lateDay = int(earlyDay, dataDay);
+  // The same two reversal rows in both months: each amount's reversal keeps its
+  // day, within the window of either posting, wherever that amount posted.
+  const reversedOn = () => int(Math.max(dataDay + 1, lateDay), Math.min(todayDay, earlyDay + 7));
+  const reversals = [first, second].map((amount) => rent(reversedOn(), amount));
+
+  const month = (early: number, late: number, listing: "by-date" | "reversed") => {
+    const postings = [rent(earlyDay, -early), rent(lateDay, -late)];
+    const postingIds = postings.map((p) => p.id);
+    const charge: OutlookRecurringCharge = {
+      id: "series-rent",
+      amount: seriesAmount,
+      expectedDate: postings[1].date,
+      arrived: true,
+      awaitingCategory: false,
+      cadence: "monthly",
+      postingIds: listing === "by-date" ? postingIds : postingIds.reverse(),
+    };
+    return {
+      ...world,
+      rows: [...world.rows, ...postings, ...reversals],
+      recurring: [...world.recurring, charge],
+    };
+  };
+  const listing = () => (random() < 0.5 ? "by-date" : "reversed");
+  return [month(first, second, listing()), month(second, first, listing())];
+}
+
+describe("monthOutlook — two reversed postings of a series over random stale months", () => {
+  it("ends the month in the same place whichever amount posted first", () => {
+    let compared = 0;
+    for (let seed = 1; seed <= 3000; seed++) {
+      const pair = swappedPostings(seed);
+      if (pair === null) continue;
+      const [one, other] = pair.map((input) => monthOutlook(input));
+      if (one.state !== "active" || other.state !== "active") continue;
+      if (one.projection === null || other.projection === null) continue;
+      compared += 1;
+      expect(agorot(other.projection.total), `seed ${seed}`).toBe(agorot(one.projection.total));
+    }
+    expect(compared).toBeGreaterThan(1000);
+  });
+});

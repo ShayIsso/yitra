@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   REVERSAL_WINDOW_DAYS,
   reversalCredits,
+  reversalMargin,
   reversedPostingIds,
   type ReversalRow,
 } from "@/lib/analytics/reversed-posting";
@@ -135,5 +136,36 @@ describe("reversalCredits", () => {
 
   it("is empty when no credit reverses a debit", () => {
     expect(reversalCredits([row("2026-06-10", -4000), row("2026-06-11", 3999)]).size).toBe(0);
+  });
+});
+
+describe("reversalMargin", () => {
+  it("takes the window's days after a month, none inside it", () => {
+    expect(reversalMargin({ year: 2026, month: 3 })).toEqual({
+      from: "2026-04-01",
+      to: "2026-04-07",
+    });
+  });
+
+  it("crosses into the next year", () => {
+    expect(reversalMargin({ year: 2026, month: 12 })).toEqual({
+      from: "2027-01-01",
+      to: "2027-01-07",
+    });
+  });
+
+  it("starts the day after the month's last day, a leap day included", () => {
+    expect(reversalMargin({ year: 2026, month: 2 })).toEqual({
+      from: "2026-03-01",
+      to: "2026-03-07",
+    });
+    expect(reversalMargin({ year: 2028, month: 2 })).toEqual({
+      from: "2028-03-01",
+      to: "2028-03-07",
+    });
+    expect(reversalMargin({ year: 2026, month: 4 })).toEqual({
+      from: "2026-05-01",
+      to: "2026-05-07",
+    });
   });
 });

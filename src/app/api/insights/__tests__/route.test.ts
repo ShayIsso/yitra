@@ -5,6 +5,7 @@ vi.mock("@/lib/analytics", async (importOriginal) => {
   return {
     ...original,
     getMonthTransactionDetails: vi.fn(async () => []),
+    getTransactionDetailsBetween: vi.fn(async () => []),
     getRollupCategories: vi.fn(async () => []),
     getAccountBalances: vi.fn(async () => []),
     buildInsightFacts: vi.fn(original.buildInsightFacts),
@@ -40,7 +41,12 @@ vi.mock("@/lib/ai-categorization", () => ({
   createReviewStore: () => ({ getPendingSuggestionCount: async () => 0 }),
 }));
 
-import { buildInsightFacts } from "@/lib/analytics";
+import {
+  buildInsightFacts,
+  getMonthTransactionDetails,
+  getTransactionDetailsBetween,
+  type MonthTransactionDetail,
+} from "@/lib/analytics";
 import { getBudgetStatuses, recurringDueThisMonth } from "@/lib/budgets";
 import { projectUpcomingCharges } from "@/lib/recurring-detection";
 import { GET } from "../route";
@@ -51,6 +57,10 @@ describe("GET /api/insights", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.mocked(buildInsightFacts).mockClear();
+    vi.mocked(getMonthTransactionDetails).mockImplementation(async () => []);
+    vi.mocked(getTransactionDetailsBetween)
+      .mockReset()
+      .mockImplementation(async () => []);
     vi.mocked(getBudgetStatuses).mockClear();
     vi.mocked(recurringDueThisMonth).mockClear();
   });
@@ -88,5 +98,59 @@ describe("GET /api/insights", () => {
     vi.setSystemTime(new Date("2026-06-15T09:00:00Z"));
     const res = await get("?year=2026&month=13");
     expect(res.status).toBe(400);
+  });
+
+  describe("a charge reversed across the month boundary", () => {
+    // Invented figures: June 2026 judged closed on July 5.
+    const detail = (
+      id: string,
+      date: string,
+      chargedAmount: number,
+      categoryId: string,
+    ): MonthTransactionDetail => ({
+      id,
+      date,
+      description: "חנות לדוגמה",
+      customDescription: null,
+      chargedAmount,
+      categoryId,
+      categoryType: "expense",
+      categoryName: null,
+      categoryColor: null,
+      categoryIcon: null,
+      reconciliationRole: null,
+    });
+
+    beforeEach(() => {
+      vi.setSystemTime(new Date("2026-07-05T09:00:00Z"));
+      vi.mocked(getMonthTransactionDetails).mockImplementation(async (year, month) =>
+        year === 2026 && month === 6
+          ? [
+              detail("reversed", "2026-06-28", -4000, "car"),
+              detail("kept", "2026-06-10", -800, "food"),
+            ]
+          : [],
+      );
+      vi.mocked(getTransactionDetailsBetween).mockImplementation(async (from) =>
+        from === "2026-07-01" ? [detail("credit", "2026-07-02", 4000, "car")] : [],
+      );
+    });
+
+    it("reads the days after the month apart from its rows", async () => {
+      await get("?year=2026&month=6");
+      expect(vi.mocked(getTransactionDetailsBetween).mock.calls).toEqual([
+        ["2026-07-01", "2026-07-07"],
+      ]);
+    });
+
+    it("names the month's biggest expense that stands, its expenses still booking the reversed one", async () => {
+      const { insights } = await (await get("?year=2026&month=6")).json();
+      expect(insights).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: "biggest-expense", transactionId: "kept", amount: 800 }),
+          expect.objectContaining({ kind: "recap", expenses: 4800 }),
+        ]),
+      );
+    });
   });
 });
