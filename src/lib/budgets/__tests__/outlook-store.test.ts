@@ -380,6 +380,29 @@ describe("getMonthOutlookWithStore", () => {
     expect(outlook).toMatchObject({ asOf: older, stale: true });
   });
 
+  it("calls a closed month possibly incomplete while one institution last synced before its end", async () => {
+    const outlook = await getMonthOutlookWithStore(
+      { year: 2026, month: 5 },
+      CLOCK,
+      store({
+        successes: [
+          { bank: "discount", finishedAt: SYNCED },
+          { bank: "max", finishedAt: new Date("2026-05-27T08:00:00Z") },
+        ],
+      }),
+    );
+    expect(outlook).toMatchObject({ state: "closed", mayBeIncomplete: true });
+  });
+
+  it("does not let a connected institution that never succeeded hold a closed month incomplete", async () => {
+    const outlook = await getMonthOutlookWithStore(
+      { year: 2026, month: 5 },
+      CLOCK,
+      store({ banks: ["discount", "max", "visaCal"] }),
+    );
+    expect(outlook).toMatchObject({ state: "closed", mayBeIncomplete: false });
+  });
+
   it("says some institution synced this month when a fresher one did, the oldest before it", async () => {
     const outlook = await getMonthOutlookWithStore(
       JUNE,

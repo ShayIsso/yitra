@@ -536,6 +536,7 @@ describe("monthOutlook — closed month", () => {
       overBy: 1000,
       asOf: new Date("2026-06-15T06:00:00Z"),
       stale: false,
+      mayBeIncomplete: false,
     });
   });
 
@@ -553,6 +554,7 @@ describe("monthOutlook — closed month", () => {
       overBy: null,
       asOf: new Date("2026-06-15T06:00:00Z"),
       stale: false,
+      mayBeIncomplete: false,
     });
   });
 

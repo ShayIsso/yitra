@@ -19,6 +19,7 @@ function closed(over: Partial<ClosedOutlook> = {}): ClosedOutlook {
     overBy: null,
     asOf: "2026-11-10T08:00:00.000Z",
     stale: false,
+    mayBeIncomplete: false,
     ...over,
   };
 }
