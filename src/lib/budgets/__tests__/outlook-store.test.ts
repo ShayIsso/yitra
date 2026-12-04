@@ -380,6 +380,49 @@ describe("getMonthOutlookWithStore", () => {
     expect(outlook).toMatchObject({ asOf: older, stale: true });
   });
 
+  it("says some institution synced this month when a fresher one did, the oldest before it", async () => {
+    const outlook = await getMonthOutlookWithStore(
+      JUNE,
+      CLOCK,
+      store({
+        successes: [
+          { bank: "discount", finishedAt: new Date("2026-06-03T08:00:00Z") },
+          { bank: "max", finishedAt: new Date("2026-05-28T08:00:00Z") },
+        ],
+      }),
+    );
+    expect(outlook).toMatchObject({ dataDay: null, anySyncedThisMonth: true });
+  });
+
+  it("says none synced this month when its only institution synced before it, rows listed ahead notwithstanding", async () => {
+    const outlook = await getMonthOutlookWithStore(
+      JUNE,
+      { today: "2026-06-04", now: new Date("2026-06-04T09:00:00Z") },
+      store({
+        banks: ["max"],
+        successes: [{ bank: "max", finishedAt: new Date("2026-05-28T08:00:00Z") }],
+        lastRuns: [run("max", new Date("2026-05-28T08:00:00Z"))],
+        rows: [spend("2026-06-02", 250)],
+      }),
+    );
+    expect(outlook).toMatchObject({ dataDay: null, spent: 250, anySyncedThisMonth: false });
+  });
+
+  it("does not count a retired institution's sync this month", async () => {
+    const outlook = await getMonthOutlookWithStore(
+      JUNE,
+      CLOCK,
+      store({
+        banks: ["max", "retired-institution"],
+        successes: [
+          { bank: "max", finishedAt: new Date("2026-05-28T08:00:00Z") },
+          { bank: "retired-institution", finishedAt: SYNCED },
+        ],
+      }),
+    );
+    expect(outlook).toMatchObject({ dataDay: null, anySyncedThisMonth: false });
+  });
+
   it("reports first-sync progress in connected credentials finished by the current run", async () => {
     const runStart = new Date("2026-06-15T08:50:00Z");
     const outlook = await getMonthOutlookWithStore(

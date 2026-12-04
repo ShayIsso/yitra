@@ -25,6 +25,7 @@ function input(over: Partial<MonthOutlookInput> = {}): MonthOutlookInput {
     history: history(4200),
     historyCompleteSince: "2025-06-01",
     lastSuccessfulSyncAt: new Date("2026-06-10T06:00:00Z"),
+    freshestSuccessfulSyncAt: new Date("2026-06-10T06:00:00Z"),
     credentialCount: 1,
     sync: { running: false, banksDone: 0 },
     ...over,

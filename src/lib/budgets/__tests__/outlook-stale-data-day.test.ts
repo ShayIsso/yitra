@@ -27,6 +27,7 @@ function input(over: Partial<MonthOutlookInput> = {}): MonthOutlookInput {
     ],
     historyCompleteSince: "2025-06-01",
     lastSuccessfulSyncAt: new Date("2026-06-05T06:00:00Z"),
+    freshestSuccessfulSyncAt: new Date("2026-06-05T06:00:00Z"),
     credentialCount: 2,
     sync: { running: false, banksDone: 0 },
     ...over,
@@ -171,6 +172,65 @@ describe("monthOutlook — a recurring posting reversed after the data day", () 
   });
 });
 
+describe("monthOutlook — a recurring charge corrected around a stale data day", () => {
+  // 1,000 on the 2nd; rent of 3,000 posted on the 3rd, seen by the data day (the 5th).
+  const variable = expense("2026-06-02", -1000);
+  const posted = expense("2026-06-03", -3000, "rent");
+  const series = (expectedDate: string, postingIds: string[]): OutlookRecurringCharge => ({
+    id: "series-rent",
+    amount: 3000,
+    expectedDate,
+    arrived: true,
+    awaitingCategory: false,
+    cadence: "monthly",
+    postingIds,
+  });
+  // Pace (4,000 − 3,000) ÷ 7 at 5/14, history (4,200 − 3,000) ÷ 30 at 9/14: 76.73 a day.
+  const postedOnce = () =>
+    active(
+      monthOutlook(
+        input({ rows: [variable, posted], recurring: [series("2026-06-03", [posted.id])] }),
+      ),
+    );
+
+  it("projects a charge reversed after the data day and posted again as if it posted once", () => {
+    const reversal = expense("2026-06-07", 3000, "rent");
+    const again = expense("2026-06-08", -3000, "rent");
+    const corrected = active(
+      monthOutlook(
+        input({
+          rows: [variable, posted, reversal, again],
+          recurring: [series(again.date, [posted.id, again.id])],
+        }),
+      ),
+    );
+    expect(corrected).toMatchObject({ spent: 4000, dueRecurring: 0 });
+    expect(postedOnce().projection?.total).toBeCloseTo(4000 + 25 * 76.73, 0);
+    expect(corrected.projection?.total).toBeCloseTo(postedOnce().projection!.total, 2);
+    expect(corrected.projection?.projected.slice(1)).toEqual(
+      postedOnce().projection?.projected.slice(1),
+    );
+  });
+
+  it("lets the reversal of one of two postings the data day saw lower the base", () => {
+    // A duplicate 3,000 on the 4th, reversed on the 8th: the series still stands on
+    // the 3rd's posting, so the reversal takes the duplicate out of the base (4,000).
+    // The pace still counts it: (7,000 − 3,000) ÷ 7 at 5/14 + 40 at 9/14 = 229.80 a day.
+    const duplicate = expense("2026-06-04", -3000, "rent");
+    const reversal = expense("2026-06-08", 3000, "rent");
+    const outlook = active(
+      monthOutlook(
+        input({
+          rows: [variable, posted, duplicate, reversal],
+          recurring: [series("2026-06-03", [posted.id, duplicate.id])],
+        }),
+      ),
+    );
+    expect(outlook).toMatchObject({ spent: 4000, dueRecurring: 0 });
+    expect(outlook.projection?.total).toBeCloseTo(9744.9, 2);
+  });
+});
+
 describe("monthOutlook — a purchase and its refund both after the data day (example 3)", () => {
   // 9,000 on the 8th refunded on the 12th; synced on the 5th, target 8,000.
   const rows = [expense("2026-06-08", -9000), expense("2026-06-12", 9000)];
@@ -188,30 +248,49 @@ describe("monthOutlook — a purchase and its refund both after the data day (ex
   });
 });
 
-describe("monthOutlook — rows synced this month without a data day (example 4)", () => {
-  // The oldest bank last synced in May; a fresher one has June rows.
+describe("monthOutlook — no data day, some institution synced this month (example 4)", () => {
+  // The oldest institution last synced in May.
   const may = new Date("2026-05-30T06:00:00Z");
 
-  it("says the month has counted rows", () => {
+  it("says some institution synced this month when a fresher one did", () => {
     const outlook = active(
-      monthOutlook(input({ lastSuccessfulSyncAt: may, rows: [expense("2026-06-09", -400)] })),
+      monthOutlook(
+        input({
+          lastSuccessfulSyncAt: may,
+          freshestSuccessfulSyncAt: new Date("2026-06-09T06:00:00Z"),
+          rows: [expense("2026-06-09", -400)],
+        }),
+      ),
     );
-    expect(outlook).toMatchObject({ dataDay: null, spent: 400, hasCountedRows: true });
+    expect(outlook).toMatchObject({ dataDay: null, spent: 400, anySyncedThisMonth: true });
   });
 
-  it("says it has none when nothing of the month is stored", () => {
-    expect(active(monthOutlook(input({ lastSuccessfulSyncAt: may }))).hasCountedRows).toBe(false);
+  it("says none did when every institution last synced before the month, rows listed ahead or not", () => {
+    // One credential synced on May 28; its bank had already listed an installment for June 2.
+    const outlook = active(
+      monthOutlook(
+        input({
+          today: "2026-06-04",
+          now: new Date("2026-06-04T09:00:00Z"),
+          credentialCount: 1,
+          lastSuccessfulSyncAt: new Date("2026-05-28T06:00:00Z"),
+          freshestSuccessfulSyncAt: new Date("2026-05-28T06:00:00Z"),
+          rows: [expense("2026-06-02", -250)],
+        }),
+      ),
+    );
+    expect(outlook).toMatchObject({ dataDay: null, spent: 250, anySyncedThisMonth: false });
   });
 
-  it("counts any counted row, whatever its category type", () => {
-    const transfer = { ...expense("2026-06-09", -400), categoryType: "transfer" as const };
-    const outlook = active(monthOutlook(input({ lastSuccessfulSyncAt: may, rows: [transfer] })));
-    expect(outlook).toMatchObject({ spent: 0, hasCountedRows: true });
-  });
-
-  it("does not count a row dated after today", () => {
-    const ahead = expense("2026-06-20", -400);
-    const outlook = active(monthOutlook(input({ lastSuccessfulSyncAt: may, rows: [ahead] })));
-    expect(outlook.hasCountedRows).toBe(false);
+  it("reads the month's first day in Israel, still the previous day in UTC", () => {
+    const outlook = active(
+      monthOutlook(
+        input({
+          lastSuccessfulSyncAt: may,
+          freshestSuccessfulSyncAt: new Date("2026-05-31T22:30:00Z"),
+        }),
+      ),
+    );
+    expect(outlook.anySyncedThisMonth).toBe(true);
   });
 });

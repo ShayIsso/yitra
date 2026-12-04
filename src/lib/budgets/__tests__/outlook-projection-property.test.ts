@@ -103,13 +103,27 @@ function randomMonth(seed: number): MonthOutlookInput {
     };
     const postedDay = int(1, todayDay);
     if (chance(0.5)) {
-      const posting = add(postedDay, -sum, { categoryId: category });
+      // One to three postings (a duplicate, a correction), each possibly reversed,
+      // often after the data day, and possibly posted again after its reversal.
+      const postingIds: string[] = [];
+      let latest = postedDay;
+      for (let p = int(1, 3); p > 0; p--) {
+        const day = int(postedDay, todayDay);
+        postingIds.push(add(day, -sum, { categoryId: category }).id);
+        latest = Math.max(latest, day);
+        if (chance(0.4)) {
+          const reversedOn = Math.min(todayDay, day + int(0, 7));
+          add(reversedOn, sum, { categoryId: category });
+          if (chance(0.5)) {
+            const againOn = int(reversedOn, todayDay);
+            postingIds.push(add(againOn, -sum, { categoryId: category }).id);
+            latest = Math.max(latest, againOn);
+          }
+        }
+      }
       charge.arrived = true;
-      charge.expectedDate = posting.date;
-      charge.postingIds = [posting.id];
-      // Reversed, often after the data day.
-      if (chance(0.4))
-        add(Math.min(todayDay, postedDay + int(0, 7)), sum, { categoryId: category });
+      charge.postingIds = postingIds;
+      charge.expectedDate = date(latest);
     } else if (chance(0.2)) {
       charge.awaitingCategory = true;
       charge.expectedDate = date(postedDay);
@@ -118,6 +132,9 @@ function randomMonth(seed: number): MonthOutlookInput {
   }
 
   const usual = int(2_000, 30_000);
+  const freshestSuccessfulSyncAt = chance(0.5)
+    ? lastSuccessfulSyncAt
+    : new Date(Date.UTC(year, month - 1, int(Math.max(1, dataDay), todayDay), 7));
   return {
     month: { year, month },
     today,
@@ -131,6 +148,7 @@ function randomMonth(seed: number): MonthOutlookInput {
     })),
     historyCompleteSince: "2024-01-01",
     lastSuccessfulSyncAt,
+    freshestSuccessfulSyncAt,
     credentialCount: int(1, 3),
     sync: { running: false, banksDone: 0 },
   };
@@ -182,5 +200,79 @@ describe("monthOutlook — projection properties over random months", () => {
         if (i > 0) expect(cum, `seed ${seed} day ${i}`).toBeGreaterThanOrEqual(after[i - 1]);
       });
     });
+  });
+});
+
+/**
+ * One random stale month twice, with no other rows after the data day: a
+ * recurring charge posted on or before the data day, and the same month where
+ * that posting was reversed after the data day and the charge posted again,
+ * in either order. Either way it was charged once.
+ */
+function correctedCharge(seed: number): [MonthOutlookInput, MonthOutlookInput] | null {
+  const world = randomMonth(seed);
+  const random = rng(seed * 7919);
+  const int = (lo: number, hi: number) => lo + Math.floor(random() * (hi - lo + 1));
+  const todayDay = Number(world.today.slice(8, 10));
+  const synced = world.lastSuccessfulSyncAt!.toISOString().slice(0, 10);
+  if (synced.slice(0, 7) !== world.today.slice(0, 7)) return null;
+  const dataDay = Math.min(Number(synced.slice(8, 10)), todayDay);
+  if (dataDay >= todayDay) return null;
+
+  const prefix = world.today.slice(0, 8);
+  const dated = (day: number) => `${prefix}${pad(day)}`;
+  const rent = (id: string, day: number, chargedAmount: number): OutlookRow => ({
+    id,
+    date: dated(day),
+    description: "דירה לדוגמה",
+    chargedAmount,
+    categoryId: "rent",
+    categoryType: "expense",
+    reconciliationRole: null,
+  });
+  const amount = int(50_000, 600_000) / 100;
+  const posted = rent("rent-posted", int(Math.max(1, dataDay - 6), dataDay), -amount);
+  const reversal = rent(
+    "rent-reversal",
+    int(dataDay + 1, Math.min(todayDay, Number(posted.date.slice(8, 10)) + 7)),
+    amount,
+  );
+  const again = rent("rent-again", int(dataDay + 1, todayDay), -amount);
+  const series = (expectedDate: string, postingIds: string[]): OutlookRecurringCharge => ({
+    id: "series-rent",
+    amount,
+    expectedDate,
+    arrived: true,
+    awaitingCategory: false,
+    cadence: "monthly",
+    postingIds,
+  });
+
+  const known = world.rows.filter((r) => r.date <= dated(dataDay) || r.date > world.today);
+  return [
+    { ...world, rows: [...known, posted], recurring: [series(posted.date, [posted.id])] },
+    {
+      ...world,
+      rows: [...known, posted, reversal, again],
+      recurring: [series(again.date, [posted.id, again.id])],
+    },
+  ];
+}
+
+describe("monthOutlook — a corrected recurring charge over random stale months", () => {
+  it("ends the month where the same charge posted once would", () => {
+    let compared = 0;
+    for (let seed = 1; seed <= 3000; seed++) {
+      const pair = correctedCharge(seed);
+      if (pair === null) continue;
+      const [once, corrected] = pair.map((input) => monthOutlook(input));
+      if (once.state !== "active" || corrected.state !== "active") continue;
+      if (once.projection === null || corrected.projection === null) continue;
+      compared += 1;
+      expect(agorot(corrected.projection.total), `seed ${seed}`).toBe(
+        agorot(once.projection.total),
+      );
+    }
+    expect(compared).toBeGreaterThan(1000);
   });
 });

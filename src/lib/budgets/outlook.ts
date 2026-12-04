@@ -88,6 +88,11 @@ export type MonthOutlookInput = {
    */
   historyCompleteSince: string | null;
   lastSuccessfulSyncAt: Date | null;
+  /**
+   * The latest of the connected institutions' latest successful syncs, where
+   * `lastSuccessfulSyncAt` is the oldest; null exactly when that is.
+   */
+  freshestSuccessfulSyncAt: Date | null;
   credentialCount: number;
   sync: { running: boolean; banksDone: number };
 };
@@ -149,11 +154,12 @@ export type MonthOutlook =
        */
       dataDay: number | null;
       /**
-       * Whether any of the month's rows through today count, any category
-       * type. Without a data day this tells "nothing synced" from a fresher
-       * institution's rows already in.
+       * Whether some connected institution's latest successful sync falls in
+       * the month (on the home calendar day). Without a data day this tells
+       * "nothing synced" from a fresher institution already in; rows can't,
+       * since a bank lists installments ahead.
        */
-      hasCountedRows: boolean;
+      anySyncedThisMonth: boolean;
       /** Null when history is thin. */
       projection: Projection | null;
       /**
@@ -340,24 +346,27 @@ function project(args: {
     dataDate ?? monthStart,
   );
 
-  // A series the data day saw arrive, due again today because its posting was
-  // reversed after it (#362): the base keeps that posting as it was on the data
-  // day, standing in for the charge the model would otherwise land, so its
-  // reversal must not lower the base as well. The floor lands it as due today.
-  const dueAgain = new Set(args.dueToday.map((c) => c.id));
-  const postedThen = new Set(
-    chargesAsOfDataDay
-      .filter((c) => c.arrived && dueAgain.has(c.id))
-      .flatMap((c) => c.postingIds ?? []),
-  );
-  const reversalsOfPostedThen = new Set(
-    [...reversalCredits(counted)]
-      .filter(([debit]) => postedThen.has(debit))
-      .map(([, credit]) => credit),
-  );
+  // A series the data day saw arrive, every posting it saw reversed since
+  // (#362): as of the data day it had arrived, so the model never lands it.
+  // One of those postings stays in the base as the charge's stand-in, so its
+  // reversal must not lower the base; the charge is then due again (the floor
+  // lands it) or posted again (a row the floor holds), and is counted once.
+  // Gated on the postings, not on today's due set: a charge reversed and
+  // posted again after the data day is not due, yet still needs its stand-in.
+  const reversedBy = reversalCredits(counted);
+  const dateById = new Map(counted.map((r) => [r.id, r.date]));
+  const standInReversals = new Set<string>();
+  for (const c of chargesAsOfDataDay) {
+    const seen = c.postingIds ?? [];
+    if (!c.arrived || seen.length === 0 || !seen.every((id) => reversedBy.has(id))) continue;
+    const credit = seen
+      .map((id) => reversedBy.get(id)!)
+      .find((id) => dataDate !== null && dateById.get(id)! > dataDate);
+    if (credit !== undefined) standInReversals.add(credit);
+  }
   const after = spendAfterDataDay(
     dailyNetExpense(
-      counted.filter((r) => !reversalsOfPostedThen.has(r.id)),
+      counted.filter((r) => !standInReversals.has(r.id)),
       dayOfMonth,
     ),
     daysWithData,
@@ -533,7 +542,9 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
     perDay: toAgorot(Math.max(0, remaining) / daysLeft),
     overBy: remaining < 0 ? toAgorot(-remaining) : null,
     dataDay,
-    hasCountedRows: counted.length > 0,
+    anySyncedThisMonth:
+      input.freshestSuccessfulSyncAt !== null &&
+      israelCalendarDay(input.freshestSuccessfulSyncAt) >= isoDay(month, 1),
     projection: projected?.projection ?? null,
     crossingDate: projected
       ? crossingDateOf(projected.projection.projected, remaining, target, month, dataDay)

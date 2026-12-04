@@ -53,14 +53,14 @@ export type PaceLine =
 /**
  * The line under the hero's figure. With no data day the oldest institution's
  * sync predates the month, so a per-day figure would treat its passed days as
- * free: the line says so instead (#365), naming a partial month when fresher
- * institutions' rows are already in (#373). Over target, the overage is the
+ * free: the line says so instead (#365), naming a partial month when a
+ * fresher institution has synced it (#373). Over target, the overage is the
  * news either way.
  */
 export function paceLine(o: ActiveOutlook, month: HomeMonth): PaceLine {
   if (o.overBy !== null) return { kind: "over" };
   if (o.dataDay === null) {
-    const text = o.hasCountedRows
+    const text = o.anySyncedThisMonth
       ? `חלק מהחשבונות עוד לא סונכרנו מ${monthName(month)}`
       : `עוד לא סונכרנו תנועות מ${monthName(month)}`;
     return { kind: "unsynced", text };

@@ -29,7 +29,7 @@ function active(over: Partial<ActiveOutlook> = {}): ActiveOutlook {
     perDay: 144.44,
     overBy: null,
     dataDay: 4,
-    hasCountedRows: true,
+    anySyncedThisMonth: true,
     projection: {
       total: 5320,
       actual: [200, 450, 700, 900],
@@ -545,6 +545,7 @@ describe("forecast words beside the hero on a stale data day (#373)", () => {
       history: [3, 4, 5].map((month) => ({ month: { year: 2026, month }, expenses: 4200 })),
       historyCompleteSince: "2025-06-01",
       lastSuccessfulSyncAt: new Date("2026-06-15T06:00:00Z"),
+      freshestSuccessfulSyncAt: new Date("2026-06-17T06:00:00Z"),
       credentialCount: 2,
       sync: { running: false, banksDone: 0 },
     });
