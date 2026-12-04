@@ -198,6 +198,10 @@ export function hasOutlookMonthStarted(month: YearMonth, now: Date): boolean {
 
 const dayOf = (isoDate: string): number => Number(isoDate.slice(8, 10));
 
+/** Date, then id: the month read carries no ORDER BY, so input order is not stable. */
+const earlierRow = (a: OutlookRow, b: OutlookRow): number =>
+  a.date.localeCompare(b.date) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
 function monthKey(month: YearMonth): string {
   return `${month.year}-${String(month.month).padStart(2, "0")}`;
 }
@@ -353,16 +357,21 @@ function project(args: {
   // lands it) or posted again (a row the floor holds), and is counted once.
   // Gated on the postings, not on today's due set: a charge reversed and
   // posted again after the data day is not due, yet still needs its stand-in.
+  // Of postings in different amounts the one nearest the series amount stands
+  // in (equally near: the earlier), so the base never hangs on posting order.
   const reversedBy = reversalCredits(counted);
-  const dateById = new Map(counted.map((r) => [r.id, r.date]));
+  const rowById = new Map(counted.map((r) => [r.id, r]));
   const standInReversals = new Set<string>();
   for (const c of chargesAsOfDataDay) {
     const seen = c.postingIds ?? [];
     if (!c.arrived || seen.length === 0 || !seen.every((id) => reversedBy.has(id))) continue;
-    const credit = seen
-      .map((id) => reversedBy.get(id)!)
-      .find((id) => dataDate !== null && dateById.get(id)! > dataDate);
-    if (credit !== undefined) standInReversals.add(credit);
+    const gap = (id: string) =>
+      Math.abs(toAgorot(outflowContribution(rowById.get(id)!.chargedAmount) - c.amount));
+    const standIn = seen
+      .filter((id) => dataDate !== null && rowById.get(reversedBy.get(id)!)!.date > dataDate)
+      .sort((a, b) => gap(a) - gap(b) || earlierRow(rowById.get(a)!, rowById.get(b)!))
+      .at(0);
+    if (standIn !== undefined) standInReversals.add(reversedBy.get(standIn)!);
   }
   const after = spendAfterDataDay(
     dailyNetExpense(

@@ -50,6 +50,7 @@ function sources(overrides: Partial<InsightSources> = {}): InsightSources {
     month: { year: 2026, month: 3 },
     today: "2026-03-15",
     rows: { month: [], previous: [], beforePrevious: [] },
+    reversalMarginRows: [],
     categories,
     balances: [],
     attention: { uncategorized: 0, needsReview: 0 },
@@ -292,6 +293,68 @@ describe("buildInsightFacts", () => {
         expect(
           cardOf([charge, row("2026-03-06", 4000, "super"), row("2026-03-09", -800, "super")]),
         ).toMatchObject({ transactionId: charge.id, amount: 4000 });
+      });
+    });
+
+    describe("across the month boundary", () => {
+      // March 2026 judged closed in April; invented figures.
+      const closedMarch = (
+        month: InsightTransactionRow[],
+        reversalMarginRows: InsightTransactionRow[],
+        today = "2026-04-05",
+      ) =>
+        buildInsightFacts(
+          sources({
+            today,
+            rows: { month, previous: [], beforePrevious: [] },
+            reversalMarginRows,
+          }),
+        );
+
+      it("never names a charge reversed in the next month's first days, which the month still books", () => {
+        const reversedLater = row("2026-03-28", -4000, "car");
+        const kept = row("2026-03-10", -800, "super");
+        const facts = closedMarch(
+          [row("2026-03-01", 9000, "salary"), reversedLater, kept],
+          [row("2026-04-02", 4000, "car")],
+        );
+        expect(facts.biggestExpense).toMatchObject({ transactionId: kept.id, amount: 800 });
+        expect(facts.recap).toMatchObject({ expenses: 4800 });
+      });
+
+      it("still names it while that credit is dated after today", () => {
+        const listedAhead = row("2026-03-28", -4000, "car");
+        const facts = closedMarch([listedAhead], [row("2026-04-03", 4000, "car")], "2026-04-02");
+        expect(facts.biggestExpense).toMatchObject({ transactionId: listedAhead.id });
+      });
+
+      it("never names a row from beyond the month", () => {
+        const kept = row("2026-03-10", -800, "super");
+        const facts = closedMarch(
+          [kept],
+          [row("2026-02-27", -9000, "car"), row("2026-04-03", -9000, "car")],
+        );
+        expect(facts.biggestExpense).toMatchObject({ transactionId: kept.id });
+        expect(facts.recap).toMatchObject({ expenses: 800 });
+      });
+
+      it("leaves the month's charge standing when the month's credit reversed one from the month before", () => {
+        // The 2nd's credit can only reverse a debit on or before it: February's.
+        const charge = row("2026-03-05", -4000, "car");
+        const facts = closedMarch(
+          [row("2026-03-02", 4000, "car"), charge],
+          [row("2026-02-26", -4000, "car")],
+        );
+        expect(facts.biggestExpense).toMatchObject({ transactionId: charge.id });
+      });
+
+      it("ignores a settlement lump among the margin rows", () => {
+        const charge = row("2026-03-28", -4000, "car");
+        const facts = closedMarch(
+          [charge],
+          [row("2026-04-02", 4000, "car", { reconciliationRole: "settlement_lump" })],
+        );
+        expect(facts.biggestExpense).toMatchObject({ transactionId: charge.id });
       });
     });
 
