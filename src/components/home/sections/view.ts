@@ -68,8 +68,11 @@ export function attentionItems(counts: AttentionCounts): AttentionItem[] {
 /** One `/api/recurring-upcoming` charge, as the shared "due this month" rule listed it. */
 export type UpcomingCharge = RecurringListedCharge;
 
-/** `/api/recurring-upcoming`: the month outlook's due charges, then the rest of the horizon. */
-export type UpcomingForecast = { thisMonth: RecurringGroup; later: RecurringGroup };
+/**
+ * `/api/recurring-upcoming`: the month outlook's due charges, then the rest of
+ * the horizon, and the home calendar day (YYYY-MM-DD) they were judged on.
+ */
+export type UpcomingForecast = { today: string; thisMonth: RecurringGroup; later: RecurringGroup };
 
 /** Rows the section shows across both groups before the rest fold into "more". */
 export const UPCOMING_SHOWN = 5;
@@ -77,7 +80,9 @@ export const UPCOMING_SHOWN = 5;
 export type UpcomingWhen =
   | { kind: "late" }
   | { kind: "awaiting-category" }
-  | { kind: "on"; inDays: number };
+  | { kind: "on"; inDays: number }
+  /** The list was judged on another day than the screen's: its plain date. */
+  | { kind: "date" };
 
 const MS_PER_DAY = 86_400_000;
 
@@ -99,8 +104,8 @@ export function upcomingWhen(charge: UpcomingCharge, today: string): UpcomingWhe
 
 /**
  * A charge's day in words up to a week ahead (Hebrew has a dual for two days);
- * null otherwise, including a day already passed (the list was judged before
- * midnight), where the date itself reads better.
+ * null otherwise, including a day already passed, where the date itself reads
+ * better.
  */
 export function relativeDayLabel(inDays: number): string | null {
   if (inDays < 0) return null;
@@ -138,11 +143,23 @@ const GROUP_LABEL: Record<UpcomingGroupView["key"], string> = {
  * lead) and its full count and subtotal. One cap covers both groups, filled
  * this month first but always leaving "בהמשך" a row, so no group shows a
  * heading without one; the hidden rows fold into the one "more" link.
+ *
+ * Days count from the forecast's own `today`, the day its late verdicts were
+ * judged on, and only while `screenDay` (the home calendar day on the screen's
+ * clock) is that day. On a tab left open past midnight the two differ and each
+ * row shows its plain date; late stays the rule's verdict (#376). The section
+ * is not re-read at midnight instead: re-reading it alone would split it from
+ * the hero's קבועים and the attention count, which agree with it (#353).
  */
 export function upcomingGroups(
   forecast: UpcomingForecast,
-  today: string,
+  screenDay: string,
 ): { groups: UpcomingGroupView[]; hidden: number } {
+  const onJudgedDay = forecast.today === screenDay;
+  const when = (charge: UpcomingCharge): UpcomingWhen => {
+    const judged = upcomingWhen(charge, forecast.today);
+    return judged.kind === "on" && !onJudgedDay ? { kind: "date" } : judged;
+  };
   const laterRoom = Math.min(1, forecast.later.charges.length);
   const thisMonthShown = Math.min(forecast.thisMonth.charges.length, UPCOMING_SHOWN - laterRoom);
   const shownCount = {
@@ -163,7 +180,7 @@ export function upcomingGroups(
       label: GROUP_LABEL[key],
       count: group.charges.length,
       total: group.total,
-      rows: shown.map((c) => ({ ...c, when: upcomingWhen(c, today) })),
+      rows: shown.map((c) => ({ ...c, when: when(c) })),
     });
   }
   return { groups, hidden };

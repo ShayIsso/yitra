@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { israelCalendarDay, monthFullySynced } from "@/lib/calendar";
+import {
+  dayAtUtcMidnight,
+  israelCalendarDay,
+  israelDayAtUtcMidnight,
+  monthFullySynced,
+} from "@/lib/calendar";
 
 describe("israelCalendarDay", () => {
   it("is already the next day in Israel while UTC is still on the previous one", () => {
@@ -9,6 +14,32 @@ describe("israelCalendarDay", () => {
   it("follows Israel's winter offset too", () => {
     expect(israelCalendarDay(new Date("2026-12-31T21:59:00Z"))).toBe("2026-12-31");
     expect(israelCalendarDay(new Date("2026-12-31T22:00:00Z"))).toBe("2027-01-01");
+  });
+});
+
+describe("dayAtUtcMidnight", () => {
+  it("is the calendar day's UTC midnight", () => {
+    expect(dayAtUtcMidnight("2026-12-07").toISOString()).toBe("2026-12-07T00:00:00.000Z");
+  });
+});
+
+describe("israelDayAtUtcMidnight", () => {
+  it("is the new Israel day at 00:30 on the summer offset, while UTC is still on the previous one", () => {
+    expect(israelDayAtUtcMidnight(new Date("2026-07-05T21:30:00Z")).toISOString()).toBe(
+      "2026-07-06T00:00:00.000Z",
+    );
+  });
+
+  it("is the new Israel day at 00:30 on the winter offset", () => {
+    expect(israelDayAtUtcMidnight(new Date("2026-12-05T22:30:00Z")).toISOString()).toBe(
+      "2026-12-06T00:00:00.000Z",
+    );
+  });
+
+  it("is the same day late in the Israel evening", () => {
+    expect(israelDayAtUtcMidnight(new Date("2026-12-05T21:30:00Z")).toISOString()).toBe(
+      "2026-12-05T00:00:00.000Z",
+    );
   });
 });
 

@@ -1,18 +1,11 @@
 export const dynamic = "force-dynamic";
 
-import {
-  detectPriceChanges,
-  detectMissedPayments,
-  detectNewlyDetected,
-  detectDormant,
-  drizzleRecurringStore,
-  projectSeries,
-} from "@/lib/recurring-detection";
+import { assessSeries, drizzleRecurringStore } from "@/lib/recurring-detection";
 import { getAssignableCategories } from "@/lib/categories";
 import type { Category } from "@/lib/categories";
 import { SubscriptionsHeader } from "./header";
 import { SubscriptionsLoadError } from "./load-error";
-import { toSubscriptionRow, type AnomalyAlerts, type SubscriptionRow } from "./rows";
+import { toSubscriptionRows, type AnomalyAlerts, type SubscriptionRow } from "./rows";
 import { SubscriptionsView } from "./subscriptions-view";
 
 async function loadSubscriptions(): Promise<{
@@ -26,21 +19,12 @@ async function loadSubscriptions(): Promise<{
     drizzleRecurringStore.getTransactionsForDetection(),
   ]);
 
-  // Pass today once so the pure detectors and the row view agree on "now".
-  const today = new Date();
-  const projections = projectSeries(patterns, recentTxns, today);
-  const subscriptions = patterns.map((pattern, i) =>
-    toSubscriptionRow(pattern, projections[i], today),
-  );
-
+  // The attention anomaly count folds this same assessment, so its number is
+  // this page's alert list.
+  const assessment = assessSeries(patterns, recentTxns, new Date());
   return {
-    subscriptions,
-    alerts: {
-      priceChanges: detectPriceChanges(patterns, recentTxns),
-      missedPayments: detectMissedPayments(patterns, recentTxns, today),
-      newlyDetected: detectNewlyDetected(patterns, recentTxns),
-      dormant: detectDormant(patterns, recentTxns, today),
-    },
+    subscriptions: toSubscriptionRows(patterns, assessment),
+    alerts: assessment.alerts,
   };
 }
 
