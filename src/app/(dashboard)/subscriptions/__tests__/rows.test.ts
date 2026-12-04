@@ -14,7 +14,7 @@ import {
   type SubscriptionRow,
 } from "../rows";
 
-const TODAY = new Date("2026-03-15T00:00:00.000Z");
+const TODAY = new Date("2026-03-15T10:30:00.000Z");
 
 function pattern(overrides: Partial<PersistedRecurringPattern> = {}): PersistedRecurringPattern {
   return {

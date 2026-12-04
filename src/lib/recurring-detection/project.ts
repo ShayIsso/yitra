@@ -126,7 +126,9 @@ function toUtcMidnight(isoDate: string): Date {
  * one entry per input pattern, in input order, so callers can zip the two lists.
  *
  * Comparison uses UTC integer day-floor arithmetic, mirroring the `datesWithin`
- * semantics in src/lib/transaction-matching/dates.ts.
+ * semantics in src/lib/transaction-matching/dates.ts. So `today` should be the
+ * `home calendar day` at UTC midnight (`israelDayAtUtcMidnight`): a raw instant
+ * floors onto its UTC day, a day behind for the first hours of each Israel day.
  */
 export function projectSeries(
   patterns: PersistedRecurringPattern[],

@@ -27,8 +27,7 @@ async function loadSubscriptions(): Promise<{
     drizzleRecurringStore.getTransactionsForDetection(),
   ]);
 
-  // One day for the pure detectors and the row view, the Israel calendar day:
-  // the UTC day would still be yesterday for the first hours of each local day.
+  // One day for the pure detectors and the row view: the `home calendar day`.
   const today = israelDayAtUtcMidnight(new Date());
   const projections = projectSeries(patterns, recentTxns, today);
   const subscriptions = patterns.map((pattern, i) =>

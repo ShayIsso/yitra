@@ -50,8 +50,8 @@ const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 
 /**
  * One table row from a persisted pattern and its projection. `today` is the
- * day the projection was computed on, the Israel calendar day at UTC midnight
- * (`israelDayAtUtcMidnight`), so the day counts here agree with the
+ * one the projection was computed on: the `home calendar day` at UTC midnight
+ * (`israelDayAtUtcMidnight`), so the days counted here agree with the
  * projection's own silence.
  */
 export function toSubscriptionRow(
@@ -71,7 +71,10 @@ export function toSubscriptionRow(
       silenceDays: evidence.silenceDays,
     };
   } else {
-    const daysUntil = Math.round((evidence.projectedDate.getTime() - today.getTime()) / MS_PER_DAY);
+    // The ceiling mirrors the projection's floored silence, so days left is
+    // always the cadence interval minus the silence (0 = due today).
+    const daysUntil =
+      Math.ceil((evidence.projectedDate.getTime() - today.getTime()) / MS_PER_DAY) || 0;
     const projectedDate = isoDate(evidence.projectedDate);
     const lastChargeDate = isoDate(evidence.lastObservedChargeDate);
     liveness =

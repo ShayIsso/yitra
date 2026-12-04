@@ -7,10 +7,8 @@ import { israelCalendarDay } from "@/lib/calendar";
  * recurring charges still due this month, exactly the month outlook's, and
  * the other live series' next charges within ADR-0012's 31-day horizon. Both
  * come from the one "due this month" rule, judged on liveness evidence, never
- * on the stored `next_expected_date`.
- *
- * `today` is the day the rule judged on, so the section dates "היום" / "מחר"
- * from the same day as its late verdicts, not from the client's clock (#376).
+ * on the stored `next_expected_date`. `today` is the day it judged them on
+ * (see `upcomingGroups`).
  */
 export async function GET() {
   const now = new Date();

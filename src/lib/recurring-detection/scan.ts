@@ -106,7 +106,7 @@ export async function runDetection(store: RecurringStore): Promise<void> {
 /**
  * DB-backed total anomaly count for the dashboard's attention feeder (#196).
  * Runs the same four detector calls the subscriptions page renders from, on
- * the same Israel calendar day, then folds them with `countAnomalyAlerts` — so
+ * the same `home calendar day`, then folds them with `countAnomalyAlerts` — so
  * the dashboard's number and that page's alert list are always in agreement.
  * `store` defaults to the Drizzle implementation; tests inject a fake to stay
  * DB-free.
