@@ -53,7 +53,7 @@ const isCategorizedExpense = (r: ReversalRow) =>
   r.categoryType === "expense" && r.categoryId !== null;
 
 /** Date, then id: the month reads carry no ORDER BY, so input order is not stable. */
-const byDateThenId = (a: ReversalRow, b: ReversalRow) =>
+export const byDateThenId = (a: { id: string; date: string }, b: { id: string; date: string }) =>
   a.date.localeCompare(b.date) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**

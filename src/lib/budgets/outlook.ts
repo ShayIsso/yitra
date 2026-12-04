@@ -18,6 +18,7 @@
  * a row beside a same-looking one is a repeat purchase.
  */
 import {
+  byDateThenId,
   computeMonthlySummary,
   outflowContribution,
   reversalCredits,
@@ -198,10 +199,6 @@ export function hasOutlookMonthStarted(month: YearMonth, now: Date): boolean {
 
 const dayOf = (isoDate: string): number => Number(isoDate.slice(8, 10));
 
-/** Date, then id: the month read carries no ORDER BY, so input order is not stable. */
-const earlierRow = (a: OutlookRow, b: OutlookRow): number =>
-  a.date.localeCompare(b.date) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-
 function monthKey(month: YearMonth): string {
   return `${month.year}-${String(month.month).padStart(2, "0")}`;
 }
@@ -311,6 +308,26 @@ function spendAfterDataDay(daily: readonly number[], dataDay: number) {
 }
 
 /**
+ * Of a series' postings the data day saw, every one reversed since, the one
+ * that stays in the base as its stand-in: among those reversed after the data
+ * day, the one nearest the series amount (equally near: the earlier), so the
+ * base never hangs on which posted first. None when every reversal is dated
+ * on or before the data day.
+ */
+function standInPosting<P extends { row: OutlookRow; reversal: OutlookRow }>(
+  postings: readonly P[],
+  seriesAmount: number,
+  dataDate: string,
+): P | undefined {
+  const gap = ({ row }: P) =>
+    Math.abs(toAgorot(outflowContribution(row.chargedAmount) - seriesAmount));
+  return postings
+    .filter(({ reversal }) => reversal.date > dataDate)
+    .sort((a, b) => gap(a) - gap(b) || byDateThenId(a.row, b.row))
+    .at(0);
+}
+
+/**
  * The projection stands on the data day (CONTEXT.md "data day"): this month's
  * pace and the recurring charges still to land are judged on the rows through
  * it, and the path runs on from what had been spent by then. Days after it
@@ -357,21 +374,20 @@ function project(args: {
   // lands it) or posted again (a row the floor holds), and is counted once.
   // Gated on the postings, not on today's due set: a charge reversed and
   // posted again after the data day is not due, yet still needs its stand-in.
-  // Of postings in different amounts the one nearest the series amount stands
-  // in (equally near: the earlier), so the base never hangs on posting order.
-  const reversedBy = reversalCredits(counted);
-  const rowById = new Map(counted.map((r) => [r.id, r]));
   const standInReversals = new Set<string>();
-  for (const c of chargesAsOfDataDay) {
-    const seen = c.postingIds ?? [];
-    if (!c.arrived || seen.length === 0 || !seen.every((id) => reversedBy.has(id))) continue;
-    const gap = (id: string) =>
-      Math.abs(toAgorot(outflowContribution(rowById.get(id)!.chargedAmount) - c.amount));
-    const standIn = seen
-      .filter((id) => dataDate !== null && rowById.get(reversedBy.get(id)!)!.date > dataDate)
-      .sort((a, b) => gap(a) - gap(b) || earlierRow(rowById.get(a)!, rowById.get(b)!))
-      .at(0);
-    if (standIn !== undefined) standInReversals.add(reversedBy.get(standIn)!);
+  if (dataDate !== null) {
+    const reversedBy = reversalCredits(counted);
+    const rowById = new Map(counted.map((r) => [r.id, r]));
+    for (const c of chargesAsOfDataDay) {
+      const seen = c.postingIds ?? [];
+      if (!c.arrived || seen.length === 0 || !seen.every((id) => reversedBy.has(id))) continue;
+      const postings = seen.map((id) => ({
+        row: rowById.get(id)!,
+        reversal: rowById.get(reversedBy.get(id)!)!,
+      }));
+      const standIn = standInPosting(postings, c.amount, dataDate);
+      if (standIn) standInReversals.add(standIn.reversal.id);
+    }
   }
   const after = spendAfterDataDay(
     dailyNetExpense(
