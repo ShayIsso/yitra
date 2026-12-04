@@ -207,6 +207,112 @@ describe("recurringDueThisMonth", () => {
     expect([charges, due.charges, later.charges]).toEqual([[], [], []]);
   });
 
+  describe("a charge on its month's last day stays due on the last day (#383)", () => {
+    /** One live series last charged on the final date, viewed early in `month`. */
+    const dueDateOf = (
+      cadence: "monthly" | "quarterly" | "annual",
+      chargeDates: string[],
+      month: { year: number; month: number },
+      today = `${month.year}-${String(month.month).padStart(2, "0")}-01`,
+    ) => {
+      const world: RecurringWorld = {
+        month,
+        today,
+        now: new Date(`${today}T09:00:00Z`),
+        patterns: [series("Invented Bill", cadence)],
+        rows: chargeDates.map((date) => debit("Invented Bill", date, 100)),
+      };
+      return listed(ruleOf(world).due);
+    };
+    const due = (date: string, late = false) => [
+      { id: "series-Invented Bill", date, late, awaitingCategory: false },
+    ];
+
+    it("moves a last charge on Feb 28 of a non-leap year to Mar 31", () => {
+      expect(
+        dueDateOf("monthly", ["2026-12-28", "2027-01-28", "2027-02-28"], { year: 2027, month: 3 }),
+      ).toEqual(due("2027-03-31"));
+    });
+
+    it("reads only the last charge: Dec 30, Jan 30, Feb 28 is still due Mar 31", () => {
+      expect(
+        dueDateOf("monthly", ["2025-12-30", "2026-01-30", "2026-02-28"], { year: 2026, month: 3 }),
+      ).toEqual(due("2026-03-31"));
+    });
+
+    it("moves a last charge on Jan 31 to Feb 28", () => {
+      expect(
+        dueDateOf("monthly", ["2025-11-30", "2025-12-31", "2026-01-31"], { year: 2026, month: 2 }),
+      ).toEqual(due("2026-02-28"));
+    });
+
+    it("moves a last charge on Apr 30 to May 31", () => {
+      expect(
+        dueDateOf("monthly", ["2026-02-28", "2026-03-31", "2026-04-30"], { year: 2026, month: 5 }),
+      ).toEqual(due("2026-05-31"));
+    });
+
+    it("keeps the plain clamp for a day that isn't its month's last: Jan 30 to Feb 28", () => {
+      expect(
+        dueDateOf("monthly", ["2025-11-30", "2025-12-30", "2026-01-30"], { year: 2026, month: 2 }),
+      ).toEqual(due("2026-02-28"));
+    });
+
+    it("keeps the plain day for a day that isn't its month's last: Mar 30 to Apr 30, May 30 to Jun 30", () => {
+      expect(
+        dueDateOf("monthly", ["2026-01-30", "2026-02-28", "2026-03-30"], { year: 2026, month: 4 }),
+      ).toEqual(due("2026-04-30"));
+      expect(
+        dueDateOf("monthly", ["2026-03-30", "2026-04-29", "2026-05-30"], { year: 2026, month: 6 }),
+      ).toEqual(due("2026-06-30"));
+    });
+
+    it("in a leap year, moves Feb 28 to Mar 28 and Feb 29 to Mar 31", () => {
+      expect(
+        dueDateOf("monthly", ["2027-12-28", "2028-01-28", "2028-02-28"], { year: 2028, month: 3 }),
+      ).toEqual(due("2028-03-28"));
+      expect(
+        dueDateOf("monthly", ["2027-12-31", "2028-01-31", "2028-02-29"], { year: 2028, month: 3 }),
+      ).toEqual(due("2028-03-31"));
+    });
+
+    it("moves a quarterly month-end charge to the target month's last day", () => {
+      expect(
+        dueDateOf("quarterly", ["2026-05-31", "2026-08-31", "2026-11-30"], {
+          year: 2027,
+          month: 2,
+        }),
+      ).toEqual(due("2027-02-28"));
+      expect(
+        dueDateOf("quarterly", ["2027-05-31", "2027-08-31", "2027-11-30"], {
+          year: 2028,
+          month: 2,
+        }),
+      ).toEqual(due("2028-02-29"));
+      expect(
+        dueDateOf("quarterly", ["2025-10-31", "2026-01-31", "2026-04-30"], {
+          year: 2026,
+          month: 7,
+        }),
+      ).toEqual(due("2026-07-31"));
+    });
+
+    it("moves an annual month-end charge to the target month's last day", () => {
+      expect(
+        dueDateOf("annual", ["2026-02-28", "2027-02-28", "2028-02-29"], { year: 2029, month: 2 }),
+      ).toEqual(due("2029-02-28"));
+      expect(
+        dueDateOf("annual", ["2025-02-28", "2026-02-28", "2027-02-28"], { year: 2028, month: 2 }),
+      ).toEqual(due("2028-02-29"));
+    });
+
+    it("is not late before the month's end when the last charge was a clamped Feb 28", () => {
+      expect(
+        dueDateOf("monthly", ["2026-01-28", "2026-02-28"], { year: 2026, month: 3 }, "2026-03-30"),
+      ).toEqual(due("2026-03-31"));
+    });
+  });
+
   it("judges silence on the given day: the death threshold is crossed at day 45", () => {
     // Last charged Apr 17: 44 days of silence on May 31, 45 on June 1.
     const world = (today: string, month: { year: number; month: number }): RecurringWorld => ({

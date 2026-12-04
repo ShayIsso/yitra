@@ -55,11 +55,18 @@ const CADENCE_MONTHS: Record<Cadence, number> = { monthly: 1, quarterly: 3, annu
 
 const MS_PER_DAY = 86_400_000;
 
-/** `isoDate` plus whole calendar months, the day clamped to the target month's length. */
+/**
+ * `isoDate` plus whole calendar months, the day clamped to the target month's
+ * length. A month's last day goes to the target month's last day: it may
+ * itself be a clamped day (Jan 31 → Feb 28), and carrying the 28 forward would
+ * read a month-end biller late on Mar 29 (#383). Only the date given is read;
+ * recovering the anchor day from earlier charges is #381's question.
+ */
 function addCalendarMonths(isoDate: string, months: number): string {
   const [y, m, d] = isoDate.split("-").map(Number);
   const index = y * 12 + (m - 1) + months;
   const { to } = monthDateRange(Math.floor(index / 12), (index % 12) + 1);
+  if (isoDate === monthDateRange(y, m).to) return to;
   const day = Math.min(d, Number(to.slice(8, 10)));
   return `${to.slice(0, 8)}${String(day).padStart(2, "0")}`;
 }
@@ -171,7 +178,8 @@ type SeriesMonth = {
  * posted this month through today goes along as its postings, so the verdict
  * can tell a `reversed posting` from an arrival. With no charge this month it
  * is due on its calendar due date: the last charge plus the cadence in
- * calendar months, the day clamped to the month's length. ADR-0012's
+ * calendar months, the day clamped to the month's length (a last charge on its
+ * month's last day is due on the target month's last day). ADR-0012's
  * day-interval projection drifts across month ends (a charge on Jan 31
  * projects to Mar 2, one on the 1st of a 31-day month onto the 31st), so it
  * only dates a charge beyond the month.
