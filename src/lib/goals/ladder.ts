@@ -152,20 +152,25 @@ export function buildGoalLadder(input: {
   goals: LadderGoal[];
   /** The oldest of the connected institutions' latest successful syncs (CONTEXT.md "fully synced"). */
   oldestSync: Date | null;
-}): LadderDistribution {
+}): LadderDistribution & {
+  /** The month the pace verdicts judge, the one a `withheld` verdict waits on. */
+  lastEndedMonth: YearMonth;
+} {
   const { trackingSince, currentMonth, monthly, goals, oldestSync } = input;
-  const lastEnded = previousMonth(currentMonth);
-  const lastEndedSynced = monthFullySynced(oldestSync, lastEnded);
+  const lastEndedMonth = previousMonth(currentMonth);
+  const lastEndedSynced = monthFullySynced(oldestSync, lastEndedMonth);
   if (!trackingSince) {
-    return distributeLadder(0, goals, currentMonth, lastEndedSynced ? 0 : null);
+    const distribution = distributeLadder(0, goals, currentMonth, lastEndedSynced ? 0 : null);
+    return { ...distribution, lastEndedMonth };
   }
 
   // An empty window (tracking starts this month) pools 0: no special case, so
   // it reads like the no-tracking path above (#382 amendment).
-  return distributeLadder(
+  const distribution = distributeLadder(
     computeSavingsPool(trackingSince, currentMonth, monthly),
     goals,
     currentMonth,
-    lastEndedSynced ? computeSavingsPool(trackingSince, lastEnded, monthly) : null,
+    lastEndedSynced ? computeSavingsPool(trackingSince, lastEndedMonth, monthly) : null,
   );
+  return { ...distribution, lastEndedMonth };
 }

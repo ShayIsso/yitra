@@ -481,6 +481,17 @@ describe("buildGoalLadder — verdict withheld until the last ended month is ful
     );
   });
 
+  it("names the month it judged: the one before the current month, across the year", () => {
+    const ladder = buildGoalLadder({
+      trackingSince: start,
+      currentMonth: ym(2027, 1),
+      monthly: [],
+      goals: [savingsGoal()],
+      oldestSync: null,
+    });
+    expect(ladder.lastEndedMonth).toEqual(ym(2026, 12));
+  });
+
   it("withholds the verdict with no successful sync at all", () => {
     expect(ladderOn("2026-10-01", null, "2026-09-30").paceVerdict).toBe("withheld");
   });

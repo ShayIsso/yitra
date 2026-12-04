@@ -8,7 +8,7 @@
 import { db } from "@/db";
 import { transactions, categories } from "@/db/schema";
 import { and, gte, lte, eq } from "drizzle-orm";
-import { previousMonth, type AnalyticsTransaction } from "@/lib/analytics";
+import type { AnalyticsTransaction } from "@/lib/analytics";
 import {
   createGoalWithStore,
   updateGoalWithStore,
@@ -140,17 +140,17 @@ export async function getGoalLadder(now: Date = new Date()): Promise<GoalLadder>
   const active = all.filter((g) => g.archivedAt == null).sort((a, b) => a.priority - b.priority);
   const trackingSinceMonth = await drizzleGoalStore.getTrackingSinceMonth();
   const currentMonth = monthOfCalendarDay(israelCalendarDay(now));
-  const lastEndedMonth = previousMonth(currentMonth);
-
-  if (active.length === 0) {
-    return { trackingSinceMonth, lastEndedMonth, pool: 0, surplus: 0, rungs: [] };
-  }
-
   const trackingSince = trackingSinceMonth ? parseYearMonth(trackingSinceMonth) : null;
-  const [monthly, oldestSync] = await Promise.all([
-    trackingSince ? loadMonthlyTransactions(trackingSince, currentMonth) : [],
-    getOldestSuccessfulSync(),
-  ]);
+
+  // With no active goal there is nothing to fill or judge: its pool is 0
+  // without reading the months or the syncs.
+  const [monthly, oldestSync] =
+    active.length === 0
+      ? [[], null]
+      : await Promise.all([
+          trackingSince ? loadMonthlyTransactions(trackingSince, currentMonth) : [],
+          getOldestSuccessfulSync(),
+        ]);
 
   const ladderGoals: LadderGoal[] = active.map((g) => ({
     id: g.id,
@@ -171,7 +171,7 @@ export async function getGoalLadder(now: Date = new Date()): Promise<GoalLadder>
 
   return {
     trackingSinceMonth,
-    lastEndedMonth,
+    lastEndedMonth: distribution.lastEndedMonth,
     pool: distribution.pool,
     surplus: distribution.surplus,
     rungs: distribution.rungs.map((rung) => ({ ...rung, goal: byId.get(rung.id)! })),
