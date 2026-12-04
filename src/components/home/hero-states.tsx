@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { syncDayLabel } from "./freshness";
 import { monthName, type HomeMonth } from "./month";
 import {
+  closedNote,
   closedVerdict,
   equationTerms,
   paceLine,
@@ -397,6 +398,7 @@ export function ClosedBody({
   nowMs: number;
 }) {
   const empty = closedVerdict(outlook).balance === "empty";
+  const note = closedNote(outlook, month);
   return (
     <div className="flex flex-col">
       <Label>{`סיכום ${monthName(month)}`}</Label>
@@ -408,6 +410,7 @@ export function ClosedBody({
           <HeroAmount amount={outlook.expenses} />
         </p>
       )}
+      {note !== null && <p className="text-hero-muted text-body mt-1 text-pretty">{note}</p>}
       <AsOf asOf={outlook.asOf} nowMs={nowMs} />
     </div>
   );

@@ -1,4 +1,6 @@
 import type { MonthOutlook } from "@/lib/budgets";
+import { israelCalendarDay } from "@/lib/calendar";
+import { monthKey } from "@/components/reports/format";
 import { monthName, type HomeMonth } from "./month";
 
 /**
@@ -85,4 +87,16 @@ export function equationTerms(o: ActiveOutlook): EquationTerm[] {
     },
     { term: "remaining", amount: o.remaining },
   ];
+}
+
+/**
+ * The closed month's "may be incomplete" line (#380), or null. Whether it
+ * shows is the outlook's verdict; the "as of" line right under it names the
+ * sync's date. A sync before the month began may be missing any of it, not
+ * just its last days.
+ */
+export function closedNote(o: ClosedOutlook, month: HomeMonth): string | null {
+  if (!o.mayBeIncomplete) return null;
+  const syncedBefore = israelCalendarDay(new Date(o.asOf)).slice(0, 7) < monthKey(month);
+  return `ייתכן שחסרות תנועות מ${syncedBefore ? "" : "סוף "}${monthName(month)}`;
 }

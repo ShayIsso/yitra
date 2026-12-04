@@ -24,7 +24,7 @@ import {
   toAgorot,
 } from "@/lib/analytics";
 import { isMonthHistoryComplete } from "@/lib/analytics/history-coverage";
-import { israelCalendarDay } from "@/lib/calendar";
+import { israelCalendarDay, monthFullySynced } from "@/lib/calendar";
 import { isMonthClosed, monthElapsed, type YearMonth } from "./pace";
 import { countedRows, type OutlookRow } from "./outlook-rows";
 import {
@@ -186,6 +186,11 @@ export type MonthOutlook =
       /** A closed month still stands on the last sync: its rows can arrive days late. */
       asOf: Date;
       stale: boolean;
+      /**
+       * `asOf` falls on or before the month's last day (Israel calendar day,
+       * `monthFullySynced`): its last days, or late postings, may be missing.
+       */
+      mayBeIncomplete: boolean;
     };
 
 /**
@@ -484,6 +489,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
         target !== null && summary.expenses > target ? toAgorot(summary.expenses - target) : null,
       asOf,
       stale,
+      mayBeIncomplete: !monthFullySynced(asOf, month),
     };
   }
 

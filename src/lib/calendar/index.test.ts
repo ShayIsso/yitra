@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { israelCalendarDay } from "@/lib/calendar";
+import { israelCalendarDay, monthFullySynced } from "@/lib/calendar";
 
 describe("israelCalendarDay", () => {
   it("is already the next day in Israel while UTC is still on the previous one", () => {
@@ -9,5 +9,51 @@ describe("israelCalendarDay", () => {
   it("follows Israel's winter offset too", () => {
     expect(israelCalendarDay(new Date("2026-12-31T21:59:00Z"))).toBe("2026-12-31");
     expect(israelCalendarDay(new Date("2026-12-31T22:00:00Z"))).toBe("2027-01-01");
+  });
+});
+
+describe("monthFullySynced", () => {
+  const september = { year: 2026, month: 9 };
+
+  it("is false with no successful sync at all", () => {
+    expect(monthFullySynced(null, september)).toBe(false);
+  });
+
+  it("is false while the oldest sync falls before the month's last day", () => {
+    expect(monthFullySynced(new Date("2026-09-27T07:00:00Z"), september)).toBe(false);
+  });
+
+  it("is false on the month's last day itself, late in the evening", () => {
+    expect(monthFullySynced(new Date("2026-09-30T20:30:00Z"), september)).toBe(false);
+  });
+
+  it("is true once the oldest sync falls after the month's last day", () => {
+    expect(monthFullySynced(new Date("2026-10-02T07:00:00Z"), september)).toBe(true);
+  });
+
+  it("reads the Israel day: 00:30 on the 1st covers the month while UTC is still on its last day", () => {
+    expect(monthFullySynced(new Date("2026-09-30T21:30:00Z"), september)).toBe(true);
+  });
+
+  it("is false when the oldest sync predates the month entirely", () => {
+    expect(monthFullySynced(new Date("2026-08-27T07:00:00Z"), september)).toBe(false);
+  });
+
+  it("ends a 31-day month on the 31st", () => {
+    const august = { year: 2026, month: 8 };
+    expect(monthFullySynced(new Date("2026-08-31T07:00:00Z"), august)).toBe(false);
+    expect(monthFullySynced(new Date("2026-08-31T21:30:00Z"), august)).toBe(true);
+  });
+
+  it("ends a 28-day February on the 28th, on Israel's winter offset", () => {
+    const february = { year: 2026, month: 2 };
+    expect(monthFullySynced(new Date("2026-02-28T19:00:00Z"), february)).toBe(false);
+    expect(monthFullySynced(new Date("2026-02-28T22:30:00Z"), february)).toBe(true);
+  });
+
+  it("rolls December over into January of the next year", () => {
+    const december = { year: 2026, month: 12 };
+    expect(monthFullySynced(new Date("2026-12-31T21:59:00Z"), december)).toBe(false);
+    expect(monthFullySynced(new Date("2026-12-31T22:30:00Z"), december)).toBe(true);
   });
 });
