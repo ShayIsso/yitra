@@ -8,7 +8,8 @@
  * Month counts are inclusive throughout — the start month is month 1, so a
  * Jan→Dec span is 12 months. This matches the progress window (the start
  * month's Net Savings already counts), keeping the three curves consistent: an
- * on-rate saver hits exactly 100% at the deadline with no overshoot.
+ * on-rate saver hits exactly 100% once the deadline month ends, with no
+ * overshoot.
  */
 import { computeMonthlySummary, type AnalyticsTransaction } from "@/lib/analytics";
 
@@ -42,6 +43,11 @@ export function parseYearMonth(value: string): YearMonth {
 /** Formats a {@link YearMonth} back into the "YYYY-MM" storage format. */
 export function formatYearMonth(ym: YearMonth): string {
   return `${String(ym.year).padStart(4, "0")}-${String(ym.month).padStart(2, "0")}`;
+}
+
+/** The month a YYYY-MM-DD calendar day falls in. */
+export function monthOfCalendarDay(day: string): YearMonth {
+  return parseYearMonth(day.slice(0, 7));
 }
 
 /**
@@ -81,16 +87,20 @@ export function computeGoalProgress(
 }
 
 /**
- * Linear deadline pace: expected(t) = opening + (target − opening) × elapsed ∕
- * total, over the inclusive span (start month = month 1). Expected rises from
- * one increment at the start month to exactly `target` at the target month.
+ * Linear deadline pace: expected = opening + (target − opening) × elapsed ∕
+ * total, where `total` is the inclusive span (start month = month 1) and
+ * `elapsed` counts only the months that have ended before `currentMonth`
+ * (#382; why not pro-rating by day: CONTEXT.md "savings goal"). Expected is
+ * `opening` throughout the start month and reaches exactly `target` once the
+ * target month has ended.
  *
- * Edge semantics (owner-adjudicated on the review of PR #172):
+ * Edge semantics (owner-adjudicated on the review of PR #172, elapsed amended
+ * by #382):
  *  - no target month → `null` (a goal without a deadline is never paced);
- *  - current month before the start → clamped to `opening` (0% elapsed);
- *  - current month at/past the target → clamped to `target` (no overshoot);
- *  - start month == target month → total = 1, expected = target (single-month
- *    goal, covered by the general formula).
+ *  - current month at or before the start → `opening` (nothing has ended);
+ *  - current month past the target → clamped to `target` (no overshoot);
+ *  - start month == target month → total = 1: `opening` during that month,
+ *    `target` after it.
  */
 export function computeDeadlinePace(
   opening: number,
@@ -102,7 +112,7 @@ export function computeDeadlinePace(
   if (!targetMonth) return null;
 
   const total = monthsBetween(startMonth, targetMonth) + 1;
-  const elapsed = Math.max(0, Math.min(monthsBetween(startMonth, currentMonth) + 1, total));
+  const elapsed = Math.max(0, Math.min(monthsBetween(startMonth, currentMonth), total));
   return opening + (target - opening) * (elapsed / total);
 }
 
