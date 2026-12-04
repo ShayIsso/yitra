@@ -312,7 +312,7 @@ describe("monthOutlook — no crossing on the data day itself", () => {
   it("starts the crossing search after the synced data day, which a later refund offset", () => {
     // 1,000 by the 4th (synced), a 500 refund on the 13th (after the data day): the
     // path runs on from the 500 that stands, at 2/7 × 140 + 5/7 × 100 a day, and
-    // passes 800 on the 13th (#373; it crossed on the 11th from the 1,000 before).
+    // passes 800 on the 13th.
     const refund: OutlookRow = { ...spend("2026-06-13", 0), chargedAmount: 500 };
     const outlook = active(
       monthOutlook(input({ target: 800, rows: [spend("2026-06-04", 1000), refund] })),

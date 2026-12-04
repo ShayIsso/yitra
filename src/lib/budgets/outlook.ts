@@ -276,20 +276,17 @@ function dailyNetExpense(rows: readonly OutlookRow[], days: number): number[] {
 }
 
 /**
- * The spend dated after the data day, given per day after it: `net` is all of
- * it, and `standing(k)` the part through the k-th day after the data day that
- * stands, which no later row takes back (a running minimum from the end, so it
- * never falls). Such rows are known, but the model's rate already stands for
- * their days, so they only floor the path. A credit is different: the rate
- * never stood for money coming back, so the part of it no earlier row after
- * the data day accounts for lowers the model's `base`. Which purchase a refund
- * returns is unknowable; it is taken to return those after the data day first,
- * so the projection errs high, and no day is counted twice.
+ * The month's net spend dated after the data day — a fresher institution's
+ * rows, or rows a bank lists ahead (CONTEXT.md "data day", `outlook-store`) —
+ * read the way the projection counts it: `net` is all of it, `standingBy(day)`
+ * the part through `day` that no later row takes back (a running minimum from
+ * the end, so it never falls), and `creditBase` the credit that no earlier
+ * debit after the data day accounts for, which lowers the model's base.
  */
-function standingAfterDataDay(daily: readonly number[]) {
+function spendAfterDataDay(daily: readonly number[], dataDay: number) {
   const cumulative: number[] = [];
   let net = 0;
-  for (const amount of daily) cumulative.push((net += amount));
+  for (const amount of daily.slice(dataDay)) cumulative.push((net += amount));
   const standing = new Array<number>(cumulative.length);
   let lowest = net;
   for (let i = cumulative.length - 1; i >= 0; i--) {
@@ -298,8 +295,8 @@ function standingAfterDataDay(daily: readonly number[]) {
   }
   return {
     net,
-    base: Math.min(0, standing[0] ?? 0),
-    standing: (k: number): number => standing[k - 1] ?? net,
+    creditBase: Math.min(0, standing[0] ?? 0),
+    standingBy: (day: number): number => standing[day - dataDay - 1] ?? net,
   };
 }
 
@@ -335,9 +332,9 @@ function project(args: {
   const spentByDataDay =
     dataDay === null ? 0 : spent - daily.slice(daysWithData).reduce((sum, a) => sum + a, 0);
 
-  const thenCharges = asOfDataDay(args.recurring, counted, dataDate);
+  const chargesAsOfDataDay = asOfDataDay(args.recurring, counted, dataDate);
   const { arrived, due, arrivedInSpent } = judgeRecurring(
-    thenCharges,
+    chargesAsOfDataDay,
     counted.filter((r) => dataDate !== null && r.date <= dataDate),
     monthEnd,
     dataDate ?? monthStart,
@@ -349,16 +346,21 @@ function project(args: {
   // reversal must not lower the base as well. The floor lands it as due today.
   const dueAgain = new Set(args.dueToday.map((c) => c.id));
   const postedThen = new Set(
-    thenCharges.filter((c) => c.arrived && dueAgain.has(c.id)).flatMap((c) => c.postingIds ?? []),
+    chargesAsOfDataDay
+      .filter((c) => c.arrived && dueAgain.has(c.id))
+      .flatMap((c) => c.postingIds ?? []),
   );
   const reversalsOfPostedThen = new Set(
-    [...reversalCredits(counted)].filter(([debit]) => postedThen.has(debit)).map(([, c]) => c),
+    [...reversalCredits(counted)]
+      .filter(([debit]) => postedThen.has(debit))
+      .map(([, credit]) => credit),
   );
-  const after = standingAfterDataDay(
+  const after = spendAfterDataDay(
     dailyNetExpense(
       counted.filter((r) => !reversalsOfPostedThen.has(r.id)),
       dayOfMonth,
-    ).slice(daysWithData),
+    ),
+    daysWithData,
   );
 
   // Recurring charges are placed on their own dates, so both rates are of
@@ -399,10 +401,12 @@ function project(args: {
   const landing = landings(due);
   const stillDue = landings(args.dueToday);
 
-  // The model runs on from the spend that stands after the credits since the
-  // data day. The path never drops below the spend known to stand by a day plus
-  // what is still due today, so the month never ends below spent + recurring
-  // still due; the floor is anchored on `spent` to end on exactly that sum.
+  // The floor (CONTEXT.md "month outlook"): spend that stands by a day plus
+  // what is still due today. Anchored on `spent`, so the month ends on no
+  // less than spent + recurring still due, to the agora.
+  const floorOn = (day: number, dueLanded: number) =>
+    spent - (after.net - after.standingBy(day)) + dueLanded;
+
   let model = spentByDataDay;
   let dueLanded = 0;
   const projected: number[] = [];
@@ -410,12 +414,11 @@ function project(args: {
     model += landing.get(dataDay) ?? 0;
     projected.push(toAgorot(model));
   }
-  model += after.base;
+  model += after.creditBase;
   for (let d = daysWithData + 1; d <= daysInMonth; d++) {
     model += rate + (landing.get(d) ?? 0);
     dueLanded += stillDue.get(d) ?? 0;
-    const floor = spent - (after.net - after.standing(d - daysWithData)) + dueLanded;
-    projected.push(toAgorot(Math.max(model, floor)));
+    projected.push(toAgorot(Math.max(model, floorOn(d, dueLanded))));
   }
 
   return {
@@ -430,7 +433,7 @@ function project(args: {
  * crossing date would only restate the overage. Never the data day itself:
  * that point is synced spend a later refund may already have offset, so the
  * search starts on the first projected day. From there the path never falls
- * (`standingAfterDataDay`), so a crossing stays crossed: the month ends over
+ * (`spendAfterDataDay`), so a crossing stays crossed: the month ends over
  * the target exactly when there is one, and the forecast's month end never
  * contradicts it.
  */
