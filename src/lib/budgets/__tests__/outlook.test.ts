@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { monthOutlook, type MonthOutlookInput, type OutlookRow } from "@/lib/budgets";
 
 const NOW = new Date("2026-06-15T09:00:00Z");
+const TARGET = 5000;
 
 /**
  * A current-month input with a target, a year of history and a sync on the
@@ -14,7 +15,7 @@ function input(over: Partial<MonthOutlookInput> = {}): MonthOutlookInput {
     month: { year: 2026, month: 6 },
     today,
     now: NOW,
-    target: 6000,
+    target: TARGET,
     rows: [],
     recurring: [],
     history: [
@@ -104,10 +105,10 @@ describe("monthOutlook — what's left", () => {
     );
     expect(outlook).toMatchObject({
       state: "active",
-      target: 6000,
+      target: TARGET,
       spent: 1500,
       dueRecurring: 300,
-      remaining: 4200,
+      remaining: 3200,
       overBy: null,
     });
   });
@@ -153,7 +154,7 @@ describe("monthOutlook — what's left", () => {
       const outlook = monthOutlook(input({ recurring: [late, latePriorMonth, upcoming] }));
       expect(outlook).toMatchObject({
         dueRecurring: 750,
-        remaining: 5250,
+        remaining: 4250,
         dueCharges: expect.arrayContaining([
           { ...late, late: true },
           { ...latePriorMonth, late: true },
@@ -166,7 +167,7 @@ describe("monthOutlook — what's left", () => {
       const outlook = monthOutlook(
         input({ recurring: [due("2026-06-02", 300, true), due("2026-07-01", 300)] }),
       );
-      expect(outlook).toMatchObject({ dueRecurring: 0, dueCharges: [], remaining: 6000 });
+      expect(outlook).toMatchObject({ dueRecurring: 0, dueCharges: [], remaining: TARGET });
     });
   });
 });
@@ -379,19 +380,19 @@ describe("monthOutlook — projection", () => {
   });
 
   it("does not let one large first-day purchase drive the projection", () => {
-    // Day 1: a 2000 purchase is not a 2000/day pace. The usual month (100/day) dominates.
+    // Day 1: a 1500 purchase is not a 1500/day pace. The usual month (100/day) dominates.
     const outlook = monthOutlook(
       input({
         today: "2026-06-01",
-        target: 6000,
+        target: TARGET,
         history: flatHistory(3000),
-        rows: [spend("2026-06-01", 2000)],
+        rows: [spend("2026-06-01", 1500)],
       }),
     );
     const active = outlook as Extract<typeof outlook, { state: "active" }>;
     expect(active.projectionBasis).toBe("usual-month");
     expect(active.crossingDate).toBeNull();
-    expect(active.projection!.total).toBeLessThan(6000);
+    expect(active.projection!.total).toBeLessThan(TARGET);
   });
 
   it("takes only monthly recurring charges out of the usual month's variable rate", () => {
@@ -531,13 +532,13 @@ describe("monthOutlook — closed month", () => {
     );
 
   it("reports income, expenses, net and the overage against the target", () => {
-    expect(may({ target: 6000 })).toEqual({
+    expect(may({ target: TARGET })).toEqual({
       state: "closed",
       income: 10000,
       expenses: 7000,
       net: 3000,
-      target: 6000,
-      overBy: 1000,
+      target: TARGET,
+      overBy: 2000,
       asOf: new Date("2026-06-15T06:00:00Z"),
       stale: false,
       mayBeIncomplete: false,
