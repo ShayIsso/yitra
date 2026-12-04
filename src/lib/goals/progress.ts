@@ -45,7 +45,7 @@ export function formatYearMonth(ym: YearMonth): string {
   return `${String(ym.year).padStart(4, "0")}-${String(ym.month).padStart(2, "0")}`;
 }
 
-/** The month a YYYY-MM-DD calendar day falls in (goals take "today" as the Israel calendar day). */
+/** The month a YYYY-MM-DD calendar day falls in. */
 export function monthOfCalendarDay(day: string): YearMonth {
   return parseYearMonth(day.slice(0, 7));
 }
@@ -90,11 +90,9 @@ export function computeGoalProgress(
  * Linear deadline pace: expected = opening + (target − opening) × elapsed ∕
  * total, where `total` is the inclusive span (start month = month 1) and
  * `elapsed` counts only the months that have ended before `currentMonth`
- * (#382). Expected is `opening` throughout the start month and reaches exactly
- * `target` once the target month has ended. The current month is excluded
- * until it ends because its saving may not have landed yet; pro-rating by day
- * was rejected because deposits are lumpy (a salary-day transfer) and would
- * false-alarm before each one.
+ * (#382; why not pro-rating by day: CONTEXT.md "savings goal"). Expected is
+ * `opening` throughout the start month and reaches exactly `target` once the
+ * target month has ended.
  *
  * Edge semantics (owner-adjudicated on the review of PR #172, elapsed amended
  * by #382):

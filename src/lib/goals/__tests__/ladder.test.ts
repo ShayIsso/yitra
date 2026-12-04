@@ -306,6 +306,20 @@ describe("distributeLadder — deadline pace judged on a calendar day against en
     }
   });
 
+  it("lets the current month's landed saving offset a shortfall in an ended month until that month ends", () => {
+    // A consequence of the decided rule (#382): the fill counts the current
+    // month's deposits as they land, the expected line does not count the
+    // current month until it ends.
+    const missed = ym(2026, 4);
+    expect(rungOnDay("2026-05-14", missed, deadline).paceVerdict).toBe("behind-pace");
+    expect(rungOnDay("2026-05-15", missed, deadline)).toMatchObject({
+      current: 4000,
+      expected: 4000,
+      paceVerdict: "ahead-or-on-pace",
+    });
+    expect(rungOnDay("2026-06-01", missed, deadline).paceVerdict).toBe("behind-pace");
+  });
+
   it("stays no-deadline without a target month", () => {
     expect(rungOnDay("2026-06-01", null, null).paceVerdict).toBe("no-deadline");
     expect(rungOnDay("2026-06-01", null, null).expected).toBeNull();
@@ -323,12 +337,5 @@ describe("distributeLadder — deadline pace judged on a calendar day against en
       current: 6000,
       expected: 5000,
     });
-  });
-});
-
-describe("monthOfCalendarDay", () => {
-  it("is the year-month of a YYYY-MM-DD calendar day", () => {
-    expect(monthOfCalendarDay("2026-12-01")).toEqual(ym(2026, 12));
-    expect(monthOfCalendarDay("2027-01-31")).toEqual(ym(2027, 1));
   });
 });

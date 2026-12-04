@@ -5,6 +5,7 @@ import {
   computeGoalPaceVerdict,
   cumulativeTargetFromMonthly,
   monthlyAmountFromCumulative,
+  monthOfCalendarDay,
   monthsBetween,
   parseYearMonth,
   formatYearMonth,
@@ -30,6 +31,13 @@ describe("parseYearMonth / formatYearMonth", () => {
     expect(() => parseYearMonth("2026-13")).toThrow();
     expect(() => parseYearMonth("2026-7")).toThrow();
     expect(() => parseYearMonth("not-a-month")).toThrow();
+  });
+});
+
+describe("monthOfCalendarDay", () => {
+  it("is the year-month of a YYYY-MM-DD calendar day", () => {
+    expect(monthOfCalendarDay("2026-12-01")).toEqual(ym(2026, 12));
+    expect(monthOfCalendarDay("2027-01-31")).toEqual(ym(2027, 1));
   });
 });
 
