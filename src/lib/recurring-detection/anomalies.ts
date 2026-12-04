@@ -81,8 +81,8 @@ export function detectPriceChanges(
  * (ADR-0012) — a series whose merchant keeps charging is never "missed",
  * however stale that column has grown.
  *
- * Pure function — pass `today` in, as for `projectSeries`; never calls new
- * Date() internally.
+ * Pure function — pass `today` in as the `home calendar day` at UTC midnight
+ * (`israelDayAtUtcMidnight`); never calls new Date() internally.
  * Boundary: exactly grace-days late is NOT missed; one more day is.
  */
 export function detectMissedPayments(
@@ -123,8 +123,8 @@ export function detectMissedPayments(
  * Mutually exclusive with detectMissedPayments. Derived at read time — nothing
  * is persisted, so a series whose charges resume is live again on the next read.
  *
- * Pure function — pass `today` in, as for `projectSeries`; never calls new
- * Date() internally.
+ * Pure function — pass `today` in as the `home calendar day` at UTC midnight
+ * (`israelDayAtUtcMidnight`); never calls new Date() internally.
  */
 export function detectDormant(
   patterns: PersistedRecurringPattern[],

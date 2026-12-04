@@ -155,10 +155,10 @@ export function upcomingGroups(
   forecast: UpcomingForecast,
   screenDay: string,
 ): { groups: UpcomingGroupView[]; hidden: number } {
-  const relative = forecast.today === screenDay;
+  const onJudgedDay = forecast.today === screenDay;
   const when = (charge: UpcomingCharge): UpcomingWhen => {
     const judged = upcomingWhen(charge, forecast.today);
-    return judged.kind === "on" && !relative ? { kind: "date" } : judged;
+    return judged.kind === "on" && !onJudgedDay ? { kind: "date" } : judged;
   };
   const laterRoom = Math.min(1, forecast.later.charges.length);
   const thisMonthShown = Math.min(forecast.thisMonth.charges.length, UPCOMING_SHOWN - laterRoom);

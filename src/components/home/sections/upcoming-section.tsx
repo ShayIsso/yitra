@@ -29,7 +29,8 @@ const GROUP_HEAD = "bg-muted text-body flex min-h-11 items-center justify-betwee
 /** The hero's equation note says "שמאחרים להגיע"; keep the two worded alike. */
 const LATE_LABEL = "מאחר להגיע";
 
-function When({ row }: { row: UpcomingRow }) {
+// The declared return type makes a `when` kind with no case a type error.
+function When({ row }: { row: UpcomingRow }): React.JSX.Element {
   switch (row.when.kind) {
     case "late":
       return (
