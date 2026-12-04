@@ -38,6 +38,7 @@ import {
   applyActionErrors,
 } from "@/components/ui/form";
 import { Amount } from "@/components/ui/amount";
+import type { GoalPaceVerdict } from "@/lib/goals";
 import { createGoalFormSchema } from "@/lib/goals/schemas";
 import {
   createGoalAction,
@@ -76,7 +77,7 @@ type LadderStatus = {
   id: string;
   current: number;
   target: number;
-  paceVerdict: "ahead-or-on-pace" | "behind-pace" | "no-deadline";
+  paceVerdict: GoalPaceVerdict;
 };
 
 type GoalFormValues = z.infer<typeof createGoalFormSchema>;

@@ -7,6 +7,7 @@ import {
   type YearMonth,
 } from "../progress";
 import type { AnalyticsTransaction } from "@/lib/analytics";
+import { readSuccessfulSyncs } from "@/lib/budgets";
 
 const ym = (year: number, month: number): YearMonth => ({ year, month });
 
@@ -310,6 +311,7 @@ describe("buildGoalLadder — pace judged on the fill at the end of the last end
     }));
   };
 
+  /** Every institution synced on `day` itself, so the months before it are complete. */
   const rungOnDay = (
     rows: Row[],
     day: string,
@@ -321,6 +323,7 @@ describe("buildGoalLadder — pace judged on the fill at the end of the last end
       currentMonth: monthOfCalendarDay(day),
       monthly: monthlyOn(rows, day),
       goals: [savingsGoal(targetMonth)],
+      oldestSync: new Date(`${day}T09:00:00Z`),
     }).rungs[0];
 
   const verdicts = (rows: Row[], days: string[]) =>
@@ -400,6 +403,165 @@ describe("buildGoalLadder — pace judged on the fill at the end of the last end
       fill: 0,
       expected: 5000,
       paceVerdict: "behind-pace",
+    });
+  });
+});
+
+describe("buildGoalLadder — verdict withheld until the last ended month is fully synced", () => {
+  // Invented: ₪12,000 over Jan→Dec 2026 (₪1,000 a month), tracking since the
+  // start month. Each month spends ₪450 on its 2nd and is paid ₪1,450 on its
+  // last day, so a month synced before its last day is missing its salary.
+  const start = ym(2026, 1);
+  const savingsGoal = (over: Partial<LadderGoal> = {}): LadderGoal => ({
+    id: "g",
+    opening: 0,
+    target: 12_000,
+    startMonth: start,
+    targetMonth: ym(2026, 12),
+    ...over,
+  });
+
+  const lastDayOf = (m: YearMonth) => new Date(Date.UTC(m.year, m.month, 0)).getUTCDate();
+  const isoDay = (m: YearMonth, d: number) =>
+    `${m.year}-${String(m.month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const rows = Array.from({ length: 10 }, (_, i) => ym(2026, i + 1)).flatMap((m) => [
+    { date: isoDay(m, 2), amount: -450 },
+    { date: isoDay(m, lastDayOf(m)), amount: 1450 },
+  ]);
+
+  /** The ladder on `today` with what the oldest sync stored: rows dated through `storedThrough`. */
+  const ladderOn = (
+    today: string,
+    oldestSync: Date | null,
+    storedThrough: string,
+    goal: LadderGoal = savingsGoal(),
+    trackingSince: YearMonth | null = start,
+  ) => {
+    const byMonth = new Map<string, AnalyticsTransaction[]>();
+    for (const r of rows.filter((row) => row.date <= storedThrough)) {
+      const key = r.date.slice(0, 7);
+      const txn = r.amount >= 0 ? income(r.amount) : expense(-r.amount);
+      byMonth.set(key, [...(byMonth.get(key) ?? []), txn]);
+    }
+    return buildGoalLadder({
+      trackingSince,
+      currentMonth: monthOfCalendarDay(today),
+      monthly: [...byMonth].map(([key, txns]) => ({
+        month: monthOfCalendarDay(`${key}-01`),
+        transactions: txns,
+      })),
+      goals: [goal],
+      oldestSync,
+    }).rungs[0];
+  };
+
+  const sep28 = new Date("2026-09-28T07:00:00Z");
+  const oct2 = new Date("2026-10-02T07:00:00Z");
+
+  it("withholds the verdict on Oct 1 while the oldest sync, Sep 28, is missing September's last days", () => {
+    expect(ladderOn("2026-10-01", sep28, "2026-09-28")).toMatchObject({
+      fill: 7550,
+      current: 7550,
+      expected: 9000,
+      paceVerdict: "withheld",
+    });
+  });
+
+  it("gives the verdict once a sync on Oct 2 covers September", () => {
+    expect(ladderOn("2026-10-02", oct2, "2026-10-02")).toMatchObject({
+      expected: 9000,
+      paceVerdict: "ahead-or-on-pace",
+    });
+  });
+
+  it("counts a sync at 00:30 Israel time on Oct 1 (Sep 30 in UTC) as covering September", () => {
+    const justAfterMidnight = new Date("2026-09-30T21:30:00Z");
+    expect(ladderOn("2026-10-01", justAfterMidnight, "2026-09-30").paceVerdict).toBe(
+      "ahead-or-on-pace",
+    );
+  });
+
+  it("names the month it judged: the one before the current month, across the year", () => {
+    const ladder = buildGoalLadder({
+      trackingSince: start,
+      currentMonth: ym(2027, 1),
+      monthly: [],
+      goals: [savingsGoal()],
+      oldestSync: null,
+    });
+    expect(ladder.lastEndedMonth).toEqual(ym(2026, 12));
+  });
+
+  it("withholds the verdict with no successful sync at all", () => {
+    expect(ladderOn("2026-10-01", null, "2026-09-30").paceVerdict).toBe("withheld");
+  });
+
+  it("withholds the verdict without a tracking-since month too", () => {
+    expect(ladderOn("2026-10-01", sep28, "2026-09-28", savingsGoal(), null).paceVerdict).toBe(
+      "withheld",
+    );
+  });
+
+  it("reads a goal in its start month on pace, synced or not", () => {
+    const fresh = savingsGoal({ startMonth: ym(2026, 10), targetMonth: ym(2027, 9) });
+    for (const oldestSync of [sep28, null, oct2]) {
+      expect(ladderOn("2026-10-01", oldestSync, "2026-09-28", fresh)).toMatchObject({
+        expected: 0,
+        paceVerdict: "ahead-or-on-pace",
+      });
+    }
+  });
+
+  it("reads a goal whose start month is still ahead on pace, synced or not", () => {
+    const later = savingsGoal({ startMonth: ym(2026, 11), targetMonth: ym(2027, 9) });
+    for (const oldestSync of [sep28, null]) {
+      expect(ladderOn("2026-10-01", oldestSync, "2026-09-28", later).paceVerdict).toBe(
+        "ahead-or-on-pace",
+      );
+    }
+  });
+
+  it("stays no-deadline without a target month, synced or not", () => {
+    const open = savingsGoal({ targetMonth: null });
+    for (const oldestSync of [sep28, null]) {
+      expect(ladderOn("2026-10-01", oldestSync, "2026-09-28", open)).toMatchObject({
+        expected: null,
+        paceVerdict: "no-deadline",
+      });
+    }
+  });
+
+  describe("read through the shared oldest successful sync", () => {
+    const syncedOn = (successes: { bank: string; finishedAt: Date }[]) =>
+      readSuccessfulSyncs({
+        async credentialBankTypes() {
+          return ["discount", "max", "visaCal"];
+        },
+        async lastRecordedSuccessPerBank() {
+          return successes;
+        },
+        async firstRecordedSuccessAt() {
+          return new Date(Math.min(...successes.map((s) => s.finishedAt.getTime())));
+        },
+        async syncRunningSince() {
+          return null;
+        },
+      });
+
+    it("is not withheld by a connected bank that never succeeded", async () => {
+      const { oldest } = await syncedOn([
+        { bank: "discount", finishedAt: oct2 },
+        { bank: "max", finishedAt: oct2 },
+      ]);
+      expect(ladderOn("2026-10-02", oldest, "2026-10-02").paceVerdict).toBe("ahead-or-on-pace");
+    });
+
+    it("is withheld by a connected bank whose last success predates September's end", async () => {
+      const { oldest } = await syncedOn([
+        { bank: "discount", finishedAt: oct2 },
+        { bank: "max", finishedAt: sep28 },
+      ]);
+      expect(ladderOn("2026-10-02", oldest, "2026-10-02").paceVerdict).toBe("withheld");
     });
   });
 });

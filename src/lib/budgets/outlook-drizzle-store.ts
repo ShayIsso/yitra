@@ -14,6 +14,7 @@ import {
   getLastRunPerBank,
 } from "@/lib/sync/runs";
 import type { MonthOutlookStore } from "./outlook-store";
+import type { SuccessfulSyncStore } from "./successful-syncs";
 
 /**
  * Each bank account's earliest stored transaction, with its credential.
@@ -33,11 +34,32 @@ export const readAccountHistoryStarts = cache(async (): Promise<AccountHistorySt
   );
 });
 
+export const drizzleSuccessfulSyncStore: SuccessfulSyncStore = {
+  async credentialBankTypes() {
+    const rows = await db.select({ bankType: bankCredentials.bankType }).from(bankCredentials);
+    return rows.map((r) => r.bankType);
+  },
+
+  lastRecordedSuccessPerBank() {
+    return getLastRecordedSuccessPerBank();
+  },
+
+  firstRecordedSuccessAt() {
+    return getFirstRecordedSuccessAt();
+  },
+
+  async syncRunningSince() {
+    return syncClaimHeldSince();
+  },
+};
+
 /** The month outlook's Drizzle store; the target read is the budgets module's own. */
 export function makeDrizzleMonthOutlookStore(
   expenseTarget: () => Promise<number | null>,
 ): MonthOutlookStore {
   return {
+    ...drizzleSuccessfulSyncStore,
+
     loadMonth(month) {
       return getMonthTransactionDetails(month.year, month.month);
     },
@@ -54,25 +76,8 @@ export function makeDrizzleMonthOutlookStore(
       return { patterns, transactions: txns };
     },
 
-    async credentialBankTypes() {
-      const rows = await db.select({ bankType: bankCredentials.bankType }).from(bankCredentials);
-      return rows.map((r) => r.bankType);
-    },
-
     lastRunPerBank() {
       return getLastRunPerBank(drizzleSyncRunStore);
-    },
-
-    lastRecordedSuccessPerBank() {
-      return getLastRecordedSuccessPerBank();
-    },
-
-    firstRecordedSuccessAt() {
-      return getFirstRecordedSuccessAt();
-    },
-
-    async syncRunningSince() {
-      return syncClaimHeldSince();
     },
   };
 }
