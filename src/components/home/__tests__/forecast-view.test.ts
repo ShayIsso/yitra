@@ -395,14 +395,16 @@ const stale = () =>
 const unsynced = () =>
   forecastView(
     active({
-      target: 6000,
       daysLeft: 28,
       dataDay: null,
       projectionBasis: "usual-month",
       projection: {
-        total: 6000,
+        total: TARGET,
         actual: [],
-        projected: Array.from({ length: 30 }, (_, i) => 200 * (i + 1)),
+        projected: [
+          ...Array.from({ length: 20 }, (_, i) => 200 * (i + 1)),
+          ...Array.from({ length: 10 }, (_, i) => 4100 + 100 * i),
+        ],
       },
     }),
     NOV,
