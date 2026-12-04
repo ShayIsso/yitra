@@ -152,5 +152,90 @@ describe("GET /api/insights", () => {
         ]),
       );
     });
+
+    describe("the recap's most expensive day", () => {
+      // Invented figures: a charge on June's last day, reversed on July 2.
+      const june = [
+        detail("reversed-last-day", "2026-06-30", -2400, "car"),
+        detail("standing", "2026-06-20", -700, "food"),
+      ];
+      const credit = detail("credit-july", "2026-07-02", 2400, "car");
+      const expectJuneRecap = async (res: Response) => {
+        const { insights } = await res.json();
+        expect(insights).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              kind: "recap",
+              month: { year: 2026, month: 6 },
+              mostExpensiveDay: expect.objectContaining({ date: "2026-06-20", amount: 700 }),
+              expenses: 3100,
+            }),
+          ]),
+        );
+      };
+
+      it("judges the month viewed once closed with the days after it, read apart", async () => {
+        vi.mocked(getMonthTransactionDetails).mockImplementation(async (_, month) =>
+          month === 6 ? june : [],
+        );
+        vi.mocked(getTransactionDetailsBetween).mockImplementation(async (from) =>
+          from === "2026-07-01" ? [credit] : [],
+        );
+        await expectJuneRecap(await get("?year=2026&month=6"));
+      });
+
+      it("judges last month's recap with this month's own first days, no further read", async () => {
+        vi.mocked(getMonthTransactionDetails).mockImplementation(async (_, month) =>
+          month === 6 ? june : month === 7 ? [credit] : [],
+        );
+        await expectJuneRecap(await get("?year=2026&month=7"));
+        expect(vi.mocked(getTransactionDetailsBetween).mock.calls).toEqual([
+          ["2026-08-01", "2026-08-07"],
+        ]);
+      });
+
+      describe("when June's first days reversed a charge from May", () => {
+        // Invented figures: May 30's charge reversed on June 2.
+        const may = [detail("reversed-in-june", "2026-05-30", -2400, "car")];
+        const juneWithCredit = [
+          detail("credit-june", "2026-06-02", 2400, "car"),
+          detail("spent-june-2", "2026-06-02", -900, "food"),
+          detail("spent-june-20", "2026-06-20", -700, "food"),
+        ];
+        const expectJuneDay = async (res: Response) => {
+          const { insights } = await res.json();
+          expect(insights).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                kind: "recap",
+                month: { year: 2026, month: 6 },
+                mostExpensiveDay: expect.objectContaining({ date: "2026-06-02", amount: 900 }),
+                expenses: -800,
+              }),
+            ]),
+          );
+        };
+
+        beforeEach(() => {
+          vi.mocked(getMonthTransactionDetails).mockImplementation(async (_, month) =>
+            month === 5 ? may : month === 6 ? juneWithCredit : [],
+          );
+        });
+
+        it("marks it from the month before already read for the closed month viewed", async () => {
+          await expectJuneDay(await get("?year=2026&month=6"));
+          expect(vi.mocked(getTransactionDetailsBetween).mock.calls).toEqual([
+            ["2026-07-01", "2026-07-07"],
+          ]);
+        });
+
+        it("marks it from the month before already read for last month's recap", async () => {
+          await expectJuneDay(await get("?year=2026&month=7"));
+          expect(vi.mocked(getTransactionDetailsBetween).mock.calls).toEqual([
+            ["2026-08-01", "2026-08-07"],
+          ]);
+        });
+      });
+    });
   });
 });
