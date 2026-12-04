@@ -80,7 +80,9 @@ export const UPCOMING_SHOWN = 5;
 export type UpcomingWhen =
   | { kind: "late" }
   | { kind: "awaiting-category" }
-  | { kind: "on"; inDays: number };
+  | { kind: "on"; inDays: number }
+  /** The list was judged on another day than the screen's: its plain date. */
+  | { kind: "date" };
 
 const MS_PER_DAY = 86_400_000;
 
@@ -142,14 +144,22 @@ const GROUP_LABEL: Record<UpcomingGroupView["key"], string> = {
  * this month first but always leaving "בהמשך" a row, so no group shows a
  * heading without one; the hidden rows fold into the one "more" link.
  *
- * Days are counted from the forecast's own `today`, the day its late verdicts
- * were judged on, never the client's clock, so around midnight the day labels
- * and the late verdicts beside them come from the same day (#376).
+ * Days count from the forecast's own `today`, the day its late verdicts were
+ * judged on, and only while `screenDay` (the home calendar day on the screen's
+ * clock) is that day. On a tab left open past midnight the two differ and each
+ * row shows its plain date; late stays the rule's verdict (#376). The section
+ * is not re-read at midnight instead: re-reading it alone would split it from
+ * the hero's קבועים and the attention count, which agree with it (#353).
  */
-export function upcomingGroups(forecast: UpcomingForecast): {
-  groups: UpcomingGroupView[];
-  hidden: number;
-} {
+export function upcomingGroups(
+  forecast: UpcomingForecast,
+  screenDay: string,
+): { groups: UpcomingGroupView[]; hidden: number } {
+  const relative = forecast.today === screenDay;
+  const when = (charge: UpcomingCharge): UpcomingWhen => {
+    const judged = upcomingWhen(charge, forecast.today);
+    return judged.kind === "on" && !relative ? { kind: "date" } : judged;
+  };
   const laterRoom = Math.min(1, forecast.later.charges.length);
   const thisMonthShown = Math.min(forecast.thisMonth.charges.length, UPCOMING_SHOWN - laterRoom);
   const shownCount = {
@@ -170,7 +180,7 @@ export function upcomingGroups(forecast: UpcomingForecast): {
       label: GROUP_LABEL[key],
       count: group.charges.length,
       total: group.total,
-      rows: shown.map((c) => ({ ...c, when: upcomingWhen(c, forecast.today) })),
+      rows: shown.map((c) => ({ ...c, when: when(c) })),
     });
   }
   return { groups, hidden };

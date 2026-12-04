@@ -42,6 +42,8 @@ function When({ row }: { row: UpcomingRow }) {
       return <>ירד, ממתין לקטגוריה</>;
     case "on":
       return <>{relativeDayLabel(row.when.inDays) ?? dateLabel(row.date)}</>;
+    case "date":
+      return <>{dateLabel(row.date)}</>;
   }
 }
 
@@ -52,7 +54,14 @@ function When({ row }: { row: UpcomingRow }) {
  * within the 31-day horizon. Amounts are rolling averages; every figure is
  * the endpoint's, and no total spans both groups.
  */
-export function UpcomingSection({ load }: { load: SectionLoad<UpcomingForecast> }) {
+export function UpcomingSection({
+  load,
+  today,
+}: {
+  load: SectionLoad<UpcomingForecast>;
+  /** The home calendar day on the screen's clock. */
+  today: string;
+}) {
   return (
     <Section
       id={UPCOMING_SECTION_ID}
@@ -73,7 +82,7 @@ export function UpcomingSection({ load }: { load: SectionLoad<UpcomingForecast> 
           </ListCard>
         }
       >
-        {(data) => <UpcomingList forecast={data} />}
+        {(data) => <UpcomingList forecast={data} today={today} />}
       </SectionBody>
     </Section>
   );
@@ -114,8 +123,8 @@ function ChargeRow({ row }: { row: UpcomingRow }) {
   );
 }
 
-function UpcomingList({ forecast }: { forecast: UpcomingForecast }) {
-  const { groups, hidden } = upcomingGroups(forecast);
+function UpcomingList({ forecast, today }: { forecast: UpcomingForecast; today: string }) {
+  const { groups, hidden } = upcomingGroups(forecast, today);
   if (groups.length === 0) {
     return (
       <SectionEmpty

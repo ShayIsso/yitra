@@ -1,15 +1,9 @@
 import { detectPatterns } from "./detect";
-import {
-  detectPriceChanges,
-  detectMissedPayments,
-  detectDormant,
-  detectNewlyDetected,
-  countAnomalyAlerts,
-} from "./anomalies";
+import { countAnomalyAlerts } from "./anomalies";
+import { assessSeries } from "./assess";
 import { drizzleRecurringStore, type RecurringStore } from "./store";
 import { buildFingerprint } from "./fingerprint";
 import { sameMerchant } from "@/lib/transaction-matching";
-import { israelDayAtUtcMidnight } from "@/lib/calendar";
 import type { RecurringPattern, SeriesIdentity } from "./types";
 
 function lastOccurrence(pattern: RecurringPattern): number {
@@ -104,12 +98,11 @@ export async function runDetection(store: RecurringStore): Promise<void> {
 }
 
 /**
- * DB-backed total anomaly count for the dashboard's attention feeder (#196).
- * Runs the same four detector calls the subscriptions page renders from, on
- * the same `home calendar day`, then folds them with `countAnomalyAlerts` — so
- * the dashboard's number and that page's alert list are always in agreement.
- * `store` defaults to the Drizzle implementation; tests inject a fake to stay
- * DB-free.
+ * DB-backed total anomaly count for the dashboard's attention feeder (#196):
+ * `countAnomalyAlerts` over the same `assessSeries` the subscriptions page
+ * renders from, so the dashboard's number and that page's alert list are
+ * always in agreement. `store` defaults to the Drizzle implementation; tests
+ * inject a fake to stay DB-free.
  */
 export async function countPendingAnomalies(
   store: RecurringStore = drizzleRecurringStore,
@@ -119,12 +112,5 @@ export async function countPendingAnomalies(
     store.getPersistedPatterns(),
     store.getTransactionsForDetection(),
   ]);
-  const today = israelDayAtUtcMidnight(now);
-
-  return countAnomalyAlerts({
-    priceChanges: detectPriceChanges(patterns, recentTxns),
-    missedPayments: detectMissedPayments(patterns, recentTxns, today),
-    dormant: detectDormant(patterns, recentTxns, today),
-    newlyDetected: detectNewlyDetected(patterns, recentTxns),
-  });
+  return countAnomalyAlerts(assessSeries(patterns, recentTxns, now).alerts);
 }

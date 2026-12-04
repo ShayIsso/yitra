@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getUncategorizedTransactionCount } from "@/lib/transactions";
 import { createReviewStore } from "@/lib/ai-categorization";
-import { countPendingAnomalies } from "@/lib/recurring-detection";
+import { countPendingAnomalies, drizzleRecurringStore } from "@/lib/recurring-detection";
 import { getRecurringDueThisMonth } from "@/lib/budgets";
 import { getPendingGroupCount } from "@/lib/reconciliation/inbox-store";
 
@@ -14,12 +14,14 @@ import { getPendingGroupCount } from "@/lib/reconciliation/inbox-store";
 // charges `/api/recurring-upcoming` lists. A series that is also a missed-payment
 // alert counts in `anomalies` too: each count equals what its own link opens (#374).
 export async function GET() {
+  // One clock read, so the two recurring counts never straddle Israel midnight.
+  const now = new Date();
   const [uncategorized, needsReview, anomalies, reviewQueue, dueThisMonth] = await Promise.all([
     getUncategorizedTransactionCount(),
     createReviewStore().getPendingSuggestionCount(),
-    countPendingAnomalies(),
+    countPendingAnomalies(drizzleRecurringStore, now),
     getPendingGroupCount(),
-    getRecurringDueThisMonth(new Date()),
+    getRecurringDueThisMonth(now),
   ]);
   const lateRecurring = dueThisMonth.due.charges.filter((charge) => charge.late).length;
 

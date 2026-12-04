@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { israelDayAtUtcMidnight } from "@/lib/calendar";
 import {
-  projectSeries,
+  assessSeries,
   type PersistedRecurringPattern,
   type SeriesProjection,
 } from "@/lib/recurring-detection";
@@ -99,13 +98,16 @@ describe("toSubscriptionRow liveness", () => {
     expect(row.liveness).toEqual({ kind: "no-evidence" });
   });
 
-  describe("on the Israel calendar day (#376)", () => {
-    // 00:30 on Dec 7 in Israel, still Dec 6 in UTC.
-    const today = israelDayAtUtcMidnight(new Date("2026-12-06T22:30:00Z"));
+  describe("on the Israel calendar day, as the page composes it (#376)", () => {
     const rowAfterLastCharge = (lastCharge: string) => {
       const txns = [{ id: "t1", description: "STREAMBOX", chargedAmount: -39.9, date: lastCharge }];
-      const [live] = projectSeries([pattern()], txns, today);
-      return toSubscriptionRow(pattern(), live, today);
+      // 00:30 on Dec 7 in Israel, still Dec 6 in UTC.
+      const { today, projections } = assessSeries(
+        [pattern()],
+        txns,
+        new Date("2026-12-06T22:30:00Z"),
+      );
+      return toSubscriptionRow(pattern(), projections[0], today);
     };
 
     it("counts the days left from the new Israel day", () => {

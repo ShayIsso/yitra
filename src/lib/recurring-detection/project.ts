@@ -1,3 +1,4 @@
+import { dayAtUtcMidnight } from "@/lib/calendar";
 import { merchantKey, sameMerchant } from "@/lib/transaction-matching";
 import type { Cadence, DetectionTransaction, PersistedRecurringPattern } from "./types";
 
@@ -117,10 +118,6 @@ export type UpcomingChargesForecast = {
  */
 export const DEFAULT_HORIZON_DAYS = 31;
 
-function toUtcMidnight(isoDate: string): Date {
-  return new Date(`${isoDate}T00:00:00.000Z`);
-}
-
 /**
  * Derives each series' liveness verdict and forecast from transaction evidence —
  * one entry per input pattern, in input order, so callers can zip the two lists.
@@ -144,7 +141,7 @@ export function projectSeries(
       return { patternId: pattern.id, isLive: false, evidence: null };
     }
 
-    const lastObservedChargeDate = toUtcMidnight(observed[observed.length - 1].date);
+    const lastObservedChargeDate = dayAtUtcMidnight(observed[observed.length - 1].date);
     const silenceDays = Math.floor(
       (today.getTime() - lastObservedChargeDate.getTime()) / MS_PER_DAY,
     );

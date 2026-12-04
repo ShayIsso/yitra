@@ -1,14 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import {
-  detectPriceChanges,
-  detectMissedPayments,
-  detectNewlyDetected,
-  detectDormant,
-  drizzleRecurringStore,
-  projectSeries,
-} from "@/lib/recurring-detection";
-import { israelDayAtUtcMidnight } from "@/lib/calendar";
+import { assessSeries, drizzleRecurringStore } from "@/lib/recurring-detection";
 import { getAssignableCategories } from "@/lib/categories";
 import type { Category } from "@/lib/categories";
 import { SubscriptionsHeader } from "./header";
@@ -27,22 +19,14 @@ async function loadSubscriptions(): Promise<{
     drizzleRecurringStore.getTransactionsForDetection(),
   ]);
 
-  // One day for the pure detectors and the row view: the `home calendar day`.
-  const today = israelDayAtUtcMidnight(new Date());
-  const projections = projectSeries(patterns, recentTxns, today);
+  // The attention anomaly count folds this same assessment, so its number is
+  // this page's alert list; the rows count their days from its `today`.
+  const { today, projections, alerts } = assessSeries(patterns, recentTxns, new Date());
   const subscriptions = patterns.map((pattern, i) =>
     toSubscriptionRow(pattern, projections[i], today),
   );
 
-  return {
-    subscriptions,
-    alerts: {
-      priceChanges: detectPriceChanges(patterns, recentTxns),
-      missedPayments: detectMissedPayments(patterns, recentTxns, today),
-      newlyDetected: detectNewlyDetected(patterns, recentTxns),
-      dormant: detectDormant(patterns, recentTxns, today),
-    },
-  };
+  return { subscriptions, alerts };
 }
 
 export default async function SubscriptionsPage() {

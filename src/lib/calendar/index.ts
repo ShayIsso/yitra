@@ -18,12 +18,19 @@ export function israelCalendarDay(now: Date): string {
 }
 
 /**
- * `israelCalendarDay(now)` as a Date at UTC midnight: the "today" for day-floor
- * arithmetic against evidence dates stored at UTC midnight (recurring
- * projection, ADR-0012). The raw instant would floor onto the UTC day instead.
+ * A YYYY-MM-DD calendar day as a Date at UTC midnight: the form day-floor
+ * arithmetic on evidence dates takes (recurring projection, ADR-0012).
+ */
+export function dayAtUtcMidnight(day: string): Date {
+  return new Date(`${day}T00:00:00.000Z`);
+}
+
+/**
+ * `israelCalendarDay(now)` at UTC midnight: the "today" for that arithmetic.
+ * The raw instant would floor onto the UTC day instead.
  */
 export function israelDayAtUtcMidnight(now: Date): Date {
-  return new Date(`${israelCalendarDay(now)}T00:00:00.000Z`);
+  return dayAtUtcMidnight(israelCalendarDay(now));
 }
 
 /**

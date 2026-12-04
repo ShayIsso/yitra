@@ -16,6 +16,7 @@ import {
   type DetectionTransaction,
   type PersistedRecurringPattern,
 } from "@/lib/recurring-detection";
+import { dayAtUtcMidnight } from "@/lib/calendar";
 import { merchantKey, sameMerchant } from "@/lib/transaction-matching";
 import { countedRows, spendRowIds, type OutlookRow } from "./outlook-rows";
 import type { YearMonth } from "./pace";
@@ -71,7 +72,6 @@ function addCalendarMonths(isoDate: string, months: number): string {
   return `${to.slice(0, 8)}${String(day).padStart(2, "0")}`;
 }
 
-const utcMidnight = (isoDate: string): Date => new Date(`${isoDate}T00:00:00.000Z`);
 const isoOf = (date: Date): string => date.toISOString().slice(0, 10);
 
 /**
@@ -191,7 +191,7 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
   const keyed = evidence
     .map((t) => ({ t, key: merchantKey(t.description) }))
     .sort((a, b) => a.t.date.localeCompare(b.t.date));
-  const projections = projectSeries([...input.patterns], evidence, utcMidnight(today));
+  const projections = projectSeries([...input.patterns], evidence, dayAtUtcMidnight(today));
   const series: SeriesMonth[] = [];
 
   input.patterns.forEach((pattern, i) => {
@@ -269,7 +269,7 @@ export function recurringDueThisMonth(
     amount,
     date,
   });
-  const horizon = utcMidnight(today).getTime() + horizonDays * MS_PER_DAY;
+  const horizon = dayAtUtcMidnight(today).getTime() + horizonDays * MS_PER_DAY;
 
   const dueCharges: RecurringListedCharge[] = [];
   const laterCharges: RecurringListedCharge[] = [];
@@ -281,7 +281,7 @@ export function recurringDueThisMonth(
         late: d.late,
         awaitingCategory: d.awaitingCategory,
       });
-    } else if (utcMidnight(s.next).getTime() <= horizon) {
+    } else if (dayAtUtcMidnight(s.next).getTime() <= horizon) {
       laterCharges.push({
         ...listed(s, s.charge.amount, s.next),
         late: false,
