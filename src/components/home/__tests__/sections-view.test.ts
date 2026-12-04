@@ -271,7 +271,7 @@ describe("budgetTileView", () => {
   });
 
   it("hides spend a bank listed ahead too: the flag decides, not the figures", () => {
-    const ahead = pace({ spent: 1900, spentFraction: 0.95, verdict: "at-risk" });
+    const ahead = pace({ spent: 1650, spentFraction: 0.825, verdict: "at-risk" });
     expect(budgetTileView(ahead, NOT_SYNCED)).toEqual({
       kind: "unsynced",
       limit: 2000,

@@ -12,11 +12,14 @@ import {
   closedVerdict,
   equationTerms,
   paceLine,
+  spentSoFar,
   type ActiveOutlook,
   type ClosedOutlook,
   type EquationTerm,
   type OutlookOf,
 } from "./outlook-view";
+
+type OpenOutlook = OutlookOf<"no-target"> | OutlookOf<"thin-history">;
 
 /*
  * The hero's bodies, one per month-outlook state. Every money figure is a
@@ -265,11 +268,16 @@ export function ActiveBody({
   );
 }
 
-function SpentSoFar({ spent }: { spent: number }) {
+function SpentSoFarFigure({ outlook, month }: { outlook: OpenOutlook; month: HomeMonth }) {
+  const view = spentSoFar(outlook, month);
   return (
     <>
       <Label>יצא עד עכשיו החודש</Label>
-      <Figure amount={spent} />
+      {view.kind === "spent" ? (
+        <Figure amount={view.amount} />
+      ) : (
+        <p className="text-hero-muted text-lead mt-2">{view.text}</p>
+      )}
     </>
   );
 }
@@ -282,16 +290,18 @@ const NOTE =
 
 export function NoTargetBody({
   outlook,
+  month,
   nowMs,
   onSetTarget,
 }: {
   outlook: OutlookOf<"no-target">;
+  month: HomeMonth;
   nowMs: number;
   onSetTarget: () => void;
 }) {
   return (
     <div className="flex flex-col">
-      <SpentSoFar spent={outlook.spent} />
+      <SpentSoFarFigure outlook={outlook} month={month} />
       {outlook.usualMonth !== null && (
         <p className="text-lead mt-3">
           בחודש רגיל יוצאות אצלך בערך <HeroAmount amount={outlook.usualMonth} />
@@ -320,16 +330,18 @@ export function NoTargetBody({
 
 export function ThinHistoryBody({
   outlook,
+  month,
   nowMs,
   onSetTarget,
 }: {
   outlook: OutlookOf<"thin-history">;
+  month: HomeMonth;
   nowMs: number;
   onSetTarget: () => void;
 }) {
   return (
     <div className="flex flex-col">
-      <SpentSoFar spent={outlook.spent} />
+      <SpentSoFarFigure outlook={outlook} month={month} />
       <AsOf asOf={outlook.asOf} nowMs={nowMs} />
       <div className={NOTE}>
         {/* Why there is no estimate yet is the forecast section's to say, right below. */}

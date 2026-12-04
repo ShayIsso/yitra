@@ -414,9 +414,9 @@ function HeroBody({
         />
       );
     case "no-target":
-      return <NoTargetBody outlook={o} nowMs={nowMs} onSetTarget={onSetTarget} />;
+      return <NoTargetBody outlook={o} month={month} nowMs={nowMs} onSetTarget={onSetTarget} />;
     case "thin-history":
-      return <ThinHistoryBody outlook={o} nowMs={nowMs} onSetTarget={onSetTarget} />;
+      return <ThinHistoryBody outlook={o} month={month} nowMs={nowMs} onSetTarget={onSetTarget} />;
     case "active":
       return forecast === null ? (
         <ActiveBody outlook={o} month={month} nowMs={nowMs} />

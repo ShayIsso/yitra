@@ -59,6 +59,22 @@ export function notSyncedYetLine(month: HomeMonth): string {
   return `עוד לא סונכרנו תנועות מ${monthName(month)}`;
 }
 
+export type SpentSoFar = { kind: "spent"; amount: number } | { kind: "unsynced"; text: string };
+
+/**
+ * The hero's figure for a month with no target or thin history: spent so far,
+ * or, while nothing of the month has synced, the line saying so, since its ₪0
+ * (or rows a bank listed ahead) would read as a result (#375).
+ */
+export function spentSoFar(
+  o: OutlookOf<"no-target"> | OutlookOf<"thin-history">,
+  month: HomeMonth,
+): SpentSoFar {
+  return isMonthUnsynced(o)
+    ? { kind: "unsynced", text: notSyncedYetLine(month) }
+    : { kind: "spent", amount: o.spent };
+}
+
 export type PaceLine =
   | { kind: "over" }
   | { kind: "unsynced"; text: string }

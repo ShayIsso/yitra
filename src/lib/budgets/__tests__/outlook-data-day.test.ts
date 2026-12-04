@@ -145,7 +145,7 @@ describe("monthOutlook — the data day without a target (#375)", () => {
       lastSuccessfulSyncAt: may26,
       freshestSuccessfulSyncAt: new Date("2026-06-04T06:00:00Z"),
     };
-    const { dataDay, anySyncedThisMonth } = active(june5({ ...syncs, target: 6000 }));
+    const { dataDay, anySyncedThisMonth } = active(june5({ ...syncs, target: 5000 }));
     expect(june5(syncs)).toMatchObject({ dataDay, anySyncedThisMonth });
     expect(june5({ ...syncs, ...thin })).toMatchObject({ dataDay, anySyncedThisMonth });
   });
