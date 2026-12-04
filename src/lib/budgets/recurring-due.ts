@@ -177,9 +177,8 @@ type SeriesMonth = {
  * counts as spend and is otherwise awaiting a category. Every spend row it
  * posted this month through today goes along as its postings, so the verdict
  * can tell a `reversed posting` from an arrival. With no charge this month it
- * is due on its calendar due date: the last charge plus the cadence in
- * calendar months, the day clamped to the month's length (a last charge on its
- * month's last day is due on the target month's last day). ADR-0012's
+ * is due on its calendar due date (CONTEXT.md, `addCalendarMonths`): the last
+ * charge plus the cadence in calendar months. ADR-0012's
  * day-interval projection drifts across month ends (a charge on Jan 31
  * projects to Mar 2, one on the 1st of a 31-day month onto the 31st), so it
  * only dates a charge beyond the month.
