@@ -251,7 +251,7 @@ describe("budgetTileView", () => {
     ...over,
   });
 
-  it("is the ring, spent of limit and verdict main has always drawn while synced", () => {
+  it("is the ring, spent of limit and verdict while synced, ₪0 month included", () => {
     const synced = pace();
     expect(budgetTileView(synced, null)).toEqual({
       kind: "pace",

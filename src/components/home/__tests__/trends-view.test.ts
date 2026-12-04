@@ -206,7 +206,7 @@ describe("statTileView", () => {
     savingsRate: 4.2,
   };
 
-  describe("synced: the tiles main has always drawn", () => {
+  describe("synced: every figure, ₪0 month included", () => {
     it("shows an empty month's ₪0 as a figure, and why its rate has none", () => {
       const empty = data(totals());
       expect(statTileView("netSavings", empty, null)).toEqual({

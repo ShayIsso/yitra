@@ -55,7 +55,6 @@ export function categoryChangeView(change: CategoryChange): DeltaView {
   return changeView(change);
 }
 
-/** The stat tiles' figures. */
 export const STAT_TILE_KEYS = [
   "income",
   "expenses",
@@ -102,9 +101,8 @@ export function statTileView(
   { totals, months, selectedIndex, comparison }: StatTilesData,
   notSynced: string | null,
 ): StatTileView {
-  const series = months.map((m, i) =>
-    m.hasData && !(notSynced !== null && i === selectedIndex) ? m[key] : null,
-  );
+  const hidden = notSynced === null ? -1 : selectedIndex;
+  const series = months.map((m, i) => (m.hasData && i !== hidden ? m[key] : null));
   if (notSynced !== null) {
     return {
       value: { kind: "unsynced", text: notSynced },

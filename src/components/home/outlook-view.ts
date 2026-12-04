@@ -51,12 +51,7 @@ export function closedVerdict(o: ClosedOutlook): ClosedVerdict {
  * Rows can't tell, since a bank lists installments ahead (#375).
  */
 export function isMonthUnsynced(o: OutlookResponse | null): boolean {
-  return (
-    o !== null &&
-    (o.state === "active" || o.state === "no-target" || o.state === "thin-history") &&
-    o.dataDay === null &&
-    !o.anySyncedThisMonth
-  );
+  return o !== null && "dataDay" in o && o.dataDay === null && !o.anySyncedThisMonth;
 }
 
 /** The one wording for a month nothing of which has synced: the hero's and home's below it. */
