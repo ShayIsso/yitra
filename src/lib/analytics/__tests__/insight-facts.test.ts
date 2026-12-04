@@ -466,6 +466,126 @@ describe("buildInsightFacts", () => {
     });
   });
 
+  describe.each([
+    {
+      told: "viewed directly once closed",
+      recapOf: (march: InsightTransactionRow[], april: InsightTransactionRow[], today: string) =>
+        buildInsightFacts(
+          sources({
+            today,
+            rows: { month: march, previous: [], beforePrevious: [] },
+            reversalMarginRows: april,
+          }),
+        ).recap,
+    },
+    {
+      told: "as last month's recap while the next month runs",
+      recapOf: (march: InsightTransactionRow[], april: InsightTransactionRow[], today: string) =>
+        buildInsightFacts(
+          sources({
+            month: { year: 2026, month: 4 },
+            today,
+            rows: { month: april, previous: march, beforePrevious: [] },
+          }),
+        ).recap,
+    },
+  ])("the recap's most expensive day, $told", ({ recapOf }) => {
+    // March 2026, invented figures; `april` holds only its first days.
+    const day = (march: InsightTransactionRow[], april: InsightTransactionRow[] = []) =>
+      recapOf(march, april, "2026-04-20")?.mostExpensiveDay;
+
+    it("leaves out a charge reversed a few days later", () => {
+      expect(
+        day([
+          row("2026-03-06", -2400, "car"),
+          row("2026-03-09", 2400, "car"),
+          row("2026-03-20", -700, "super", { description: "סופר לדוגמה" }),
+        ]),
+      ).toEqual({ date: "2026-03-20", amount: 700, topDescription: "סופר לדוגמה" });
+    });
+
+    it("leaves out the credit that reversed it, so its day keeps its other expenses", () => {
+      expect(
+        day([
+          row("2026-03-06", -2400, "car"),
+          row("2026-03-09", 2400, "car"),
+          row("2026-03-09", -900, "cafe", { description: "קפה לדוגמה" }),
+          row("2026-03-20", -700, "super"),
+        ]),
+      ).toEqual({ date: "2026-03-09", amount: 900, topDescription: "קפה לדוגמה" });
+    });
+
+    it("names the day's largest charge that stands", () => {
+      expect(
+        day([
+          row("2026-03-06", -2400, "car", { description: "חיוב לדוגמה" }),
+          row("2026-03-06", -800, "super", { description: "קנייה לדוגמה" }),
+          row("2026-03-09", 2400, "car"),
+          row("2026-03-20", -700, "super"),
+        ]),
+      ).toEqual({ date: "2026-03-06", amount: 800, topDescription: "קנייה לדוגמה" });
+    });
+
+    it("leaves out a charge on the month's last day reversed in the next month's first days, which the month still books", () => {
+      const recap = recapOf(
+        [row("2026-03-31", -2400, "car"), row("2026-03-20", -700, "super")],
+        [row("2026-04-02", 2400, "car")],
+        "2026-04-20",
+      );
+      expect(recap?.mostExpensiveDay).toMatchObject({ date: "2026-03-20", amount: 700 });
+      expect(recap?.expenses).toBe(3100);
+    });
+
+    it("still counts that charge while the credit is dated after today", () => {
+      const recap = recapOf(
+        [row("2026-03-31", -2400, "car"), row("2026-03-20", -700, "super")],
+        [row("2026-04-02", 2400, "car")],
+        "2026-04-01",
+      );
+      expect(recap?.mostExpensiveDay).toMatchObject({ date: "2026-03-31", amount: 2400 });
+    });
+
+    it("still counts it when the credit reversed a nearer charge in the next month", () => {
+      expect(
+        day(
+          [row("2026-03-31", -2400, "car"), row("2026-03-20", -700, "super")],
+          [row("2026-04-01", -2400, "car"), row("2026-04-02", 2400, "car")],
+        ),
+      ).toMatchObject({ date: "2026-03-31", amount: 2400 });
+    });
+
+    it("ignores a settlement lump among the next month's first days", () => {
+      expect(
+        day(
+          [row("2026-03-31", -2400, "car"), row("2026-03-20", -700, "super")],
+          [row("2026-04-02", 2400, "car", { reconciliationRole: "settlement_lump" })],
+        ),
+      ).toMatchObject({ date: "2026-03-31", amount: 2400 });
+    });
+
+    it("nets a credit of another amount on its own day, the charge standing", () => {
+      expect(
+        day([
+          row("2026-03-06", -800, "car"),
+          row("2026-03-09", 300, "car"),
+          row("2026-03-09", -900, "cafe"),
+          row("2026-03-20", -700, "super"),
+        ]),
+      ).toMatchObject({ date: "2026-03-06", amount: 800 });
+    });
+
+    it("nets an equal credit from beyond the window on its own day, the charge standing", () => {
+      expect(
+        day([
+          row("2026-03-06", -800, "car"),
+          row("2026-03-14", 800, "car"),
+          row("2026-03-14", -900, "cafe"),
+          row("2026-03-20", -700, "super"),
+        ]),
+      ).toMatchObject({ date: "2026-03-06", amount: 800 });
+    });
+  });
+
   it("names each budget after its category", () => {
     const facts = buildInsightFacts(
       sources({
