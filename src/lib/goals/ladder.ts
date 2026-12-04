@@ -9,10 +9,13 @@
  * Amended by #183 — supersedes the per-goal independent accumulation of #105 §5,
  * where the same shekel advanced every goal at once.
  */
+import { monthFullySynced } from "@/lib/calendar";
 import {
   computeDeadlinePace,
   computeGoalPaceVerdict,
   computeGoalProgress,
+  monthsBetween,
+  previousMonth,
   type GoalPaceVerdict,
   type MonthlyTransactions,
   type YearMonth,
@@ -39,7 +42,10 @@ export type LadderRung = {
   target: number;
   /** Linear deadline pace over the months ended before currentMonth; null for open-ended goals. */
   expected: number | null;
-  /** This rung's ended-months value (the same fold over the pool at last month's end) against `expected`. */
+  /**
+   * This rung's ended-months value (the same fold over the pool at last
+   * month's end) against `expected`; `withheld` while that pool is unknown.
+   */
   paceVerdict: GoalPaceVerdict;
 };
 
@@ -87,15 +93,20 @@ const displayValue = (g: LadderGoal, fill: number) => Math.min(g.target, g.openi
  * only, so the verdict reads the same fold over `endedMonthsPool`, the pool at
  * the end of the month before `currentMonth`. Today's pool would count the
  * current month's partial net, which dips before salary day.
+ *
+ * `endedMonthsPool` is null while that month is not fully synced (#388): its
+ * last days may be missing, so a deadline rung with an ended month to judge is
+ * `withheld`. A rung none of whose months has ended is judged against its
+ * opening, which no pool moves, so it keeps #382's verdict.
  */
 export function distributeLadder(
   pool: number,
   goals: LadderGoal[],
   currentMonth: YearMonth,
-  endedMonthsPool: number,
+  endedMonthsPool: number | null,
 ): LadderDistribution {
   const fills = foldFills(pool, goals);
-  const endedFills = foldFills(endedMonthsPool, goals);
+  const endedFills = foldFills(endedMonthsPool ?? 0, goals);
 
   const rungs: LadderRung[] = goals.map((g, i) => {
     const expected = computeDeadlinePace(
@@ -105,6 +116,10 @@ export function distributeLadder(
       g.targetMonth,
       currentMonth,
     );
+    const withheld =
+      expected !== null &&
+      endedMonthsPool === null &&
+      monthsBetween(g.startMonth, currentMonth) > 0;
     return {
       id: g.id,
       opening: g.opening,
@@ -113,7 +128,9 @@ export function distributeLadder(
       current: displayValue(g, fills[i]),
       target: g.target,
       expected,
-      paceVerdict: computeGoalPaceVerdict(displayValue(g, endedFills[i]), expected),
+      paceVerdict: withheld
+        ? "withheld"
+        : computeGoalPaceVerdict(displayValue(g, endedFills[i]), expected),
     };
   });
 
@@ -121,24 +138,27 @@ export function distributeLadder(
   return { pool, rungs, surplus: Math.max(0, pool - totalNeed) };
 }
 
-function previousMonth(m: YearMonth): YearMonth {
-  return m.month === 1 ? { year: m.year - 1, month: 12 } : { year: m.year, month: m.month - 1 };
-}
-
 /**
  * The live ladder from the tracking-since month and the loaded months: the
  * displayed fill from the pool through `currentMonth`, the pace verdict from
- * the pool through the month before it (see {@link distributeLadder}). Without
- * a tracking-since month the pool is 0 — the baseline is never inferred.
+ * the pool through the month before it, once that month is fully synced (see
+ * {@link distributeLadder}). Without a tracking-since month the pool is 0 —
+ * the baseline is never inferred.
  */
 export function buildGoalLadder(input: {
   trackingSince: YearMonth | null;
   currentMonth: YearMonth;
   monthly: MonthlyTransactions[];
   goals: LadderGoal[];
+  /** The oldest of the connected institutions' latest successful syncs (CONTEXT.md "fully synced"). */
+  oldestSync: Date | null;
 }): LadderDistribution {
-  const { trackingSince, currentMonth, monthly, goals } = input;
-  if (!trackingSince) return distributeLadder(0, goals, currentMonth, 0);
+  const { trackingSince, currentMonth, monthly, goals, oldestSync } = input;
+  const lastEnded = previousMonth(currentMonth);
+  const lastEndedSynced = monthFullySynced(oldestSync, lastEnded);
+  if (!trackingSince) {
+    return distributeLadder(0, goals, currentMonth, lastEndedSynced ? 0 : null);
+  }
 
   // An empty window (tracking starts this month) pools 0: no special case, so
   // it reads like the no-tracking path above (#382 amendment).
@@ -146,6 +166,6 @@ export function buildGoalLadder(input: {
     computeSavingsPool(trackingSince, currentMonth, monthly),
     goals,
     currentMonth,
-    computeSavingsPool(trackingSince, previousMonth(currentMonth), monthly),
+    lastEndedSynced ? computeSavingsPool(trackingSince, lastEnded, monthly) : null,
   );
 }

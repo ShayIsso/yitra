@@ -59,6 +59,10 @@ export function monthsBetween(a: YearMonth, b: YearMonth): number {
   return (b.year - a.year) * 12 + (b.month - a.month);
 }
 
+export function previousMonth(m: YearMonth): YearMonth {
+  return m.month === 1 ? { year: m.year - 1, month: 12 } : { year: m.year, month: m.month - 1 };
+}
+
 function inRange(ym: YearMonth, start: YearMonth, end: YearMonth): boolean {
   return monthsBetween(start, ym) >= 0 && monthsBetween(ym, end) >= 0;
 }
@@ -116,8 +120,11 @@ export function computeDeadlinePace(
   return opening + (target - opening) * (elapsed / total);
 }
 
-/** Distinguishes goal pace verdicts (Dashboard progress card chip). */
-export type GoalPaceVerdict = "ahead-or-on-pace" | "behind-pace" | "no-deadline";
+/**
+ * Distinguishes goal pace verdicts (Dashboard progress card chip). `withheld`:
+ * the last ended month is not fully synced yet, so it is not judged (#388).
+ */
+export type GoalPaceVerdict = "ahead-or-on-pace" | "behind-pace" | "no-deadline" | "withheld";
 
 /**
  * Float noise guard for the pace comparison below — `current` and `expected`
@@ -131,7 +138,10 @@ const PACE_EPSILON = 0.01;
  * `"no-deadline"`; otherwise `current` at or above the linear expected line
  * is `"ahead-or-on-pace"`, below it is `"behind-pace"`.
  */
-export function computeGoalPaceVerdict(current: number, expected: number | null): GoalPaceVerdict {
+export function computeGoalPaceVerdict(
+  current: number,
+  expected: number | null,
+): Exclude<GoalPaceVerdict, "withheld"> {
   if (expected === null) return "no-deadline";
   return current >= expected - PACE_EPSILON ? "ahead-or-on-pace" : "behind-pace";
 }

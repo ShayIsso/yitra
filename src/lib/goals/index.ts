@@ -20,11 +20,13 @@ import {
   type GoalWriteData,
   type StoredGoal,
 } from "./store";
+import { getOldestSuccessfulSync } from "@/lib/budgets";
 import { israelCalendarDay } from "@/lib/calendar";
 import {
   formatYearMonth,
   monthOfCalendarDay,
   parseYearMonth,
+  previousMonth,
   type MonthlyTransactions,
   type YearMonth,
 } from "./progress";
@@ -122,6 +124,8 @@ export type GoalLadderRung = LadderRung & { goal: StoredGoal };
 
 export type GoalLadder = {
   trackingSinceMonth: string | null;
+  /** YYYY-MM: the month the pace verdicts judge, the one a `withheld` verdict waits on. */
+  lastEndedMonth: string;
   pool: number;
   surplus: number;
   rungs: GoalLadderRung[];
@@ -137,13 +141,17 @@ export async function getGoalLadder(now: Date = new Date()): Promise<GoalLadder>
   const active = all.filter((g) => g.archivedAt == null).sort((a, b) => a.priority - b.priority);
   const trackingSinceMonth = await drizzleGoalStore.getTrackingSinceMonth();
   const currentMonth = monthOfCalendarDay(israelCalendarDay(now));
+  const lastEndedMonth = formatYearMonth(previousMonth(currentMonth));
 
   if (active.length === 0) {
-    return { trackingSinceMonth, pool: 0, surplus: 0, rungs: [] };
+    return { trackingSinceMonth, lastEndedMonth, pool: 0, surplus: 0, rungs: [] };
   }
 
   const trackingSince = trackingSinceMonth ? parseYearMonth(trackingSinceMonth) : null;
-  const monthly = trackingSince ? await loadMonthlyTransactions(trackingSince, currentMonth) : [];
+  const [monthly, oldestSync] = await Promise.all([
+    trackingSince ? loadMonthlyTransactions(trackingSince, currentMonth) : [],
+    getOldestSuccessfulSync(),
+  ]);
 
   const ladderGoals: LadderGoal[] = active.map((g) => ({
     id: g.id,
@@ -158,11 +166,13 @@ export async function getGoalLadder(now: Date = new Date()): Promise<GoalLadder>
     currentMonth,
     monthly,
     goals: ladderGoals,
+    oldestSync,
   });
   const byId = new Map(active.map((g) => [g.id, g]));
 
   return {
     trackingSinceMonth,
+    lastEndedMonth,
     pool: distribution.pool,
     surplus: distribution.surplus,
     rungs: distribution.rungs.map((rung) => ({ ...rung, goal: byId.get(rung.id)! })),
