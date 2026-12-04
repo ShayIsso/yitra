@@ -302,7 +302,12 @@ describe("recurringDueThisMonth", () => {
 
     it("is not late before the month's end when the last charge was a clamped Feb 28", () => {
       expect(
-        dueIn("monthly", ["2026-01-28", "2026-02-28"], { year: 2026, month: 3 }, "2026-03-30"),
+        dueIn(
+          "monthly",
+          ["2025-12-31", "2026-01-31", "2026-02-28"],
+          { year: 2026, month: 3 },
+          "2026-03-30",
+        ),
       ).toEqual(dueOn("2026-03-31"));
     });
   });
