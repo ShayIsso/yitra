@@ -3,7 +3,14 @@
  * attention, upcoming charges, accounts and activity. Every figure is one the
  * server returned; the helpers here only pick, order and place it.
  */
-import type { BudgetVerdict, RecurringGroup, RecurringListedCharge } from "@/lib/budgets";
+import type {
+  BudgetPace,
+  BudgetVerdict,
+  RecurringGroup,
+  RecurringListedCharge,
+  SavingsTargetStatus,
+  SavingsTargetVerdict,
+} from "@/lib/budgets";
 import type { OnboardingPathFacts } from "@/lib/onboarding/path";
 import type { SyncRunStatus } from "@/lib/sync/runs";
 import { toLocalDate } from "@/components/transactions/days";
@@ -182,6 +189,45 @@ export function budgetRing(pace: { spentFraction: number; verdict: BudgetVerdict
     fill: finite ? Math.max(0, Math.min(1, pace.spentFraction)) : 1,
     percent: finite ? Math.round(pace.spentFraction * 100) : null,
     attention: verdictNeedsAttention(pace.verdict),
+  };
+}
+
+export type BudgetTileView =
+  | { kind: "pace"; ring: BudgetRing; spent: number; limit: number; verdict: BudgetVerdict }
+  | { kind: "unsynced"; limit: number; text: string };
+
+/**
+ * A budget on home. `notSynced` is the line for a current month nothing of
+ * which has synced, else null: then the limit is listed with that line and no
+ * pace (#375), since 0% spent would read as on pace. Decided by that flag,
+ * never by the spend, which a bank's rows listed ahead can make non-zero.
+ */
+export function budgetTileView(pace: BudgetPace, notSynced: string | null): BudgetTileView {
+  if (notSynced !== null) return { kind: "unsynced", limit: pace.limit, text: notSynced };
+  return {
+    kind: "pace",
+    ring: budgetRing(pace),
+    spent: pace.spent,
+    limit: pace.limit,
+    verdict: pace.verdict,
+  };
+}
+
+export type SavingsTargetView =
+  | { kind: "result"; netSavings: number; target: number; verdict: SavingsTargetVerdict | null }
+  | { kind: "unsynced"; target: number; text: string };
+
+/** The savings target on home, by the same rule as {@link budgetTileView}. */
+export function savingsTargetView(
+  status: SavingsTargetStatus,
+  notSynced: string | null,
+): SavingsTargetView {
+  if (notSynced !== null) return { kind: "unsynced", target: status.target, text: notSynced };
+  return {
+    kind: "result",
+    netSavings: status.netSavings,
+    target: status.target,
+    verdict: status.verdict,
   };
 }
 

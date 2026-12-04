@@ -12,7 +12,7 @@ import type { Category } from "@/lib/categories";
 import { cn } from "@/lib/utils";
 import type { SectionLoad } from "./load";
 import { Bone, Section, SectionBody, SectionEmpty } from "./parts";
-import { budgetRing } from "./view";
+import { budgetTileView, savingsTargetView } from "./view";
 
 export type BudgetsSummary = {
   budgets: BudgetStatus[];
@@ -62,15 +62,30 @@ function Ring({ fill, attention }: { fill: number; attention: boolean }) {
 
 const TILE = "flex-row items-center gap-3 p-3";
 
-function RingTile({ status, category }: { status: BudgetStatus; category: Category | undefined }) {
-  const { pace } = status;
-  const ring = budgetRing(pace);
+function RingTile({
+  status,
+  category,
+  notSynced,
+}: {
+  status: BudgetStatus;
+  category: Category | undefined;
+  notSynced: string | null;
+}) {
+  const view = budgetTileView(status.pace, notSynced);
   return (
     <Card className={TILE}>
       <div className="relative grid shrink-0 place-items-center">
-        <Ring fill={ring.fill} attention={ring.attention} />
-        {ring.percent !== null && (
-          <span className="text-caption absolute font-bold tabular-nums">{ring.percent}%</span>
+        {view.kind === "pace" ? (
+          <>
+            <Ring fill={view.ring.fill} attention={view.ring.attention} />
+            {view.ring.percent !== null && (
+              <span className="text-caption absolute font-bold tabular-nums">
+                {view.ring.percent}%
+              </span>
+            )}
+          </>
+        ) : (
+          <Ring fill={0} attention={false} />
         )}
       </div>
       <div className="flex min-w-0 flex-1 flex-col items-start">
@@ -78,13 +93,24 @@ function RingTile({ status, category }: { status: BudgetStatus; category: Catego
           {category && <CategoryDot color={category.color} />}
           <span className="truncate">{category?.name ?? "—"}</span>
         </p>
-        <p className="text-caption text-muted-foreground">
-          <Amount amount={pace.spent} colorize={false} fractionDigits={0} /> מתוך{" "}
-          <Amount amount={pace.limit} colorize={false} fractionDigits={0} />
-        </p>
-        <span className="mt-1 flex">
-          <BudgetVerdictChip verdict={pace.verdict} />
-        </span>
+        {view.kind === "pace" ? (
+          <>
+            <p className="text-caption text-muted-foreground">
+              <Amount amount={view.spent} colorize={false} fractionDigits={0} /> מתוך{" "}
+              <Amount amount={view.limit} colorize={false} fractionDigits={0} />
+            </p>
+            <span className="mt-1 flex">
+              <BudgetVerdictChip verdict={view.verdict} />
+            </span>
+          </>
+        ) : (
+          <>
+            <p className="text-caption text-muted-foreground">
+              תקרה חודשית <Amount amount={view.limit} colorize={false} fractionDigits={0} />
+            </p>
+            <p className="text-caption text-muted-foreground mt-1 min-h-5">{view.text}</p>
+          </>
+        )}
       </div>
     </Card>
   );
@@ -111,17 +137,32 @@ const SAVINGS_ROW =
   "flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3";
 
 /** The month's savings target: actual against target, with the month-close verdict in words. */
-function SavingsTargetRow({ status }: { status: SavingsTargetStatus }) {
+function SavingsTargetRow({
+  status,
+  notSynced,
+}: {
+  status: SavingsTargetStatus;
+  notSynced: string | null;
+}) {
+  const view = savingsTargetView(status, notSynced);
   return (
     <Card className={cn("gap-0 py-0", SAVINGS_ROW)}>
       <p className="text-body">
         <span className="text-muted-foreground">יעד חיסכון </span>
         <span className="font-semibold">
-          <Amount amount={status.netSavings} colorize={false} fractionDigits={0} /> מתוך{" "}
-          <Amount amount={status.target} colorize={false} fractionDigits={0} />
+          {view.kind === "result" && (
+            <>
+              <Amount amount={view.netSavings} colorize={false} fractionDigits={0} /> מתוך{" "}
+            </>
+          )}
+          <Amount amount={view.target} colorize={false} fractionDigits={0} />
         </span>
       </p>
-      {status.verdict && <SavingsVerdict verdict={status.verdict} />}
+      {view.kind === "unsynced" ? (
+        <span className="text-caption text-muted-foreground">{view.text}</span>
+      ) : (
+        view.verdict && <SavingsVerdict verdict={view.verdict} />
+      )}
     </Card>
   );
 }
@@ -141,13 +182,17 @@ const GRID = "grid grid-cols-1 gap-2 sm:grid-cols-2";
 /**
  * The month's budgets as rings, driven by the pace the budgets module
  * computed (CONTEXT.md "budget pace"), and the savings target when one is set.
+ * While nothing of the current month has synced, `notSynced` is the line
+ * saying so, shown in place of each pace (#375).
  */
 export function BudgetsSection({
   load,
   categoriesById,
+  notSynced,
 }: {
   load: SectionLoad<BudgetsSummary>;
   categoriesById: ReadonlyMap<string, Category>;
+  notSynced: string | null;
 }) {
   const { last } = load;
   const skeletonTiles = last ? Math.max(1, last.budgets.length) : 2;
@@ -169,7 +214,9 @@ export function BudgetsSection({
       >
         {(data) => (
           <div className="flex flex-col gap-2">
-            {data.savingsTarget && <SavingsTargetRow status={data.savingsTarget} />}
+            {data.savingsTarget && (
+              <SavingsTargetRow status={data.savingsTarget} notSynced={notSynced} />
+            )}
             {data.budgets.length === 0 ? (
               <SectionEmpty
                 icon={<GaugeIcon weight="duotone" className="size-6" />}
@@ -184,6 +231,7 @@ export function BudgetsSection({
                     key={status.budget.id}
                     status={status}
                     category={categoriesById.get(status.budget.categoryId)}
+                    notSynced={notSynced}
                   />
                 ))}
               </div>

@@ -7,7 +7,12 @@ import {
   comparisonLabel,
   rateChangeView,
   sparklinePath,
+  statsCaption,
+  statTileView,
+  STAT_TILE_KEYS,
+  type StatTilesData,
 } from "@/components/home/trends/trends-view";
+import type { HomeTrendPoint, HomeTrendTotals } from "@/lib/reports/home-trends";
 
 const LRM = "‎";
 
@@ -152,5 +157,157 @@ describe("chartColumns", () => {
 
   it("draws nothing in an empty window", () => {
     expect(chartColumns([month(1, 0, 0)])).toEqual([{ income: 0, expenses: 0 }]);
+  });
+});
+
+describe("statTileView", () => {
+  // All figures invented. The 5th of December; November is the month before.
+  const NOT_SYNCED = "עוד לא סונכרנו תנועות מדצמבר";
+  const totals = (over: Partial<HomeTrendTotals> = {}): HomeTrendTotals => ({
+    income: 0,
+    expenses: 0,
+    netSavings: 0,
+    investment: 0,
+    savingsRate: null,
+    ...over,
+  });
+  const point = (month: number, t: HomeTrendTotals, hasData = true): HomeTrendPoint => ({
+    ...t,
+    year: 2026,
+    month,
+    hasData,
+  });
+  const november = totals({
+    income: 14000,
+    expenses: 9000,
+    netSavings: 5000,
+    investment: 1000,
+    savingsRate: 35.71,
+  });
+  const data = (
+    december: HomeTrendTotals,
+    over: Partial<StatTilesData> = {},
+    decemberHasData = false,
+  ): StatTilesData => ({
+    totals: december,
+    months: [point(10, november), point(11, november), point(12, december, decemberHasData)],
+    selectedIndex: 2,
+    comparison: { state: "early", visibleFromDay: 7 },
+    ...over,
+  });
+  const shown: StatTilesData["comparison"] = {
+    state: "shown",
+    basis: "month-to-date",
+    previousMonth: { year: 2026, month: 11 },
+    income: { amount: 1400, percent: 10 },
+    expenses: { amount: -900, percent: -10 },
+    netSavings: { amount: 2300, percent: 46 },
+    investment: { amount: 0, percent: 0 },
+    savingsRate: 4.2,
+  };
+
+  describe("synced: the tiles main has always drawn", () => {
+    it("shows an empty month's ₪0 as a figure, and why its rate has none", () => {
+      const empty = data(totals());
+      expect(statTileView("netSavings", empty, null)).toEqual({
+        value: { kind: "amount", amount: 0 },
+        netWithdrawal: false,
+        note: null,
+        series: [5000, 5000, null],
+      });
+      expect(statTileView("savingsRate", empty, null)).toEqual({
+        value: { kind: "none" },
+        netWithdrawal: false,
+        note: { kind: "explainer", text: "אין הכנסה בחודש" },
+        series: [35.71, 35.71, null],
+      });
+    });
+
+    it("says a rate with income is not comparable", () => {
+      const view = statTileView(
+        "savingsRate",
+        data(totals({ income: 400, netSavings: -900 })),
+        null,
+      );
+      expect(view.note).toEqual({ kind: "explainer", text: "לא בר השוואה החודש" });
+    });
+
+    it("shows the rate and each tile's change once the comparison is shown", () => {
+      const synced = data(
+        totals({ income: 15400, expenses: 8100, netSavings: 7300, savingsRate: 47.4 }),
+        { comparison: shown },
+        true,
+      );
+      expect(statTileView("savingsRate", synced, null)).toMatchObject({
+        value: { kind: "rate", rate: 47.4 },
+        note: { kind: "change", change: rateChangeView(4.2) },
+        series: [35.71, 35.71, 47.4],
+      });
+      expect(statTileView("expenses", synced, null)).toMatchObject({
+        value: { kind: "amount", amount: 8100 },
+        note: { kind: "change", change: changeView({ amount: -900, percent: -10 }) },
+      });
+    });
+
+    it("marks a net withdrawal from investments", () => {
+      const view = statTileView("investment", data(totals({ investment: -600 }), {}, true), null);
+      expect(view).toMatchObject({ value: { kind: "amount", amount: -600 }, netWithdrawal: true });
+    });
+  });
+
+  describe("unsynced (#375): no tile reads as a result", () => {
+    it.each(STAT_TILE_KEYS)(
+      "%s says the month isn't synced yet, with no figure or change",
+      (key) => {
+        const view = statTileView(key, data(totals(), { comparison: shown }), NOT_SYNCED);
+        expect(view.value).toEqual({ kind: "unsynced", text: NOT_SYNCED });
+        expect(view.note).toBeNull();
+        expect(view.netWithdrawal).toBe(false);
+      },
+    );
+
+    it("keeps the earlier months' line and leaves the shown month off it", () => {
+      const view = statTileView("expenses", data(totals({ expenses: 250 }), {}, true), NOT_SYNCED);
+      expect(view.series).toEqual([9000, 9000, null]);
+    });
+
+    it("hides rows a bank listed ahead too: the flag decides, not the figures", () => {
+      const ahead = data(
+        totals({ expenses: 250, netSavings: -250, investment: -600 }),
+        { comparison: shown },
+        true,
+      );
+      for (const key of STAT_TILE_KEYS) {
+        expect(statTileView(key, ahead, NOT_SYNCED)).toMatchObject({
+          value: { kind: "unsynced" },
+          note: null,
+          netWithdrawal: false,
+        });
+      }
+    });
+
+    it("draws the same figures the day a sync brings the month's rows", () => {
+      const synced = data(totals({ income: 400, expenses: 250, netSavings: 150 }), {}, true);
+      for (const key of STAT_TILE_KEYS) {
+        expect(statTileView(key, synced, null).value.kind).not.toBe("unsynced");
+      }
+      expect(statTileView("netSavings", synced, null).value).toEqual({
+        kind: "amount",
+        amount: 150,
+      });
+    });
+  });
+});
+
+describe("statsCaption", () => {
+  it("names the comparison, or why there is none, while the month is synced", () => {
+    expect(statsCaption({ state: "early", visibleFromDay: 7 }, null)).toBe(
+      comparisonCaption({ state: "early", visibleFromDay: 7 }),
+    );
+  });
+
+  it("says the month isn't synced yet instead of naming a comparison", () => {
+    const line = "עוד לא סונכרנו תנועות מדצמבר";
+    expect(statsCaption({ state: "no-history" }, line)).toBe(line);
   });
 });

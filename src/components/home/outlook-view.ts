@@ -45,6 +45,25 @@ export function closedVerdict(o: ClosedOutlook): ClosedVerdict {
   return { balance, by: Math.abs(o.net), target };
 }
 
+/**
+ * The open month with nothing of it synced: no data day, and no institution's
+ * latest sync falls in it. Closed months and first-run states are never it.
+ * Rows can't tell, since a bank lists installments ahead (#375).
+ */
+export function isMonthUnsynced(o: OutlookResponse | null): boolean {
+  return (
+    o !== null &&
+    (o.state === "active" || o.state === "no-target" || o.state === "thin-history") &&
+    o.dataDay === null &&
+    !o.anySyncedThisMonth
+  );
+}
+
+/** The one wording for a month nothing of which has synced: the hero's and home's below it. */
+export function notSyncedYetLine(month: HomeMonth): string {
+  return `עוד לא סונכרנו תנועות מ${monthName(month)}`;
+}
+
 export type PaceLine =
   | { kind: "over" }
   | { kind: "unsynced"; text: string }
@@ -62,7 +81,7 @@ export function paceLine(o: ActiveOutlook, month: HomeMonth): PaceLine {
   if (o.dataDay === null) {
     const text = o.anySyncedThisMonth
       ? `חלק מהחשבונות עוד לא סונכרנו מ${monthName(month)}`
-      : `עוד לא סונכרנו תנועות מ${monthName(month)}`;
+      : notSyncedYetLine(month);
     return { kind: "unsynced", text };
   }
   return { kind: "per-day", perDay: o.perDay, daysLeft: o.daysLeft };

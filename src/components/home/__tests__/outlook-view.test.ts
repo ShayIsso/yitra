@@ -2,10 +2,13 @@ import { describe, it, expect } from "vitest";
 import {
   closedVerdict,
   equationTerms,
+  isMonthUnsynced,
+  notSyncedYetLine,
   paceLine,
   syncedAsOf,
   type ActiveOutlook,
   type ClosedOutlook,
+  type OutlookResponse,
 } from "@/components/home/outlook-view";
 
 // All figures invented.
@@ -158,5 +161,61 @@ describe("syncedAsOf", () => {
   it("has nothing before a first success", () => {
     expect(syncedAsOf({ state: "no-connection" })).toEqual({ asOf: null, stale: false });
     expect(syncedAsOf(null)).toEqual({ asOf: null, stale: false });
+  });
+});
+
+describe("isMonthUnsynced (#375)", () => {
+  // On the 5th; the oldest institution last synced on the 26th of last month.
+  const reach = { dataDay: null, anySyncedThisMonth: false };
+  const asOf = "2026-11-26T06:00:00.000Z";
+  const noTarget: OutlookResponse = {
+    state: "no-target",
+    spent: 0,
+    usualMonth: 7000,
+    suggestedTarget: 7000,
+    asOf,
+    stale: true,
+    ...reach,
+  };
+  const thin: OutlookResponse = { state: "thin-history", spent: 0, asOf, stale: true, ...reach };
+
+  it("is true while nothing of the open month has synced, target or not", () => {
+    expect(isMonthUnsynced(active({ ...reach, asOf, stale: true }))).toBe(true);
+    expect(isMonthUnsynced(noTarget)).toBe(true);
+    expect(isMonthUnsynced(thin)).toBe(true);
+  });
+
+  it("is true with rows a bank listed ahead: the flag, never the figures, decides", () => {
+    expect(isMonthUnsynced({ ...thin, spent: 250 })).toBe(true);
+  });
+
+  it("is false once a fresher institution synced the month", () => {
+    expect(isMonthUnsynced({ ...noTarget, anySyncedThisMonth: true })).toBe(false);
+  });
+
+  it("is false once the data reaches into the month", () => {
+    expect(isMonthUnsynced({ ...thin, dataDay: 4, anySyncedThisMonth: true })).toBe(false);
+    expect(isMonthUnsynced(active())).toBe(false);
+  });
+
+  it("is false for a closed month, a first-run state and no answer", () => {
+    expect(isMonthUnsynced(closed())).toBe(false);
+    expect(isMonthUnsynced({ state: "no-connection" })).toBe(false);
+    expect(
+      isMonthUnsynced({
+        state: "first-sync",
+        progress: { running: false, banksDone: 0, banksTotal: 1 },
+      }),
+    ).toBe(false);
+    expect(isMonthUnsynced(null)).toBe(false);
+  });
+});
+
+describe("notSyncedYetLine", () => {
+  it("is the hero's own unsynced line", () => {
+    const NOV = { year: 2026, month: 11 };
+    const hero = paceLine(active({ dataDay: null, anySyncedThisMonth: false }), NOV);
+    expect(hero).toEqual({ kind: "unsynced", text: notSyncedYetLine(NOV) });
+    expect(notSyncedYetLine(NOV)).toBe("עוד לא סונכרנו תנועות מנובמבר");
   });
 });

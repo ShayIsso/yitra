@@ -10,7 +10,8 @@ import { useMonthLoad } from "../month-load";
 import { monthName, sameMonth, shiftMonth, type HomeMonth, type MonthRange } from "../month";
 import { CategoryList, CategoryListSkeleton } from "./category-list";
 import { StatTiles, StatTilesSkeleton } from "./stat-tiles";
-import { comparisonCaption, comparisonLabel } from "./trends-view";
+import { notSyncedYetLine } from "../outlook-view";
+import { comparisonLabel, statsCaption } from "./trends-view";
 import { YearChart, YearChartSkeleton } from "./year-chart";
 
 async function readTrends(month: HomeMonth, signal: AbortSignal): Promise<HomeTrendsData> {
@@ -33,12 +34,15 @@ export const HomeTrends = React.memo(function HomeTrends({
   range,
   refreshKey,
   visible,
+  unsynced,
   onSelect,
 }: {
   month: HomeMonth;
   range: MonthRange;
   refreshKey: string;
   visible: boolean;
+  /** The outlook's `isMonthUnsynced` for this month: the stat tiles show no figures. */
+  unsynced: boolean;
   onSelect: (month: HomeMonth) => void;
 }) {
   const [attempt, setAttempt] = React.useState(0);
@@ -58,24 +62,19 @@ export const HomeTrends = React.memo(function HomeTrends({
   const comparedTo = data?.comparison.state === "shown" ? comparisonLabel(data.comparison) : null;
   const previous = shiftMonth(month, -1);
   const running = sameMonth(month, range.current);
+  const notSynced = unsynced ? notSyncedYetLine(month) : null;
 
   return (
     <>
       <Section
         id="home-stats"
         title="המספרים של החודש"
-        description={data ? comparisonCaption(data.comparison) : "\u00a0"}
+        description={data ? statsCaption(data.comparison, notSynced) : "\u00a0"}
       >
         {failed ? (
           <SectionError what="המספרים של החודש" onRetry={retry} retrying={retrying} />
         ) : data ? (
-          <StatTiles
-            totals={data.totals}
-            months={data.months}
-            selectedIndex={data.selectedIndex}
-            comparison={data.comparison}
-            comparedTo={comparedTo}
-          />
+          <StatTiles data={data} comparedTo={comparedTo} notSynced={notSynced} />
         ) : (
           <StatTilesSkeleton />
         )}

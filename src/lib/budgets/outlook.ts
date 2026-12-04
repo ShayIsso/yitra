@@ -117,10 +117,26 @@ export type Projection = {
   projected: number[];
 };
 
+/** How far the open month's data reaches; every open (not closed) month state carries it. */
+export type OutlookDataReach = {
+  /**
+   * Day of the month the data reaches (CONTEXT.md "data day"); null when
+   * the last sync predates the month, so nothing of it has been imported.
+   */
+  dataDay: number | null;
+  /**
+   * Whether some connected institution's latest successful sync falls in
+   * the month (on the home calendar day). Without a data day this tells
+   * "nothing synced" from a fresher institution already in; rows can't,
+   * since a bank lists installments ahead.
+   */
+  anySyncedThisMonth: boolean;
+};
+
 export type MonthOutlook =
   | { state: "no-connection" }
   | { state: "first-sync"; progress: SyncProgress }
-  | {
+  | ({
       state: "no-target";
       spent: number;
       /**
@@ -132,9 +148,9 @@ export type MonthOutlook =
       suggestedTarget: number | null;
       asOf: Date;
       stale: boolean;
-    }
-  | { state: "thin-history"; spent: number; asOf: Date; stale: boolean }
-  | {
+    } & OutlookDataReach)
+  | ({ state: "thin-history"; spent: number; asOf: Date; stale: boolean } & OutlookDataReach)
+  | ({
       state: "active";
       target: number;
       spent: number;
@@ -148,18 +164,6 @@ export type MonthOutlook =
       perDay: number;
       /** −remaining when over target, else null. */
       overBy: number | null;
-      /**
-       * Day of the month the data reaches (CONTEXT.md "data day"); null when
-       * the last sync predates the month, so nothing of it has been imported.
-       */
-      dataDay: number | null;
-      /**
-       * Whether some connected institution's latest successful sync falls in
-       * the month (on the home calendar day). Without a data day this tells
-       * "nothing synced" from a fresher institution already in; rows can't,
-       * since a bank lists installments ahead.
-       */
-      anySyncedThisMonth: boolean;
       /** Null when history is thin. */
       projection: Projection | null;
       /**
@@ -175,7 +179,7 @@ export type MonthOutlook =
       projectionBasis: ProjectionBasis | null;
       asOf: Date;
       stale: boolean;
-    }
+    } & OutlookDataReach)
   | {
       state: "closed";
       income: number;
@@ -495,9 +499,16 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
   const counted = countedRows(input.rows, month, today);
   const spent = computeMonthlySummary(counted).expenses;
   const usualMonth = usualMonthOf(input);
+  const dataDay = dataDayOf(month, today, asOf);
+  const reach: OutlookDataReach = {
+    dataDay,
+    anySyncedThisMonth:
+      input.freshestSuccessfulSyncAt !== null &&
+      israelCalendarDay(input.freshestSuccessfulSyncAt) >= isoDay(month, 1),
+  };
 
   if (target === null) {
-    if (usualMonth === null) return { state: "thin-history", spent, asOf, stale };
+    if (usualMonth === null) return { state: "thin-history", spent, asOf, stale, ...reach };
     return {
       state: "no-target",
       spent,
@@ -505,6 +516,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
       suggestedTarget: suggestTarget(usualMonth),
       asOf,
       stale,
+      ...reach,
     };
   }
 
@@ -514,7 +526,6 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
 
   const remaining = toAgorot(target - spent - dueRecurring);
   const daysLeft = elapsed.daysInMonth - elapsed.dayOfMonth + 1;
-  const dataDay = dataDayOf(month, today, asOf);
 
   const projected =
     usualMonth === null
@@ -541,10 +552,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
     daysLeft,
     perDay: toAgorot(Math.max(0, remaining) / daysLeft),
     overBy: remaining < 0 ? toAgorot(-remaining) : null,
-    dataDay,
-    anySyncedThisMonth:
-      input.freshestSuccessfulSyncAt !== null &&
-      israelCalendarDay(input.freshestSuccessfulSyncAt) >= isoDay(month, 1),
+    ...reach,
     projection: projected?.projection ?? null,
     crossingDate: projected
       ? crossingDateOf(projected.projection.projected, remaining, target, month, dataDay)
