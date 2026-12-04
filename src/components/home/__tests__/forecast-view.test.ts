@@ -12,6 +12,7 @@ import {
   thinHistoryNeed,
 } from "@/components/home/forecast-view";
 import type { ActiveOutlook } from "@/components/home/outlook-view";
+import { monthOutlook } from "@/lib/budgets";
 
 const NOV = { year: 2026, month: 11 };
 
@@ -28,6 +29,7 @@ function active(over: Partial<ActiveOutlook> = {}): ActiveOutlook {
     perDay: 144.44,
     overBy: null,
     dataDay: 4,
+    hasCountedRows: true,
     projection: {
       total: 5320,
       actual: [200, 450, 700, 900],
@@ -507,6 +509,62 @@ describe("pointKind", () => {
   it("announces an unsynced day by the projection's name", () => {
     expect(pointKind(stale(), forecastPoint(stale(), 12))).toBe("צפי");
     expect(pointKind(unsynced(), forecastPoint(unsynced(), 2))).toBe("החודש הרגיל שלך");
+  });
+});
+
+describe("forecast words beside the hero on a stale data day (#373)", () => {
+  // Synced on the 15th and the 17th, today the 17th: 1,500 on the 4th, a fresher
+  // bank's 6,000 on the 16th, and 3,000 of rent due on the 25th. Invented.
+  const JUNE = { year: 2026, month: 6 };
+  const outlookAt = (target: number): ActiveOutlook => {
+    const row = (id: string, date: string, chargedAmount: number) => ({
+      id,
+      date,
+      description: "חנות לדוגמה",
+      chargedAmount,
+      categoryId: "shopping",
+      categoryType: "expense" as const,
+      reconciliationRole: null,
+    });
+    const outlook = monthOutlook({
+      month: JUNE,
+      today: "2026-06-17",
+      now: new Date("2026-06-17T09:00:00Z"),
+      target,
+      rows: [row("a", "2026-06-04", -1500), row("b", "2026-06-16", -6000)],
+      recurring: [
+        {
+          id: "series-rent",
+          amount: 3000,
+          expectedDate: "2026-06-25",
+          arrived: false,
+          awaitingCategory: false,
+          cadence: "monthly",
+        },
+      ],
+      history: [3, 4, 5].map((month) => ({ month: { year: 2026, month }, expenses: 4200 })),
+      historyCompleteSince: "2025-06-01",
+      lastSuccessfulSyncAt: new Date("2026-06-15T06:00:00Z"),
+      credentialCount: 2,
+      sync: { running: false, banksDone: 0 },
+    });
+    return JSON.parse(JSON.stringify(outlook)) as ActiveOutlook;
+  };
+
+  it("lands the month under the target as the hero leaves room under it", () => {
+    const outlook = outlookAt(12000);
+    const view = forecastView(outlook, JUNE)!;
+    expect(outlook.remaining).toBe(1500);
+    expect(targetDistance(view)).toEqual({ side: "under", amount: 1500, words: "מתחת ליעד" });
+    expect(forecastWording(view).staysUnder).toBe("בקצב הזה תישאר מתחת ליעד");
+  });
+
+  it("lands the month over the target when the hero is already over it", () => {
+    const outlook = outlookAt(10000);
+    const view = forecastView(outlook, JUNE)!;
+    expect(outlook.overBy).toBe(500);
+    expect(targetDistance(view)).toMatchObject({ side: "over", amount: 500 });
+    expect(forecastWording(view).staysUnder).toBeNull();
   });
 });
 

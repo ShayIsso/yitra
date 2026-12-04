@@ -85,6 +85,7 @@ function active(over: Partial<ActiveOutlook> = {}): ActiveOutlook {
     perDay: 210.53,
     overBy: null,
     dataDay: 12,
+    hasCountedRows: true,
     projection: null,
     crossingDate: null,
     projectionBasis: null,
@@ -108,9 +109,16 @@ describe("paceLine", () => {
   });
 
   it("says nothing of the month has synced instead of a per-day figure", () => {
-    expect(paceLine(active({ dataDay: null, stale: true }), NOV)).toEqual({
+    expect(paceLine(active({ dataDay: null, hasCountedRows: false, stale: true }), NOV)).toEqual({
       kind: "unsynced",
       text: "עוד לא סונכרנו תנועות מנובמבר",
+    });
+  });
+
+  it("says only some accounts are unsynced when the month already has rows", () => {
+    expect(paceLine(active({ dataDay: null, stale: true }), NOV)).toEqual({
+      kind: "unsynced",
+      text: "חלק מהחשבונות עוד לא סונכרנו מנובמבר",
     });
   });
 

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   REVERSAL_WINDOW_DAYS,
+  reversalCredits,
   reversedPostingIds,
   type ReversalRow,
 } from "@/lib/analytics/reversed-posting";
@@ -114,5 +115,25 @@ describe("reversedPostingIds", () => {
     expect(reversed([first, second, row("2026-06-11", 4000), row("2026-06-12", 4000)])).toEqual(
       [first.id, second.id].sort(),
     );
+  });
+});
+
+describe("reversalCredits", () => {
+  it("names the credit that reversed each reversed debit", () => {
+    // The 11th's credit takes the nearer debit (the 10th); the 12th's the one left.
+    const earlier = row("2026-06-09", -4000);
+    const nearer = row("2026-06-10", -4000);
+    const first = row("2026-06-11", 4000);
+    const second = row("2026-06-12", 4000);
+    expect(reversalCredits([second, nearer, first, earlier])).toEqual(
+      new Map([
+        [nearer.id, first.id],
+        [earlier.id, second.id],
+      ]),
+    );
+  });
+
+  it("is empty when no credit reverses a debit", () => {
+    expect(reversalCredits([row("2026-06-10", -4000), row("2026-06-11", 3999)]).size).toBe(0);
   });
 });

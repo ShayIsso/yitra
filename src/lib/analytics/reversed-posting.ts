@@ -39,11 +39,16 @@ const byDateThenId = (a: ReversalRow, b: ReversalRow) =>
  * the agora. The credits themselves are never in the set.
  */
 export function reversedPostingIds(rows: readonly ReversalRow[]): Set<string> {
+  return new Set(reversalCredits(rows).keys());
+}
+
+/** Each reversed posting's id, mapped to the id of the credit that reversed it. */
+export function reversalCredits(rows: readonly ReversalRow[]): Map<string, string> {
   const expense = rows.filter(isCategorizedExpense);
   const debits = expense.filter((r) => r.chargedAmount < 0);
   const credits = expense.filter((r) => r.chargedAmount > 0).sort(byDateThenId);
 
-  const reversed = new Set<string>();
+  const reversed = new Map<string, string>();
   for (const credit of credits) {
     const amount = toAgorot(credit.chargedAmount);
     let nearest: ReversalRow | null = null;
@@ -58,7 +63,7 @@ export function reversedPostingIds(rows: readonly ReversalRow[]): Set<string> {
         (debit.date === nearest.date && debit.id < nearest.id);
       if (nearer) nearest = debit;
     }
-    if (nearest) reversed.add(nearest.id);
+    if (nearest) reversed.set(nearest.id, credit.id);
   }
   return reversed;
 }
