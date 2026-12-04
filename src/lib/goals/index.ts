@@ -28,7 +28,7 @@ import {
   type MonthlyTransactions,
   type YearMonth,
 } from "./progress";
-import { computeSavingsPool, distributeLadder, type LadderGoal, type LadderRung } from "./ladder";
+import { buildGoalLadder, type LadderGoal, type LadderRung } from "./ladder";
 
 export { InvalidGoalTargetMonthError } from "./errors";
 export type { StoredGoal, GoalWriteData, GoalChanges, GoalStore } from "./store";
@@ -130,8 +130,7 @@ export type GoalLadder = {
 /**
  * The live goal ladder: active goals in priority order, each with its capped
  * fill and pace verdict, plus the shared pool total and any unallocated surplus
- * (עודף ללא יעד). Archived goals are excluded. When no tracking-since month is
- * set the pool is 0 — the baseline is never inferred at runtime.
+ * (עודף ללא יעד). Archived goals are excluded.
  */
 export async function getGoalLadder(): Promise<GoalLadder> {
   const all = await drizzleGoalStore.listGoals();
@@ -143,12 +142,8 @@ export async function getGoalLadder(): Promise<GoalLadder> {
     return { trackingSinceMonth, pool: 0, surplus: 0, rungs: [] };
   }
 
-  let pool = 0;
-  if (trackingSinceMonth) {
-    const trackingSince = parseYearMonth(trackingSinceMonth);
-    const monthly = await loadMonthlyTransactions(trackingSince, currentMonth);
-    pool = computeSavingsPool(trackingSince, currentMonth, monthly);
-  }
+  const trackingSince = trackingSinceMonth ? parseYearMonth(trackingSinceMonth) : null;
+  const monthly = trackingSince ? await loadMonthlyTransactions(trackingSince, currentMonth) : [];
 
   const ladderGoals: LadderGoal[] = active.map((g) => ({
     id: g.id,
@@ -158,7 +153,12 @@ export async function getGoalLadder(): Promise<GoalLadder> {
     targetMonth: g.targetMonth ? parseYearMonth(g.targetMonth) : null,
   }));
 
-  const distribution = distributeLadder(pool, ladderGoals, currentMonth);
+  const distribution = buildGoalLadder({
+    trackingSince,
+    currentMonth,
+    monthly,
+    goals: ladderGoals,
+  });
   const byId = new Map(active.map((g) => [g.id, g]));
 
   return {
