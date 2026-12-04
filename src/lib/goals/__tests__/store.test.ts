@@ -9,7 +9,7 @@ import {
   type StoredGoal,
 } from "../store";
 import { InvalidGoalTargetMonthError } from "../errors";
-import { computeSavingsPool, distributeLadder, type LadderDistribution } from "../ladder";
+import { buildGoalLadder, type LadderDistribution } from "../ladder";
 import { parseYearMonth, type MonthlyTransactions, type YearMonth } from "../progress";
 
 /** In-memory GoalStore fake — never mocks Drizzle. */
@@ -331,8 +331,8 @@ describe("vacation scenario (end-to-end via the store-backed ladder)", () => {
   const trackingSince: YearMonth = { year: 2026, month: 1 };
 
   // Assembles the live ladder the way the module's getGoalLadder does: active
-  // goals from the store (sorted by priority), the pool from the given months,
-  // then the pure fold. Drives the real store + pure core, not a hand-built
+  // goals from the store (sorted by priority), then the pure ladder over the
+  // given months. Drives the real store + pure core, not a hand-built
   // after-state.
   async function buildLadder(
     store: GoalStore,
@@ -342,18 +342,18 @@ describe("vacation scenario (end-to-end via the store-backed ladder)", () => {
     const active = (await store.listGoals())
       .filter((g) => g.archivedAt == null)
       .sort((a, b) => a.priority - b.priority);
-    const pool = computeSavingsPool(trackingSince, currentMonth, monthly);
-    return distributeLadder(
-      pool,
-      active.map((g) => ({
+    return buildGoalLadder({
+      trackingSince,
+      currentMonth,
+      monthly,
+      goals: active.map((g) => ({
         id: g.id,
         opening: g.openingAmount,
         target: g.targetAmount,
         startMonth: parseYearMonth(g.startMonth),
         targetMonth: g.targetMonth ? parseYearMonth(g.targetMonth) : null,
       })),
-      currentMonth,
-    );
+    });
   }
 
   it("archiving a completed goal plus an equal spend nets to zero for the rung below", async () => {
