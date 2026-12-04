@@ -20,13 +20,15 @@ import {
   type GoalWriteData,
   type StoredGoal,
 } from "./store";
+import { israelCalendarDay } from "@/lib/calendar";
 import {
   formatYearMonth,
+  monthOfCalendarDay,
   parseYearMonth,
   type MonthlyTransactions,
   type YearMonth,
 } from "./progress";
-import { computeSavingsPool, distributeLadder, type LadderGoal, type LadderRung } from "./ladder";
+import { buildGoalLadder, type LadderGoal, type LadderRung } from "./ladder";
 
 export { InvalidGoalTargetMonthError } from "./errors";
 export type { StoredGoal, GoalWriteData, GoalChanges, GoalStore } from "./store";
@@ -115,10 +117,6 @@ async function loadMonthlyTransactions(
   }));
 }
 
-function currentMonthFrom(today: Date): YearMonth {
-  return { year: today.getFullYear(), month: today.getMonth() + 1 };
-}
-
 /** A ladder rung joined back to its stored goal, for display. */
 export type GoalLadderRung = LadderRung & { goal: StoredGoal };
 
@@ -132,25 +130,20 @@ export type GoalLadder = {
 /**
  * The live goal ladder: active goals in priority order, each with its capped
  * fill and pace verdict, plus the shared pool total and any unallocated surplus
- * (עודף ללא יעד). Archived goals are excluded. When no tracking-since month is
- * set the pool is 0 — the baseline is never inferred at runtime.
+ * (עודף ללא יעד). Archived goals are excluded.
  */
-export async function getGoalLadder(): Promise<GoalLadder> {
+export async function getGoalLadder(now: Date = new Date()): Promise<GoalLadder> {
   const all = await drizzleGoalStore.listGoals();
   const active = all.filter((g) => g.archivedAt == null).sort((a, b) => a.priority - b.priority);
   const trackingSinceMonth = await drizzleGoalStore.getTrackingSinceMonth();
-  const currentMonth = currentMonthFrom(new Date());
+  const currentMonth = monthOfCalendarDay(israelCalendarDay(now));
 
   if (active.length === 0) {
     return { trackingSinceMonth, pool: 0, surplus: 0, rungs: [] };
   }
 
-  let pool = 0;
-  if (trackingSinceMonth) {
-    const trackingSince = parseYearMonth(trackingSinceMonth);
-    const monthly = await loadMonthlyTransactions(trackingSince, currentMonth);
-    pool = computeSavingsPool(trackingSince, currentMonth, monthly);
-  }
+  const trackingSince = trackingSinceMonth ? parseYearMonth(trackingSinceMonth) : null;
+  const monthly = trackingSince ? await loadMonthlyTransactions(trackingSince, currentMonth) : [];
 
   const ladderGoals: LadderGoal[] = active.map((g) => ({
     id: g.id,
@@ -160,7 +153,12 @@ export async function getGoalLadder(): Promise<GoalLadder> {
     targetMonth: g.targetMonth ? parseYearMonth(g.targetMonth) : null,
   }));
 
-  const distribution = distributeLadder(pool, ladderGoals, currentMonth);
+  const distribution = buildGoalLadder({
+    trackingSince,
+    currentMonth,
+    monthly,
+    goals: ladderGoals,
+  });
   const byId = new Map(active.map((g) => [g.id, g]));
 
   return {

@@ -544,6 +544,11 @@ export type InsightSources = {
     previous: InsightTransactionRow[];
     beforePrevious: InsightTransactionRow[];
   };
+  /**
+   * Rows dated in `reversalMargin(month)`: they only tell which of the
+   * month's own postings were reversed, and count in no figure.
+   */
+  reversalMarginRows: InsightTransactionRow[];
   categories: RollupCategory[];
   balances: AccountBalance[];
   attention: InsightFacts["attention"];
@@ -723,9 +728,11 @@ export function buildInsightFacts(sources: InsightSources): InsightFacts {
   const window = monthToDateWindow(month, today, sources.rows) ?? { month: [], previous: [] };
   // Lumps are filtered here for the row-level biggest-expense read; category
   // spend drops them on its own. A reversed posting never happened, so it is
-  // never the month's biggest expense.
+  // never the month's biggest expense, even when the reversal lands in the
+  // next month's first days; a margin row dated after today is not in yet.
   const charges = excludeSettlementLumps(window.month);
-  const reversed = reversedPostingIds(charges);
+  const margins = excludeSettlementLumps(sources.reversalMarginRows).filter((r) => r.date <= today);
+  const reversed = reversedPostingIds([...charges, ...margins]);
   const biggest = largestExpenseRow(charges.filter((r) => !reversed.has(r.id)));
   const spend = windowCategorySpend(window, categories);
 
@@ -847,9 +854,9 @@ export async function getMonthTransactionDetails(
 }
 
 /**
- * {@link getMonthTransactionDetails} over an inclusive `[from, to]` range of
- * whole months (YYYY-MM-DD on `transactions.date`): the same columns, join and
- * coalescing, so a range read bucketed per month yields each month's own read.
+ * {@link getMonthTransactionDetails} over an inclusive `[from, to]` range
+ * (YYYY-MM-DD on `transactions.date`): the same columns, join and coalescing,
+ * so a range of whole months bucketed per month yields each month's own read.
  */
 export async function getTransactionDetailsBetween(
   from: string,

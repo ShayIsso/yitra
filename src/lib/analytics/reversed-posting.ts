@@ -6,6 +6,7 @@
  * client into the bundle.
  */
 import { toAgorot } from "./agorot";
+import { monthDateRange } from "./month-window";
 
 /** A reversing credit is dated on its debit's day or up to this many days after it. */
 export const REVERSAL_WINDOW_DAYS = 7;
@@ -26,11 +27,29 @@ function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(to) - Date.parse(from)) / MS_PER_DAY);
 }
 
+const shiftDays = (isoDate: string, days: number): string =>
+  new Date(Date.parse(isoDate) + days * MS_PER_DAY).toISOString().slice(0, 10);
+
+/**
+ * The days after a month whose rows can reverse one of its postings: a debit
+ * late in the month is reversed early in the next. Inclusive YYYY-MM-DD bounds,
+ * strictly after the month. No margin is needed before it: a credit pairs with
+ * the nearest earlier unpaired debit, and any of the month's debits is nearer
+ * to a credit in the month than a debit from the month before.
+ */
+export function reversalMargin(month: { year: number; month: number }): {
+  from: string;
+  to: string;
+} {
+  const { to } = monthDateRange(month.year, month.month);
+  return { from: shiftDays(to, 1), to: shiftDays(to, REVERSAL_WINDOW_DAYS) };
+}
+
 const isCategorizedExpense = (r: ReversalRow) =>
   r.categoryType === "expense" && r.categoryId !== null;
 
 /** Date, then id: the month reads carry no ORDER BY, so input order is not stable. */
-const byDateThenId = (a: ReversalRow, b: ReversalRow) =>
+export const byDateThenId = (a: { id: string; date: string }, b: { id: string; date: string }) =>
   a.date.localeCompare(b.date) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**

@@ -9,6 +9,7 @@ import { toLocalDate } from "@/components/transactions/days";
 import type { SectionLoad } from "./load";
 import { Bone, ListCard, ListSkeletonRows, ROW, Section, SectionBody, SectionEmpty } from "./parts";
 import {
+  UPCOMING_SECTION_ID,
   moreChargesLabel,
   relativeDayLabel,
   upcomingGroups,
@@ -60,7 +61,11 @@ export function UpcomingSection({
   today: string;
 }) {
   return (
-    <Section title="חיובים קבועים קרובים" link={{ label: "מנויים", href: "/subscriptions" }}>
+    <Section
+      id={UPCOMING_SECTION_ID}
+      title="חיובים קבועים קרובים"
+      link={{ label: "מנויים", href: "/subscriptions" }}
+    >
       <SectionBody
         load={load}
         what="החיובים הקרובים"

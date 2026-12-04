@@ -5,7 +5,9 @@ import {
   getAccountBalances,
   getMonthTransactionDetails,
   getRollupCategories,
+  getTransactionDetailsBetween,
   previousMonth,
+  reversalMargin,
   selectInsights,
 } from "@/lib/analytics";
 import { getBudgetStatuses, getMonthlyTargets, recurringDueThisMonth } from "@/lib/budgets";
@@ -37,11 +39,13 @@ export async function GET(request: Request) {
     const today = israelCalendarDay(now);
     const previous = previousMonth({ year, month });
     const beforePrevious = previousMonth(previous);
+    const margin = reversalMargin({ year, month });
 
     const [
       monthRows,
       previousRows,
       beforePreviousRows,
+      marginRows,
       categories,
       balances,
       budgetStatuses,
@@ -54,6 +58,8 @@ export async function GET(request: Request) {
       getMonthTransactionDetails(year, month),
       getMonthTransactionDetails(previous.year, previous.month),
       getMonthTransactionDetails(beforePrevious.year, beforePrevious.month),
+      // Read apart from the month rows so no total can take them in.
+      getTransactionDetailsBetween(margin.from, margin.to),
       getRollupCategories(),
       getAccountBalances(),
       getBudgetStatuses(year, month, today),
@@ -83,6 +89,7 @@ export async function GET(request: Request) {
       month: { year, month },
       today,
       rows: { month: monthRows, previous: previousRows, beforePrevious: beforePreviousRows },
+      reversalMarginRows: marginRows,
       categories,
       balances,
       attention: { uncategorized, needsReview },

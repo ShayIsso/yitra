@@ -5,6 +5,7 @@ import {
   computeGoalPaceVerdict,
   cumulativeTargetFromMonthly,
   monthlyAmountFromCumulative,
+  monthOfCalendarDay,
   monthsBetween,
   parseYearMonth,
   formatYearMonth,
@@ -30,6 +31,13 @@ describe("parseYearMonth / formatYearMonth", () => {
     expect(() => parseYearMonth("2026-13")).toThrow();
     expect(() => parseYearMonth("2026-7")).toThrow();
     expect(() => parseYearMonth("not-a-month")).toThrow();
+  });
+});
+
+describe("monthOfCalendarDay", () => {
+  it("is the year-month of a YYYY-MM-DD calendar day", () => {
+    expect(monthOfCalendarDay("2026-12-01")).toEqual(ym(2026, 12));
+    expect(monthOfCalendarDay("2027-01-31")).toEqual(ym(2027, 1));
   });
 });
 
@@ -103,18 +111,20 @@ describe("computeDeadlinePace", () => {
     expect(computeDeadlinePace(0, 12000, ym(2026, 1), null, ym(2026, 6))).toBeNull();
   });
 
-  it("rises linearly over the inclusive span, one increment at the start month", () => {
+  it("rises linearly over the inclusive span, counting only the months that have ended", () => {
     const start = ym(2026, 1);
     const target = ym(2026, 12); // inclusive span = 12 months, ₪1000/month
-    expect(computeDeadlinePace(0, 12000, start, target, start)).toBe(1000);
-    expect(computeDeadlinePace(0, 12000, start, target, ym(2026, 6))).toBe(6000);
-    expect(computeDeadlinePace(0, 12000, start, target, target)).toBe(12000);
+    expect(computeDeadlinePace(0, 12000, start, target, start)).toBe(0);
+    expect(computeDeadlinePace(0, 12000, start, target, ym(2026, 2))).toBe(1000);
+    expect(computeDeadlinePace(0, 12000, start, target, ym(2026, 6))).toBe(5000);
+    expect(computeDeadlinePace(0, 12000, start, target, target)).toBe(11000);
+    expect(computeDeadlinePace(0, 12000, start, target, ym(2027, 1))).toBe(12000);
   });
 
   it("respects the opening amount in the pace line", () => {
     const start = ym(2026, 1);
     const target = ym(2026, 11); // inclusive span = 11 months
-    expect(computeDeadlinePace(1000, 12000, start, target, ym(2026, 6))).toBe(7000);
+    expect(computeDeadlinePace(1000, 12000, start, target, ym(2026, 6))).toBe(6000);
   });
 
   it("clamps to opening before the start and to target past the deadline", () => {
@@ -124,9 +134,10 @@ describe("computeDeadlinePace", () => {
     expect(computeDeadlinePace(200, 6200, start, target, ym(2027, 5))).toBe(6200);
   });
 
-  it("returns the full target when the span is one month (start == target)", () => {
+  it("expects the opening during a one-month span (start == target) and the full target after it", () => {
     const m = ym(2026, 4);
-    expect(computeDeadlinePace(0, 5000, m, m, m)).toBe(5000);
+    expect(computeDeadlinePace(0, 5000, m, m, m)).toBe(0);
+    expect(computeDeadlinePace(0, 5000, m, m, ym(2026, 5))).toBe(5000);
   });
 });
 
@@ -188,18 +199,20 @@ describe("cross-curve consistency (on-rate saver)", () => {
   const derivedTarget = cumulativeTargetFromMonthly(opening, rate, start, target);
   const monthly = Array.from({ length: 12 }, (_, i) => month(2026, i + 1, [income(rate)]));
 
-  it("progress reaches exactly the derived target at the deadline, no overshoot", () => {
+  it("progress and the pace line both reach exactly the derived target once the deadline month ends", () => {
     const progress = computeGoalProgress(opening, start, target, monthly);
     expect(progress.current).toBe(derivedTarget);
-    expect(computeDeadlinePace(opening, derivedTarget, start, target, target)).toBe(derivedTarget);
+    expect(computeDeadlinePace(opening, derivedTarget, start, target, ym(2027, 1))).toBe(
+      derivedTarget,
+    );
   });
 
-  it("current equals expected at every intermediate month", () => {
-    for (let m = 1; m <= 12; m++) {
-      const current = ym(2026, m);
-      const progress = computeGoalProgress(opening, start, current, monthly);
-      const expected = computeDeadlinePace(opening, derivedTarget, start, target, current);
-      expect(progress.current).toBe(expected);
+  it("expected in each month equals progress through the month before it", () => {
+    expect(computeDeadlinePace(opening, derivedTarget, start, target, start)).toBe(opening);
+    for (let m = 2; m <= 12; m++) {
+      const endedThrough = computeGoalProgress(opening, start, ym(2026, m - 1), monthly);
+      const expected = computeDeadlinePace(opening, derivedTarget, start, target, ym(2026, m));
+      expect(endedThrough.current).toBe(expected);
     }
   });
 });
