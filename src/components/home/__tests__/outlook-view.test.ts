@@ -338,7 +338,6 @@ describe("the active hero on an unsynced month (#391)", () => {
     it("has no figure while nothing of the month has synced, rows listed ahead included", () => {
       const o = active({ ...within, ...unsynced });
       expect(activeHeadline(o)).toEqual({ kind: "unsynced" });
-      // The line under it says why, once.
       expect(paceLine(o, DEC)).toEqual({ kind: "unsynced", text: notSyncedYetLine(DEC) });
     });
 

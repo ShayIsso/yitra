@@ -137,11 +137,18 @@ function TermSlot({ term, pill }: { term: Term; pill: React.ReactNode }) {
 }
 
 /**
- * Always on view (#363): the figure is read against the terms it came from. A
- * term with no figure yet keeps its skeleton's width, so the row doesn't move
- * when the figures arrive; its dash is silent and a screen reader hears why,
- * as #375's stat tiles do.
+ * Pill widths in the equation's order for a pill with no figure: the
+ * skeleton's, and a term not synced yet, so the row doesn't move when the
+ * figures arrive.
  */
+const BONE_WIDTH: Record<Term, string> = {
+  target: "w-26",
+  spent: "w-24",
+  due: "w-28",
+  remaining: "w-26",
+};
+
+/** Always on view (#363): the figure is read against the terms it came from. */
 function Equation({ terms, month }: { terms: EquationTerm[]; month: HomeMonth }) {
   return (
     <ol aria-label="יעד פחות יצא פחות קבועים שווה נשאר" className={EQUATION_ROW}>
@@ -165,6 +172,7 @@ function Equation({ terms, month }: { terms: EquationTerm[]; month: HomeMonth })
               </span>
               {"unsynced" in t ? (
                 <>
+                  {/* The amount's ink, not muted: hero-muted fails AA on the result term's /15 tint. */}
                   <span aria-hidden="true" className="text-body font-semibold">
                     —
                   </span>
@@ -180,14 +188,6 @@ function Equation({ terms, month }: { terms: EquationTerm[]; month: HomeMonth })
     </ol>
   );
 }
-
-/** Pill-width placeholders, in the equation's order. */
-const BONE_WIDTH: Record<Term, string> = {
-  target: "w-26",
-  spent: "w-24",
-  due: "w-28",
-  remaining: "w-26",
-};
 
 /** The equation's placeholder for the hero skeleton: the same row, its pills in the same type steps. */
 export function EquationSkeleton() {
