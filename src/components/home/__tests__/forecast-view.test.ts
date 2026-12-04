@@ -23,18 +23,18 @@ function active(over: Partial<ActiveOutlook> = {}): ActiveOutlook {
     state: "active",
     target: TARGET,
     spent: 900,
-    dueRecurring: 1200,
+    dueRecurring: 700,
     dueCharges: [],
-    remaining: 2900,
+    remaining: 3400,
     daysLeft: 27,
-    perDay: 107.41,
+    perDay: 125.93,
     overBy: null,
     dataDay: 4,
     anySyncedThisMonth: true,
     projection: {
-      total: 4320,
+      total: 4070,
       actual: [200, 450, 700, 900],
-      projected: [900, ...Array.from({ length: 26 }, (_, i) => 1070 + i * 130)],
+      projected: [900, ...Array.from({ length: 26 }, (_, i) => 1070 + i * 120)],
     },
     crossingDate: null,
     projectionBasis: "this-month-pace",
@@ -100,7 +100,7 @@ describe("forecastPoint", () => {
   });
 
   it("reads the month's last day as where the projection lands", () => {
-    expect(forecastPoint(view, 30)).toEqual({ day: 30, amount: 4320, kind: "projected" });
+    expect(forecastPoint(view, 30)).toEqual({ day: 30, amount: 4070, kind: "projected" });
   });
 });
 
@@ -186,8 +186,8 @@ describe("forecastGeometry", () => {
       top: 10,
       bottom: 4,
     });
-    expect(over.y(4320)).toBeGreaterThanOrEqual(10);
-    expect(over.y(3000)).toBeGreaterThan(over.y(4320));
+    expect(over.y(4070)).toBeGreaterThanOrEqual(10);
+    expect(over.y(3000)).toBeGreaterThan(over.y(4070));
   });
 
   it("draws the actual line from day 1 to today", () => {
@@ -311,11 +311,11 @@ describe("targetDistance", () => {
     targetDistance(forecastView(active(over), NOV)!);
 
   it("tells how far under the target the month lands", () => {
-    expect(distance({})).toEqual({ side: "under", amount: 680, words: "מתחת ליעד" });
+    expect(distance({})).toEqual({ side: "under", amount: 930, words: "מתחת ליעד" });
   });
 
   it("tells how far over the target a crossing month lands", () => {
-    expect(distance({ target: 4000, crossingDate: "2026-11-27" })).toEqual({
+    expect(distance({ target: 3750, crossingDate: "2026-11-27" })).toEqual({
       side: "over",
       amount: 320,
       words: "מעל היעד",
@@ -323,32 +323,32 @@ describe("targetDistance", () => {
   });
 
   it("tells how far over the target a month already over lands", () => {
-    expect(distance({ target: 2000, remaining: -100, overBy: 100 })).toEqual({
+    expect(distance({ target: 1500, remaining: -100, overBy: 100 })).toEqual({
       side: "over",
-      amount: 2320,
+      amount: 2570,
       words: "מעל היעד",
     });
   });
 
   it("says the month lands on the target when the gap rounds to no whole shekel", () => {
-    expect(distance({ target: 4320.4 })).toEqual({ side: "on", amount: 0, words: "בדיוק ביעד" });
+    expect(distance({ target: 4070.4 })).toEqual({ side: "on", amount: 0, words: "בדיוק ביעד" });
   });
 
   it("calls any overshoot over, as the crossing does", () => {
-    expect(distance({ target: 4319.8, crossingDate: "2026-11-30" })).toMatchObject({
+    expect(distance({ target: 4069.8, crossingDate: "2026-11-30" })).toMatchObject({
       side: "over",
       words: "מעל היעד",
     });
   });
 
   it("shows a sub-shekel overshoot as at least ₪1 over, never ₪0", () => {
-    expect(distance({ target: 4319.8, crossingDate: "2026-11-30" }).amount).toBe(1);
+    expect(distance({ target: 4069.8, crossingDate: "2026-11-30" }).amount).toBe(1);
   });
 
   it("keeps the gap in agorot, free of float noise", () => {
     expect(
-      distance({ projection: { ...active().projection!, total: 4320.1 }, target: TARGET }).amount,
-    ).toBe(679.9);
+      distance({ projection: { ...active().projection!, total: 4070.1 }, target: TARGET }).amount,
+    ).toBe(929.9);
   });
 });
 
@@ -367,11 +367,11 @@ describe("forecastWording's stays-under sentence", () => {
   });
 
   it("has nothing to say when the projection crosses the target", () => {
-    expect(sentence({ target: 4000, crossingDate: "2026-11-27" })).toBeNull();
+    expect(sentence({ target: 3750, crossingDate: "2026-11-27" })).toBeNull();
   });
 
   it("has nothing to say when the month is already over, though the outlook names no crossing", () => {
-    expect(sentence({ target: 2000, remaining: -100, overBy: 100 })).toBeNull();
+    expect(sentence({ target: 1500, remaining: -100, overBy: 100 })).toBeNull();
   });
 });
 

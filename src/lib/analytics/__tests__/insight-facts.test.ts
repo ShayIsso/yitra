@@ -417,13 +417,13 @@ describe("buildInsightFacts", () => {
           month: { year: 2026, month: 2 },
           today: "2026-04-02",
           rows: { month: february, previous: january, beforePrevious: [] },
-          expenseTarget: 6000,
+          expenseTarget: 7500,
         }),
       );
       expect(recap).toMatchObject({
         month: { year: 2026, month: 2 },
         expenses: 5200,
-        verdict: { target: 6000, over: false, by: 800 },
+        verdict: { target: 7500, over: false, by: 2300 },
       });
     });
 
