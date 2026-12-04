@@ -7,7 +7,7 @@ function september(over: Partial<MonthOutlookInput> = {}): MonthOutlookInput {
     month: { year: 2026, month: 9 },
     today: "2026-10-02",
     now: new Date("2026-10-02T09:00:00Z"),
-    target: 6000,
+    target: 5000,
     rows: [],
     recurring: [],
     history: [],
