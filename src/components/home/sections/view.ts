@@ -16,7 +16,6 @@ export type AttentionCounts = {
   needsReview: number;
   anomalies: number;
   reviewQueue: number;
-  /** Late recurring charges this month, as the upcoming section lists them. */
   lateRecurring: number;
 };
 

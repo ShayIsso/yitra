@@ -35,7 +35,6 @@ export function Section({
 }: {
   title: string;
   link?: LinkTarget;
-  /** An anchor other parts of home link to. */
   id?: string;
   children: React.ReactNode;
 }) {
