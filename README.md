@@ -1,6 +1,6 @@
 # <img src="brand/yitra-icon.svg" alt="" height="32"> Yitra
 
-Private, self-hosted personal finance dashboard for Israeli banks and credit cards.
+Self-hosted personal finance dashboard for Israeli banks and credit cards.
 
 Yitra (יתרה) fetches your transactions with [`israeli-bank-scrapers-core`](https://www.npmjs.com/package/israeli-bank-scrapers-core), categorizes them with rules and a learned merchant memory, and tracks savings and investment deployment, all in a Hebrew RTL interface. It is single-user and runs on your own machine: your credentials and transactions stay in your own PostgreSQL.
 
