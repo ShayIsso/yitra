@@ -29,7 +29,12 @@ import {
 
 import { toAgorot } from "./agorot";
 import { monthToDateWindow } from "./month-to-date";
-import { reversedPostingIds } from "./reversed-posting";
+import {
+  reversalCredits,
+  reversalLeadIn,
+  reversalMargin,
+  reversedPostingIds,
+} from "./reversed-posting";
 
 export { monthDateRange, monthIndex, monthAtIndex } from "./month-window";
 export { toAgorot } from "./agorot";
@@ -651,13 +656,26 @@ function biggestChangeOf(
   return { categoryId, name, amount, previous: before };
 }
 
-function mostExpensiveDayOf(rows: readonly InsightTransactionRow[]): RecapFact["mostExpensiveDay"] {
-  const byDay = netOutflowsByKey(rows, (r) => (r.categoryType === "expense" ? r.date : null));
+/**
+ * A reversed posting never happened, so it and the credit that reversed it
+ * both leave the per-day figures: leaving out only the charge would understate
+ * the reversal's own day. A pair can cross either end of the month, so
+ * `boundaryRows`, the days just before and after it, only mark reversals and
+ * never add to a day.
+ */
+function mostExpensiveDayOf(
+  rows: readonly InsightTransactionRow[],
+  boundaryRows: readonly InsightTransactionRow[],
+): RecapFact["mostExpensiveDay"] {
+  const reversals = reversalCredits([...rows, ...boundaryRows]);
+  const paired = new Set([...reversals.keys(), ...reversals.values()]);
+  const standing = rows.filter((r) => !paired.has(r.id));
+  const byDay = netOutflowsByKey(standing, (r) => (r.categoryType === "expense" ? r.date : null));
   let peak: [string, number] | null = null;
   for (const [date, amount] of byDay) if (!peak || amount > peak[1]) peak = [date, amount];
   if (!peak) return null;
   const [date, amount] = peak;
-  const top = largestExpenseRow(rows.filter((r) => r.date === date));
+  const top = largestExpenseRow(standing.filter((r) => r.date === date));
   return { date, amount, topDescription: top ? (top.customDescription ?? top.description) : null };
 }
 
@@ -669,6 +687,7 @@ function recapFact(
   month: InsightMonth,
   allRows: readonly InsightTransactionRow[],
   comparisonRows: readonly InsightTransactionRow[],
+  marginRows: readonly InsightTransactionRow[],
   sources: InsightSources,
 ): RecapFact | null {
   if (!allRows.some((r) => r.categoryType === "income" || r.categoryType === "expense"))
@@ -677,6 +696,12 @@ function recapFact(
   // Category spend filters lumps itself; the row-level day and biggest-expense
   // reads below need the rows filtered here.
   const rows = excludeSettlementLumps(allRows);
+  // The comparison rows are the whole month before, so they already hold the
+  // days a credit early in this month can reach back to: no read of their own.
+  const leadIn = reversalLeadIn(month);
+  const leadInRows = excludeSettlementLumps(comparisonRows).filter(
+    (r) => r.date >= leadIn.from && r.date <= leadIn.to,
+  );
   const nodes = rollUpCategorySpend(rows, sources.categories);
   const byCategoryTotal = nodes.reduce((sum, n) => sum + n.amount, 0);
   const top = nodes[0];
@@ -698,7 +723,7 @@ function recapFact(
         }
       : null,
     biggestChange: biggestChangeOf(nodes, rollUpCategorySpend(comparisonRows, sources.categories)),
-    mostExpensiveDay: mostExpensiveDayOf(rows),
+    mostExpensiveDay: mostExpensiveDayOf(rows, [...leadInRows, ...marginRows]),
     recurring: {
       count: monthly.length,
       monthlyTotal: toAgorot(monthly.reduce((sum, c) => sum + c.amount, 0)),
@@ -736,12 +761,21 @@ export function buildInsightFacts(sources: InsightSources): InsightFacts {
   const biggest = largestExpenseRow(charges.filter((r) => !reversed.has(r.id)));
   const spend = windowCategorySpend(window, categories);
 
-  // A month still running has no story yet, so the recap tells last month's.
+  // A month still running has no story yet, so the recap tells last month's,
+  // whose reversal margin is this month's first days, through today.
+  const lastMonth = previousMonth(month);
+  const lastMonthMargin = reversalMargin(lastMonth);
   const recap = !started
     ? null
     : position.phase === "current"
-      ? recapFact(previousMonth(month), sources.rows.previous, sources.rows.beforePrevious, sources)
-      : recapFact(month, sources.rows.month, sources.rows.previous, sources);
+      ? recapFact(
+          lastMonth,
+          sources.rows.previous,
+          sources.rows.beforePrevious,
+          charges.filter((r) => r.date >= lastMonthMargin.from && r.date <= lastMonthMargin.to),
+          sources,
+        )
+      : recapFact(month, sources.rows.month, sources.rows.previous, margins, sources);
 
   return {
     month: sources.month,

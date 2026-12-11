@@ -9,6 +9,7 @@ export async function GET() {
   const ladder = await getGoalLadder();
   return NextResponse.json({
     surplus: ladder.surplus,
+    lastEndedMonth: ladder.lastEndedMonth,
     goals: ladder.rungs.map((rung) => ({
       id: rung.goal.id,
       name: rung.goal.name,

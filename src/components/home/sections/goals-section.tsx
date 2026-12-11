@@ -4,8 +4,9 @@ import * as React from "react";
 import { PiggyBankIcon, WarningCircleIcon } from "@/components/icons";
 import { settingsSectionHref } from "@/components/settings/sections";
 import { Amount } from "@/components/ui/amount";
-import type { GoalPaceVerdict } from "@/lib/goals";
+import type { GoalPaceVerdict, YearMonth } from "@/lib/goals";
 import { cn } from "@/lib/utils";
+import { goalPaceView, type GoalPaceView } from "./goal-pace";
 import type { SectionLoad } from "./load";
 import { Bone, ListCard, Section, SectionBody, SectionEmpty } from "./parts";
 import { goalFillPercent } from "./view";
@@ -22,19 +23,35 @@ export type GoalsLadder = {
   }[];
   /** Pool beyond every goal's need. */
   surplus: number;
-};
-
-const PACE_LABEL: Record<GoalPaceVerdict, string> = {
-  "ahead-or-on-pace": "בקצב או לפני הקצב",
-  "behind-pace": "מאחורי הקצב",
-  "no-deadline": "ללא יעד זמן",
+  /** The month the pace verdicts judge. */
+  lastEndedMonth: YearMonth;
 };
 
 const GOAL_ROW = "flex flex-col gap-2 px-4 py-3";
 
-function GoalRow({ goal }: { goal: GoalsLadder["goals"][number] }) {
+function GoalPace({ pace }: { pace: GoalPaceView }) {
+  if (pace.kind === "withheld") return <span className="text-muted-foreground">{pace.line}</span>;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 font-medium",
+        pace.behind ? "text-attention-text" : "text-muted-foreground",
+      )}
+    >
+      {pace.behind && <WarningCircleIcon weight="fill" className="size-3.5" />}
+      {pace.label}
+    </span>
+  );
+}
+
+function GoalRow({
+  goal,
+  lastEndedMonth,
+}: {
+  goal: GoalsLadder["goals"][number];
+  lastEndedMonth: YearMonth;
+}) {
   const percent = goalFillPercent(goal.current, goal.target);
-  const behind = goal.paceVerdict === "behind-pace";
   return (
     <li className={GOAL_ROW}>
       <div className="text-body flex items-center justify-between gap-3">
@@ -50,15 +67,7 @@ function GoalRow({ goal }: { goal: GoalsLadder["goals"][number] }) {
           <Amount amount={goal.current} colorize={false} fractionDigits={0} /> מתוך{" "}
           <Amount amount={goal.target} colorize={false} fractionDigits={0} />
         </span>
-        <span
-          className={cn(
-            "inline-flex items-center gap-1 font-medium",
-            behind ? "text-attention-text" : "text-muted-foreground",
-          )}
-        >
-          {behind && <WarningCircleIcon weight="fill" className="size-3.5" />}
-          {PACE_LABEL[goal.paceVerdict]}
-        </span>
+        <GoalPace pace={goalPaceView(goal.paceVerdict, lastEndedMonth)} />
       </div>
     </li>
   );
@@ -105,7 +114,7 @@ export function GoalsSection({ load }: { load: SectionLoad<GoalsLadder> }) {
           ) : (
             <ListCard>
               {data.goals.map((goal) => (
-                <GoalRow key={goal.id} goal={goal} />
+                <GoalRow key={goal.id} goal={goal} lastEndedMonth={data.lastEndedMonth} />
               ))}
               {data.surplus > 0 && (
                 <li className={SURPLUS_ROW}>

@@ -332,8 +332,8 @@ describe("vacation scenario (end-to-end via the store-backed ladder)", () => {
 
   // Assembles the live ladder the way the module's getGoalLadder does: active
   // goals from the store (sorted by priority), then the pure ladder over the
-  // given months. Drives the real store + pure core, not a hand-built
-  // after-state.
+  // given months, every institution synced on the current month's 2nd. Drives
+  // the real store + pure core, not a hand-built after-state.
   async function buildLadder(
     store: GoalStore,
     monthly: MonthlyTransactions[],
@@ -353,6 +353,7 @@ describe("vacation scenario (end-to-end via the store-backed ladder)", () => {
         startMonth: parseYearMonth(g.startMonth),
         targetMonth: g.targetMonth ? parseYearMonth(g.targetMonth) : null,
       })),
+      oldestSync: new Date(Date.UTC(currentMonth.year, currentMonth.month - 1, 2, 9)),
     });
   }
 
