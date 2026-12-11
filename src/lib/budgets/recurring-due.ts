@@ -48,7 +48,7 @@ export type OutlookRecurringCharge = {
 export type JudgedRecurringCharge = Omit<OutlookRecurringCharge, "postingIds">;
 
 export type DueRecurringCharge = JudgedRecurringCharge & {
-  /** Its expected date has passed, the synced data covers it, and it hasn't posted: still owed, any day. */
+  /** Its expected date has passed, synced data covers it, and it hasn't posted: owed any day. */
   late: boolean;
 };
 
@@ -81,11 +81,8 @@ const isoOf = (date: Date): string => date.toISOString().slice(0, 10);
  * outlook judges its charges here twice: as of today, and as of the data day
  * for its projection.
  *
- * A charge is late only once the data covers its due date: that date is
- * before both `today` and `oldestSyncDay`, the Israel day of the oldest of the
- * connected institutions' latest successful syncs (#400). Days after that sync
- * are unknown, not empty, so a charge due in them is only due; with no
- * successful sync (null) nothing is late.
+ * Late needs `oldestSyncDay` too: only data that covers a due date can say the
+ * charge missed it (CONTEXT.md "recurring due this month", #400).
  *
  * `arrivedInSpent` is what the arrived charges put in spent, the amount the
  * outlook's pace takes out of it. A series with no reversed posting counts its

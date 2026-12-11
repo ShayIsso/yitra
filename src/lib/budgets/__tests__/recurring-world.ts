@@ -33,10 +33,15 @@ export type RecurringWorld = {
 const syncsOf = (world: RecurringWorld) =>
   world.syncs ?? [{ bank: "discount", finishedAt: world.now }];
 
+/** The earliest sync in the world; with one sync per bank, also the first ever. */
+function earliestSync(world: RecurringWorld): Date | null {
+  const times = syncsOf(world).map((s) => s.finishedAt.getTime());
+  return times.length === 0 ? null : new Date(Math.min(...times));
+}
+
 /** The world's syncs as the shared successful-sync read takes them. */
 export function successfulSyncStoreOf(world: RecurringWorld): SuccessfulSyncStore {
   const syncs = syncsOf(world);
-  const times = syncs.map((s) => s.finishedAt.getTime());
   return {
     async credentialBankTypes() {
       return syncs.length === 0 ? ["discount"] : syncs.map((s) => s.bank);
@@ -45,7 +50,7 @@ export function successfulSyncStoreOf(world: RecurringWorld): SuccessfulSyncStor
       return syncs;
     },
     async firstRecordedSuccessAt() {
-      return times.length === 0 ? null : new Date(Math.min(...times));
+      return earliestSync(world);
     },
     async syncRunningSince() {
       return null;
@@ -108,11 +113,11 @@ export function monthRows(world: RecurringWorld, month: YearMonth = world.month)
 
 /** The rule's input for the world; the oldest sync's day as the shared read would give it. */
 export function inputOf(world: RecurringWorld): RecurringDueInput {
-  const times = syncsOf(world).map((s) => s.finishedAt.getTime());
+  const oldest = earliestSync(world);
   return {
     month: world.month,
     today: world.today,
-    oldestSyncDay: times.length === 0 ? null : israelCalendarDay(new Date(Math.min(...times))),
+    oldestSyncDay: oldest && israelCalendarDay(oldest),
     patterns: world.patterns,
     transactions: evidenceOf(world.rows),
     rows: monthRows(world),
