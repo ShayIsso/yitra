@@ -167,7 +167,7 @@ describe.each([
  * spend, the target, the projected path (teal, or attention when at risk).
  * On the hero (#366) the forecast draws actual and projected in hero-foreground
  * and the target and scrub line in hero-muted; its crossing warning glyph is
- * the coral above.
+ * the coral above, as is the hero's projected-over glyph (home/hero-states.tsx, #378).
  */
 const MARK_PAIRS: [mark: string, surface: string][] = [
   ["--attention", "--hero"],
