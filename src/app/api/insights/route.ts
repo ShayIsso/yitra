@@ -16,7 +16,11 @@ import {
   getOldestSuccessfulSyncDay,
   recurringDueThisMonth,
 } from "@/lib/budgets";
-import { drizzleRecurringStore, projectUpcomingCharges } from "@/lib/recurring-detection";
+import {
+  drizzleRecurringStore,
+  evidenceAsOf,
+  projectUpcomingCharges,
+} from "@/lib/recurring-detection";
 import { getUncategorizedTransactionCount } from "@/lib/transactions";
 import { createReviewStore } from "@/lib/ai-categorization";
 import { formatZodError } from "@/lib/api-utils";
@@ -45,6 +49,7 @@ export async function GET(request: Request) {
     const previous = previousMonth({ year, month });
     const beforePrevious = previousMonth(previous);
     const margin = reversalMargin({ year, month });
+    const syncDayRead = getOldestSuccessfulSyncDay();
 
     const [
       monthRows,
@@ -71,10 +76,12 @@ export async function GET(request: Request) {
       getBudgetStatuses(year, month, today),
       getMonthlyTargets(),
       drizzleRecurringStore.getPersistedPatterns(),
-      drizzleRecurringStore.getTransactionsForDetection(),
+      syncDayRead.then((syncDay) =>
+        drizzleRecurringStore.getTransactionsForDetection(evidenceAsOf(now, syncDay)),
+      ),
       getUncategorizedTransactionCount(),
       createReviewStore().getPendingSuggestionCount(),
-      getOldestSuccessfulSyncDay(),
+      syncDayRead,
     ]);
 
     // Liveness on the same two days the month outlook judges it on.

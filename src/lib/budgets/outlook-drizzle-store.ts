@@ -68,10 +68,10 @@ export function makeDrizzleMonthOutlookStore(
 
     expenseTarget,
 
-    async recurring() {
+    async recurring(asOf) {
       const [patterns, txns] = await Promise.all([
         drizzleRecurringStore.getPersistedPatterns(),
-        drizzleRecurringStore.getTransactionsForDetection(),
+        drizzleRecurringStore.getTransactionsForDetection(asOf),
       ]);
       return { patterns, transactions: txns };
     },

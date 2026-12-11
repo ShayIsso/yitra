@@ -28,6 +28,8 @@ import {
 } from "@/lib/budgets/__tests__/recurring-world";
 
 let world: RecurringWorld;
+/** Every evidence window anchor a read asked for, in order (#401). */
+let evidenceAnchors: Date[] = [];
 
 vi.mock("@/lib/budgets/outlook-drizzle-store", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/budgets/outlook-drizzle-store")>();
@@ -67,7 +69,10 @@ vi.mock("@/lib/recurring-detection", async (importOriginal) => {
     ...original,
     drizzleRecurringStore: {
       getPersistedPatterns: vi.fn(async () => world.patterns),
-      getTransactionsForDetection: vi.fn(async () => evidenceOf(world.rows)),
+      getTransactionsForDetection: vi.fn(async (asOf: Date) => {
+        evidenceAnchors.push(asOf);
+        return evidenceOf(world.rows).filter((r) => r.date >= original.evidenceSince(asOf));
+      }),
     },
   };
 });
@@ -94,6 +99,7 @@ vi.mock("@/lib/ai-categorization", () => ({
 }));
 
 import { getMonthOutlookWithStore, type MonthOutlookStore } from "@/lib/budgets";
+import { evidenceSince } from "@/lib/recurring-detection";
 import type { Insight } from "@/lib/analytics/insights";
 import { GET as getAttention } from "../attention-counts/route";
 import { GET as getInsights } from "../insights/route";
@@ -125,8 +131,12 @@ function outlookStore(w: RecurringWorld): MonthOutlookStore {
     async expenseTarget() {
       return 20000;
     },
-    async recurring() {
-      return { patterns: w.patterns, transactions: evidenceOf(w.rows) };
+    async recurring(asOf) {
+      evidenceAnchors.push(asOf);
+      return {
+        patterns: w.patterns,
+        transactions: evidenceOf(w.rows).filter((r) => r.date >= evidenceSince(asOf)),
+      };
     },
     async lastRunPerBank() {
       return [];
@@ -308,6 +318,110 @@ describe("recurring still due this month, across the home surfaces", () => {
       };
       expect(await subscriptionsPage(synced)).toMatchObject({
         dormant: [club, "series-Invented Pool"],
+      });
+    });
+
+    describe("the evidence window ends where silence ends", () => {
+      /** What every surface says of the world's one series. */
+      async function verdict(w: RecurringWorld) {
+        const { outlook, thisMonth, lateRecurring, anomalies } = await surfaces(w);
+        const page = await subscriptionsPage(w);
+        return {
+          due: outlook.ids,
+          late: outlook.late,
+          thisMonth: thisMonth.ids,
+          lateRecurring,
+          anomalies,
+          missed: page.missed,
+          dormant: page.dormant,
+          row: page.rows[0].liveness.kind,
+        };
+      }
+
+      it("keeps an annual series missed, due and late two weeks after a stale sync, not a series with no evidence", async () => {
+        const insurance = "series-Invented Insurance";
+        const onSyncDay: RecurringWorld = {
+          month: { year: 2026, month: 11 },
+          today: "2026-11-30",
+          now: new Date("2026-11-30T09:00:00Z"),
+          patterns: [series("Invented Insurance", "annual", { expectedAmount: 600 })],
+          rows: [
+            debit("Invented Insurance", "2024-06-01", 600),
+            debit("Invented Insurance", "2025-06-01", 600),
+          ],
+        };
+        const twoWeeksOn: RecurringWorld = {
+          ...onSyncDay,
+          month: { year: 2026, month: 12 },
+          today: "2026-12-14",
+          now: new Date("2026-12-14T09:00:00Z"),
+          syncs: [{ bank: "discount", finishedAt: onSyncDay.now }],
+        };
+        const synced = await verdict(onSyncDay);
+        expect(synced).toEqual({
+          due: [insurance],
+          late: [insurance],
+          thisMonth: [insurance],
+          lateRecurring: 1,
+          anomalies: 1,
+          missed: [insurance],
+          dormant: [],
+          row: "passed",
+        });
+        expect(await verdict(twoWeeksOn)).toEqual(synced);
+      });
+
+      it("keeps a series last charged long before a stale sync live months later, with no alert", async () => {
+        const onSyncDay: RecurringWorld = {
+          month: { year: 2026, month: 1 },
+          today: "2026-01-09",
+          now: new Date("2026-01-09T09:00:00Z"),
+          patterns: [series("Invented Licence", "annual", { expectedAmount: 400 })],
+          rows: [debit("Invented Licence", "2025-03-09", 400)],
+        };
+        const monthsOn: RecurringWorld = {
+          ...onSyncDay,
+          month: { year: 2026, month: 9 },
+          today: "2026-09-16",
+          now: new Date("2026-09-16T09:00:00Z"),
+          syncs: [{ bank: "discount", finishedAt: onSyncDay.now }],
+        };
+        const alerts = ({ anomalies, missed, dormant }: Awaited<ReturnType<typeof verdict>>) => ({
+          anomalies,
+          missed,
+          dormant,
+        });
+        const synced = await verdict(onSyncDay);
+        const later = await verdict(monthsOn);
+        expect(alerts(synced)).toEqual({ anomalies: 0, missed: [], dormant: [] });
+        expect(alerts(later)).toEqual(alerts(synced));
+        expect(synced.row).toBe("upcoming");
+        // Still expected: its projected charge falls in days nobody has synced.
+        expect(later).toMatchObject({
+          row: "unsynced",
+          due: ["series-Invented Licence"],
+          late: [],
+        });
+      });
+
+      it("reads every surface's evidence from now when synced today, as before", async () => {
+        evidenceAnchors = [];
+        await surfaces(decemberSynced);
+        await subscriptionsPage(decemberSynced);
+        expect(evidenceAnchors.length).toBeGreaterThan(0);
+        expect(evidenceAnchors.map((d) => d.getTime())).toEqual(
+          evidenceAnchors.map(() => decemberSynced.now.getTime()),
+        );
+      });
+
+      it("anchors every surface's evidence at the oldest sync's day when it is stale", async () => {
+        evidenceAnchors = [];
+        await surfaces(octoberStaleSinceAugust);
+        await subscriptionsPage(octoberStaleSinceAugust);
+        expect(evidenceAnchors.length).toBeGreaterThan(0);
+        expect(new Set(evidenceAnchors.map((d) => d.toISOString()))).toEqual(
+          new Set(["2026-08-24T00:00:00.000Z"]),
+        );
       });
     });
 

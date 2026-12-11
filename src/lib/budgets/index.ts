@@ -32,7 +32,7 @@ import {
   type YearMonth,
 } from "./pace";
 import { israelCalendarDay, syncDayOf, type SyncDay } from "@/lib/calendar";
-import { drizzleRecurringStore } from "@/lib/recurring-detection";
+import { drizzleRecurringStore, evidenceAsOf } from "@/lib/recurring-detection";
 import type { MonthOutlook } from "./outlook";
 import { recurringDueThisMonth, type RecurringDueThisMonth } from "./recurring-due";
 import { getMonthOutlookWithStore } from "./outlook-store";
@@ -187,7 +187,7 @@ export async function getRecurringDueThisMonth(
   const month = { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) };
   const [patterns, transactions, rows] = await Promise.all([
     drizzleRecurringStore.getPersistedPatterns(),
-    drizzleRecurringStore.getTransactionsForDetection(),
+    drizzleRecurringStore.getTransactionsForDetection(evidenceAsOf(now, syncDay)),
     getMonthTransactionDetails(month.year, month.month),
   ]);
   return recurringDueThisMonth({ month, today, syncDay, patterns, transactions, rows });

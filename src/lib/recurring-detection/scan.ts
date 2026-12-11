@@ -3,6 +3,7 @@ import { countAnomalyAlerts } from "./anomalies";
 import { assessSeries } from "./assess";
 import type { RecurringStore } from "./store";
 import { buildFingerprint } from "./fingerprint";
+import { evidenceAsOf } from "./evidence-window";
 import type { SyncDay } from "@/lib/calendar";
 import { sameMerchant } from "@/lib/transaction-matching";
 import type { RecurringPattern, SeriesIdentity } from "./types";
@@ -93,7 +94,8 @@ export async function persistDetectedPatterns(
  * Fetches transactions from the store, runs pure detection, persists results.
  */
 export async function runDetection(store: RecurringStore): Promise<void> {
-  const txns = await store.getTransactionsForDetection();
+  // Runs right after a sync, so the data reaches today.
+  const txns = await store.getTransactionsForDetection(new Date());
   const patterns = detectPatterns(txns);
   await persistDetectedPatterns(patterns, store);
 }
@@ -112,7 +114,7 @@ export async function countPendingAnomalies(
 ): Promise<number> {
   const [patterns, recentTxns] = await Promise.all([
     store.getPersistedPatterns(),
-    store.getTransactionsForDetection(),
+    store.getTransactionsForDetection(evidenceAsOf(now, syncDay)),
   ]);
   return countAnomalyAlerts(assessSeries(patterns, recentTxns, now, syncDay).alerts);
 }

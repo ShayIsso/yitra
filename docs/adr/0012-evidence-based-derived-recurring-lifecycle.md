@@ -133,9 +133,13 @@ of the connected institutions' latest successful syncs (the month outlook's "as 
 `getOldestSuccessfulSyncDay`), capped at today. Days after that sync are unknown, not silent, the
 same reading #400 gave "late". A gap between syncs can't make a series a missed payment or dormant,
 so it can't drop the series from the due rule, the upcoming section or the forecast; with no
-successful sync at all nothing is either. Synced today, every result is what it was.
+successful sync at all nothing is either. The evidence window ends there too: a liveness read takes
+the 18 months before the sync day (`evidenceAsOf`), not before today, or an annual series' last
+charge would age out of it during the gap and read as a series with no evidence. Detection, which
+runs right after a sync, still reads back from now. Synced today, every result is what it was.
 
-Two days, never mixed, and distinct types (`SyncDay` in `src/lib/calendar` is not a day string):
+Two days, never mixed. `SyncDay` in `src/lib/calendar` is an object, not a `Date` or a day string, so
+one can't be passed for the other by accident:
 
 - **The sync day** for silence: liveness, `detectMissedPayments`, `detectDormant` and, through
   them, the subscriptions page, the attention anomaly count, the due rule's liveness check and the

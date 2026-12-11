@@ -6,7 +6,11 @@
  */
 import { historyCompleteSince, type AccountHistoryStart } from "@/lib/analytics/history-coverage";
 import { syncDayOf } from "@/lib/calendar";
-import type { DetectionTransaction, PersistedRecurringPattern } from "@/lib/recurring-detection";
+import {
+  evidenceAsOf,
+  type DetectionTransaction,
+  type PersistedRecurringPattern,
+} from "@/lib/recurring-detection";
 import type { SyncRunSummary } from "@/lib/sync/runs";
 import {
   monthOutlook,
@@ -28,8 +32,11 @@ export type MonthOutlookStore = SuccessfulSyncStore & {
   /** Each bank account's earliest stored transaction (YYYY-MM-DD), with its credential. */
   accountHistoryStarts(): Promise<AccountHistoryStart[]>;
   expenseTarget(): Promise<number | null>;
-  /** Non-canceled series and the evidence that judges their liveness (ADR-0012, `readDetectionEvidence`). */
-  recurring(): Promise<{
+  /**
+   * Non-canceled series and the evidence that judges their liveness (ADR-0012,
+   * `readDetectionEvidence`), its window anchored at `asOf` (`evidenceAsOf`).
+   */
+  recurring(asOf: Date): Promise<{
     patterns: PersistedRecurringPattern[];
     transactions: DetectionTransaction[];
   }>;
@@ -73,15 +80,16 @@ export async function getMonthOutlookWithStore(
   store: MonthOutlookStore,
 ): Promise<MonthOutlook> {
   const priorMonths = Array.from({ length: HISTORY_MONTHS }, (_, i) => addMonths(month, -(i + 1)));
+  const syncedRead = readSuccessfulSyncs(store);
   const [monthRows, priorRows, accountStarts, target, recurring, lastRuns, synced] =
     await Promise.all([
       store.loadMonth(month),
       Promise.all(priorMonths.map((m) => store.loadMonth(m))),
       store.accountHistoryStarts(),
       store.expenseTarget(),
-      store.recurring(),
+      syncedRead.then((s) => store.recurring(evidenceAsOf(clock.now, syncDayOf(s.oldest)))),
       store.lastRunPerBank(),
-      readSuccessfulSyncs(store),
+      syncedRead,
     ]);
   const { connected, runningSince } = synced;
 
