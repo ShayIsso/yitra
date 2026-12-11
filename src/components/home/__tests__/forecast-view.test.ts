@@ -465,6 +465,7 @@ describe("forecastWording", () => {
   it("names a pace projection a forecast", () => {
     expect(forecastWording(forecastView(active(), NOV)!)).toEqual({
       mark: "צפי",
+      basisPhrase: "בקצב הזה",
       end: "צפי לסוף החודש",
       crossing: null,
       staysUnder: "בקצב הזה תישאר מתחת ליעד",
@@ -474,6 +475,7 @@ describe("forecastWording", () => {
   it("names a history projection the usual month", () => {
     expect(forecastWording(unsynced())).toEqual({
       mark: "החודש הרגיל שלך",
+      basisPhrase: "לפי החודש הרגיל שלך",
       end: "סוף החודש, לפי החודש הרגיל שלך",
       crossing: null,
       staysUnder: "לפי החודש הרגיל שלך, תישאר מתחת ליעד",
