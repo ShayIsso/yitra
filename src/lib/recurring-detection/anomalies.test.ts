@@ -673,80 +673,76 @@ describe("anomaly detectors under descriptor drift (#237)", () => {
 // nobody has read can't make a series missed or dormant.
 describe("missed and dormant measured up to the sync day (#401)", () => {
   const club = makePattern({ id: "club", merchant: "acme-club" });
-  const OCT_4 = new Date("2026-10-04T00:00:00.000Z");
-  const lastAug19 = [
-    makeTxn("t-jul", "acme-club", -100, "2026-07-20"),
-    makeTxn("t-aug", "acme-club", -100, "2026-08-19"),
+  const OCT_2 = new Date("2026-10-02T00:00:00.000Z");
+  const lastAug17 = [
+    makeTxn("t-jul", "acme-club", -100, "2026-07-18"),
+    makeTxn("t-aug", "acme-club", -100, "2026-08-17"),
   ];
-  const verdicts = (syncDay: SyncDay | null, txns = lastAug19, patterns = [club]) => ({
-    missed: detectMissedPayments(patterns, txns, OCT_4, syncDay).map((a) => a.patternId),
-    dormant: detectDormant(patterns, txns, OCT_4, syncDay).map((a) => a.patternId),
+  const verdicts = (syncDay: SyncDay | null, txns = lastAug17, patterns = [club]) => ({
+    missed: detectMissedPayments(patterns, txns, OCT_2, syncDay).map((a) => a.patternId),
+    dormant: detectDormant(patterns, txns, OCT_2, syncDay).map((a) => a.patternId),
   });
 
-  it("is neither, last charged Aug 19 and seen on Oct 4, while the oldest sync is Aug 24", () => {
-    expect(verdicts({ israelDay: "2026-08-24" })).toEqual({ missed: [], dormant: [] });
-    const [projection] = projectSeries([club], lastAug19, OCT_4, { israelDay: "2026-08-24" });
+  it("is neither, last charged Aug 17 and seen on Oct 2, while the oldest sync is Aug 22", () => {
+    expect(verdicts({ israelDay: "2026-08-22" })).toEqual({ missed: [], dormant: [] });
+    const [projection] = projectSeries([club], lastAug17, OCT_2, { israelDay: "2026-08-22" });
     expect(projection).toMatchObject({ isLive: true, evidence: { silenceDays: 5 } });
   });
 
-  it("is a missed payment once a sync on Sep 30 covers the cadence and the grace", () => {
-    expect(detectMissedPayments([club], lastAug19, OCT_4, { israelDay: "2026-09-30" })).toEqual([
+  it("is a missed payment once a sync on Sep 28 covers the cadence and the grace", () => {
+    expect(detectMissedPayments([club], lastAug17, OCT_2, { israelDay: "2026-09-28" })).toEqual([
       {
         type: "missed_payment",
         patternId: "club",
         merchant: "acme-club",
-        projectedDate: new Date("2026-09-18T00:00:00.000Z"),
+        projectedDate: new Date("2026-09-16T00:00:00.000Z"),
         daysOverdue: 12,
       },
     ]);
   });
 
   it("is dormant when the data itself reaches the death threshold, counting silence to the sync day", () => {
-    const lastAug18 = [
-      makeTxn("t-jul", "acme-club", -100, "2026-07-19"),
-      makeTxn("t-aug", "acme-club", -100, "2026-08-18"),
-    ];
-    expect(detectDormant([club], lastAug18, OCT_4, { israelDay: "2026-10-02" })).toMatchObject([
+    expect(detectDormant([club], lastAug17, OCT_2, { israelDay: "2026-10-01" })).toMatchObject([
       { patternId: "club", silenceDays: 45 },
     ]);
   });
 
   it("is what it is today when the sync day is today, or a clock ahead of ours puts it later", () => {
-    expect(verdicts(syncDayOf(OCT_4))).toEqual({ missed: [], dormant: ["club"] });
-    expect(verdicts({ israelDay: "2026-10-06" })).toEqual(verdicts(syncDayOf(OCT_4)));
+    expect(verdicts(syncDayOf(OCT_2))).toEqual({ missed: [], dormant: ["club"] });
+    expect(verdicts({ israelDay: "2026-10-04" })).toEqual(verdicts(syncDayOf(OCT_2)));
   });
 
   it("is neither with no successful sync, a series with no evidence at all included", () => {
     const pool = makePattern({ id: "pool", merchant: "acme-pool" });
-    expect(verdicts(null, lastAug19, [club, pool])).toEqual({ missed: [], dormant: [] });
-    expect(verdicts(syncDayOf(OCT_4), lastAug19, [club, pool]).dormant).toEqual(["club", "pool"]);
+    expect(verdicts(null, lastAug17, [club, pool])).toEqual({ missed: [], dormant: [] });
+    expect(verdicts(syncDayOf(OCT_2), lastAug17, [club, pool]).dormant).toEqual(["club", "pool"]);
   });
 
   it("counts a sync at 00:30 in Israel as that Israel day", () => {
-    // Last charged Aug 21: Oct 5 reaches the death threshold, Oct 4 doesn't.
+    // Last charged Aug 18: Oct 2 reaches the death threshold, Oct 1 doesn't.
     // Israel is on summer time (UTC+3) in early October.
-    const txns = [makeTxn("t-aug", "acme-club", -100, "2026-08-21")];
-    const OCT_7 = new Date("2026-10-07T00:00:00.000Z");
-    const halfPastMidnight = syncDayOf(new Date("2026-10-04T21:30:00Z"));
-    const halfPastEleven = syncDayOf(new Date("2026-10-04T20:30:00Z"));
-    expect(halfPastMidnight).toEqual({ israelDay: "2026-10-05" });
-    expect(detectDormant([club], txns, OCT_7, halfPastMidnight)).toHaveLength(1);
-    expect(detectDormant([club], txns, OCT_7, halfPastEleven)).toHaveLength(0);
+    const txns = [makeTxn("t-aug", "acme-club", -100, "2026-08-18")];
+    const OCT_5 = new Date("2026-10-05T00:00:00.000Z");
+    const halfPastMidnight = syncDayOf(new Date("2026-10-01T21:30:00Z"));
+    const halfPastEleven = syncDayOf(new Date("2026-10-01T20:30:00Z"));
+    expect(halfPastMidnight).toEqual({ israelDay: "2026-10-02" });
+    expect(detectDormant([club], txns, OCT_5, halfPastMidnight)).toHaveLength(1);
+    expect(detectDormant([club], txns, OCT_5, halfPastEleven)).toHaveLength(0);
   });
 
   it("still judges reversals on today: a credit after the sync day takes its debit out of the evidence", () => {
-    // The Aug 19 charge was reversed on Aug 26, after the Aug 24 sync. Last
-    // charge Jul 20: 35 days of silence to Aug 24: live, inside the grace.
+    // The Aug 17 charge was reversed on Aug 24, after the Aug 22 sync. Last
+    // charge Jul 18: 35 days of silence to Aug 22: live, inside the grace.
     const txns = [
-      makeTxn("t-jun", "acme-club", -100, "2026-06-19"),
-      ...lastAug19,
-      makeTxn("t-credit", "acme-club", 100, "2026-08-26"),
+      makeTxn("t-jun", "acme-club", -100, "2026-06-17"),
+      ...lastAug17,
+      makeTxn("t-credit", "acme-club", 100, "2026-08-24"),
     ].map((t) => ({ ...t, categoryId: "cat-club", categoryType: "expense" }));
-    const [projection] = projectSeries([club], txns, OCT_4, { israelDay: "2026-08-24" });
+    const [projection] = projectSeries([club], txns, OCT_2, { israelDay: "2026-08-22" });
     expect(projection.evidence?.lastObservedChargeDate).toEqual(
-      new Date("2026-07-20T00:00:00.000Z"),
+      new Date("2026-07-18T00:00:00.000Z"),
     );
     expect(projection).toMatchObject({ isLive: true, evidence: { silenceDays: 35 } });
-    expect(verdicts({ israelDay: "2026-08-24" }, txns)).toEqual({ missed: [], dormant: [] });
+    expect(verdicts({ israelDay: "2026-08-22" }, txns)).toEqual({ missed: [], dormant: [] });
   });
 });

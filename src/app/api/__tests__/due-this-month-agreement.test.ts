@@ -262,7 +262,7 @@ describe("recurring still due this month, across the home surfaces", () => {
   describe("silence measured up to the data (#401)", () => {
     const club = "series-Invented Club";
 
-    it("on Oct 4 with the oldest sync on Aug 24: still due, not late, no anomaly, and the row says it isn't synced", async () => {
+    it("on Oct 2 with the oldest sync on Aug 22: still due, not late, no anomaly, and the row says it isn't synced", async () => {
       const { outlook, insight, thisMonth, lateRecurring, anomalies } =
         await surfaces(octoberStaleSinceAugust);
       for (const figure of [outlook, insight, thisMonth]) {
@@ -275,12 +275,12 @@ describe("recurring still due this month, across the home surfaces", () => {
       expect(page).toMatchObject({ alertCount: 0, missed: [], dormant: [] });
       expect(page.rows[0].liveness).toEqual({
         kind: "unsynced",
-        projectedDate: "2026-09-18",
-        syncDay: "2026-08-24",
+        projectedDate: "2026-09-16",
+        syncDay: "2026-08-22",
       });
     });
 
-    it("after a sync on Sep 30 the data covers the cadence and the grace: late, and a missed payment", async () => {
+    it("after a sync on Sep 28 the data covers the cadence and the grace: late, and a missed payment", async () => {
       const { outlook, lateRecurring, anomalies } = await surfaces(octoberSyncedWithoutSeptember);
       expect(outlook).toEqual({ ids: [club], count: 1, total: 90, late: [club] });
       expect(lateRecurring).toBe(1);
@@ -292,14 +292,14 @@ describe("recurring still due this month, across the home surfaces", () => {
       });
     });
 
-    it("lets the oldest sync govern when one bank synced today and another on Aug 24", async () => {
+    it("lets the oldest sync govern when one bank synced today and another on Aug 22", async () => {
       const { outlook, anomalies } = await surfaces(octoberOneBankSinceAugust);
       expect(outlook).toMatchObject({ ids: [club], late: [] });
       expect(anomalies).toBe(0);
     });
 
     it("raises no missed payment and no dormant series with no successful sync", async () => {
-      // 46 days silent on Oct 4, and a pool with no charge at all: both dormant
+      // 46 days silent on Oct 2, and a pool with no charge at all: both dormant
       // once anything has synced.
       const neverSynced: RecurringWorld = {
         ...octoberStaleSinceAugust,
@@ -422,7 +422,7 @@ describe("recurring still due this month, across the home surfaces", () => {
         await subscriptionsPage(octoberStaleSinceAugust);
         expect(evidenceAnchors.length).toBeGreaterThan(0);
         expect(new Set(evidenceAnchors.map((d) => d.toISOString()))).toEqual(
-          new Set(["2026-08-24T00:00:00.000Z"]),
+          new Set(["2026-08-22T00:00:00.000Z"]),
         );
       });
     });

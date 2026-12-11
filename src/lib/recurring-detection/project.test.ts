@@ -409,32 +409,32 @@ describe("projectSeries — descriptor drift (#237)", () => {
 });
 
 describe("the forecast on a stale sync (#401)", () => {
-  const OCT_4 = new Date("2026-10-04T00:00:00.000Z");
-  const AUG_24 = { israelDay: "2026-08-24" };
+  const OCT_2 = new Date("2026-10-02T00:00:00.000Z");
+  const AUG_22 = { israelDay: "2026-08-22" };
   const club = makePattern({ id: "club", merchant: "acme-club" });
   const clubTxns = [
-    makeTxn("t-jul", "acme-club", -90, "2026-07-20"),
-    makeTxn("t-aug", "acme-club", -90, "2026-08-19"),
+    makeTxn("t-jul", "acme-club", -90, "2026-07-18"),
+    makeTxn("t-aug", "acme-club", -90, "2026-08-17"),
   ];
 
   it("keeps a series whose silence passed the death threshold only in unread days, expected any day", () => {
     const ids = (syncDay: SyncDay | null) =>
-      projectUpcomingCharges([club], clubTxns, OCT_4, syncDay).upcoming.map((c) => [
+      projectUpcomingCharges([club], clubTxns, OCT_2, syncDay).upcoming.map((c) => [
         c.patternId,
         c.projectedDate.toISOString().slice(0, 10),
       ]);
-    expect(ids(AUG_24)).toEqual([["club", "2026-09-18"]]);
-    expect(ids(null)).toEqual([["club", "2026-09-18"]]);
-    expect(ids(syncDayOf(OCT_4))).toEqual([]);
+    expect(ids(AUG_22)).toEqual([["club", "2026-09-16"]]);
+    expect(ids(null)).toEqual([["club", "2026-09-16"]]);
+    expect(ids(syncDayOf(OCT_2))).toEqual([]);
   });
 
   it("counts the horizon from today, not from the sync day", () => {
-    // Projected for Oct 19: 15 days from Oct 4, 56 from the Aug 24 sync.
+    // Projected for Oct 17: 15 days from Oct 2, 56 from the Aug 22 sync.
     const water = makePattern({ id: "water", merchant: "acme-water", cadence: "quarterly" });
-    const txns = [makeTxn("t-water", "acme-water", -120, "2026-07-20")];
-    for (const syncDay of [AUG_24, syncDayOf(OCT_4), null]) {
-      expect(projectUpcomingCharges([water], txns, OCT_4, syncDay).upcoming).toHaveLength(1);
+    const txns = [makeTxn("t-water", "acme-water", -120, "2026-07-18")];
+    for (const syncDay of [AUG_22, syncDayOf(OCT_2), null]) {
+      expect(projectUpcomingCharges([water], txns, OCT_2, syncDay).upcoming).toHaveLength(1);
     }
-    expect(projectUpcomingCharges([water], txns, OCT_4, AUG_24, 14).upcoming).toHaveLength(0);
+    expect(projectUpcomingCharges([water], txns, OCT_2, AUG_22, 14).upcoming).toHaveLength(0);
   });
 });

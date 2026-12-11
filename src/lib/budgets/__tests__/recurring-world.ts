@@ -366,30 +366,30 @@ export const decemberSyncedAfterMidnight: RecurringWorld = {
 const OCTOBER = { year: 2026, month: 10 };
 
 /**
- * #401, the ticket's example: a club last charged Aug 19, seen on Oct 4, the
- * oldest sync on Aug 24. 46 days have passed, but only 5 of them were read.
+ * #401, the ticket's example: a club last charged Aug 17, seen on Oct 2, the
+ * oldest sync on Aug 22. 46 days have passed, but only 5 of them were read.
  */
 export const octoberStaleSinceAugust: RecurringWorld = {
   month: OCTOBER,
-  today: "2026-10-04",
-  now: new Date("2026-10-04T09:00:00Z"),
-  syncs: [{ bank: "discount", finishedAt: new Date("2026-08-24T09:00:00Z") }],
+  today: "2026-10-02",
+  now: new Date("2026-10-02T09:00:00Z"),
+  syncs: [{ bank: "discount", finishedAt: new Date("2026-08-22T09:00:00Z") }],
   patterns: [series("Invented Club", "monthly", { expectedAmount: 90 })],
-  rows: [debit("Invented Club", "2026-07-20", 90), debit("Invented Club", "2026-08-19", 90)],
+  rows: [debit("Invented Club", "2026-07-18", 90), debit("Invented Club", "2026-08-17", 90)],
 };
 
-/** The same after a sync on Sep 30 that found no September charge. */
+/** The same after a sync on Sep 28 that found no September charge. */
 export const octoberSyncedWithoutSeptember: RecurringWorld = {
   ...octoberStaleSinceAugust,
-  syncs: [{ bank: "discount", finishedAt: new Date("2026-09-30T09:00:00Z") }],
+  syncs: [{ bank: "discount", finishedAt: new Date("2026-09-28T09:00:00Z") }],
 };
 
-/** One bank synced on Oct 4, the other last on Aug 24: the oldest governs. */
+/** One bank synced on Oct 2, the other last on Aug 22: the oldest governs. */
 export const octoberOneBankSinceAugust: RecurringWorld = {
   ...octoberStaleSinceAugust,
   syncs: [
-    { bank: "discount", finishedAt: new Date("2026-10-04T08:00:00Z") },
-    { bank: "max", finishedAt: new Date("2026-08-24T09:00:00Z") },
+    { bank: "discount", finishedAt: new Date("2026-10-02T08:00:00Z") },
+    { bank: "max", finishedAt: new Date("2026-08-22T09:00:00Z") },
   ],
 };
 
