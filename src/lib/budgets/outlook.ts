@@ -371,6 +371,7 @@ function project(args: {
     counted.filter((r) => dataDate !== null && r.date <= dataDate),
     monthEnd,
     dataDate ?? monthStart,
+    dataDate,
   );
 
   // A series the data day saw arrive, every posting it saw reversed since
@@ -549,7 +550,13 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
   }
 
   const monthEnd = isoDay(month, elapsed.daysInMonth);
-  const { due: dueCharges } = judgeRecurring(input.recurring, counted, monthEnd, today);
+  const { due: dueCharges } = judgeRecurring(
+    input.recurring,
+    counted,
+    monthEnd,
+    today,
+    israelCalendarDay(asOf),
+  );
   const dueRecurring = recurringTotal(dueCharges);
 
   const remaining = toAgorot(target - spent - dueRecurring);
