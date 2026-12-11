@@ -13,7 +13,7 @@ import {
 import {
   getBudgetStatuses,
   getMonthlyTargets,
-  getOldestSuccessfulSync,
+  getOldestSuccessfulSyncDay,
   recurringDueThisMonth,
 } from "@/lib/budgets";
 import { drizzleRecurringStore, projectUpcomingCharges } from "@/lib/recurring-detection";
@@ -59,7 +59,7 @@ export async function GET(request: Request) {
       recentTxns,
       uncategorized,
       needsReview,
-      oldestSync,
+      syncDay,
     ] = await Promise.all([
       getMonthTransactionDetails(year, month),
       getMonthTransactionDetails(previous.year, previous.month),
@@ -74,16 +74,21 @@ export async function GET(request: Request) {
       drizzleRecurringStore.getTransactionsForDetection(),
       getUncategorizedTransactionCount(),
       createReviewStore().getPendingSuggestionCount(),
-      getOldestSuccessfulSync(),
+      getOldestSuccessfulSyncDay(),
     ]);
 
-    // Liveness on the same day the facts are judged on, as the month outlook does.
-    const { upcoming } = projectUpcomingCharges(patterns, recentTxns, dayAtUtcMidnight(today));
+    // Liveness on the same two days the month outlook judges it on.
+    const { upcoming } = projectUpcomingCharges(
+      patterns,
+      recentTxns,
+      dayAtUtcMidnight(today),
+      syncDay,
+    );
     // The month outlook's own due set, so the card shows the hero's figure.
     const { due } = recurringDueThisMonth({
       month: { year, month },
       today,
-      oldestSyncDay: oldestSync && israelCalendarDay(oldestSync),
+      syncDay,
       patterns,
       transactions: recentTxns,
       rows: monthRows,

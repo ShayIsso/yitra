@@ -34,6 +34,22 @@ export function israelDayAtUtcMidnight(now: Date): Date {
 }
 
 /**
+ * How far the data reaches: the Israel calendar day of the oldest of the
+ * connected institutions' latest successful syncs (the month outlook's "as
+ * of"). Silence is measured up to it and lateness needs it (CONTEXT.md
+ * "silence", "recurring due this month"). An object rather than a day string
+ * or a Date, so it can't be passed for today nor today for it (#401).
+ */
+export type SyncDay = { readonly israelDay: string };
+
+/** The one conversion of the oldest successful sync to its `SyncDay`; null with none. */
+export function syncDayOf(oldestSync: Date): SyncDay;
+export function syncDayOf(oldestSync: Date | null): SyncDay | null;
+export function syncDayOf(oldestSync: Date | null): SyncDay | null {
+  return oldestSync === null ? null : { israelDay: israelCalendarDay(oldestSync) };
+}
+
+/**
  * Whether every connected institution has synced after `month` ended: the
  * Israel calendar day of `oldestSync`, the oldest of their latest successful
  * syncs (the month outlook's "as of"), falls after the month's last day. Until
@@ -47,5 +63,5 @@ export function monthFullySynced(
 ): boolean {
   if (oldestSync === null) return false;
   const lastDay = new Date(Date.UTC(month.year, month.month, 0)).toISOString().slice(0, 10);
-  return israelCalendarDay(oldestSync) > lastDay;
+  return syncDayOf(oldestSync).israelDay > lastDay;
 }

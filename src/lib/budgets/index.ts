@@ -31,7 +31,7 @@ import {
   type SavingsTargetVerdict,
   type YearMonth,
 } from "./pace";
-import { israelCalendarDay } from "@/lib/calendar";
+import { israelCalendarDay, syncDayOf, type SyncDay } from "@/lib/calendar";
 import { drizzleRecurringStore } from "@/lib/recurring-detection";
 import type { MonthOutlook } from "./outlook";
 import { recurringDueThisMonth, type RecurringDueThisMonth } from "./recurring-due";
@@ -165,22 +165,32 @@ export async function getOldestSuccessfulSync(): Promise<Date | null> {
 }
 
 /**
+ * That sync's Israel calendar day: how far the data reaches, the day silence
+ * is measured to and lateness needs (#400, #401). Null with none.
+ */
+export async function getOldestSuccessfulSyncDay(): Promise<SyncDay | null> {
+  return syncDayOf(await getOldestSuccessfulSync());
+}
+
+/**
  * The recurring charges still due this month and those coming after it, on
  * the home calendar day: the month is the one that day falls in, so the
- * figures are the current month outlook's. Lateness is judged on the same
- * oldest successful sync as the outlook's "as of".
+ * figures are the current month outlook's. `syncDay` is the outlook's "as
+ * of" (`getOldestSuccessfulSyncDay`), read by the caller so every count in
+ * one request judges on the same one.
  */
-export async function getRecurringDueThisMonth(now: Date): Promise<RecurringDueThisMonth> {
+export async function getRecurringDueThisMonth(
+  now: Date,
+  syncDay: SyncDay | null,
+): Promise<RecurringDueThisMonth> {
   const today = israelCalendarDay(now);
   const month = { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) };
-  const [patterns, transactions, rows, oldestSync] = await Promise.all([
+  const [patterns, transactions, rows] = await Promise.all([
     drizzleRecurringStore.getPersistedPatterns(),
     drizzleRecurringStore.getTransactionsForDetection(),
     getMonthTransactionDetails(month.year, month.month),
-    getOldestSuccessfulSync(),
   ]);
-  const oldestSyncDay = oldestSync && israelCalendarDay(oldestSync);
-  return recurringDueThisMonth({ month, today, oldestSyncDay, patterns, transactions, rows });
+  return recurringDueThisMonth({ month, today, syncDay, patterns, transactions, rows });
 }
 
 /**

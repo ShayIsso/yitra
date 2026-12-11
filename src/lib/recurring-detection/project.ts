@@ -1,7 +1,7 @@
 // Direct, as the file allows: it is dependency-free, and the analytics index
 // would load the DB client into this pure core.
 import { byDateThenId, reversedPostingIds } from "@/lib/analytics/reversed-posting";
-import { dayAtUtcMidnight } from "@/lib/calendar";
+import { dayAtUtcMidnight, type SyncDay } from "@/lib/calendar";
 import { merchantKey, sameMerchant } from "@/lib/transaction-matching";
 import type { Cadence, DetectionTransaction, PersistedRecurringPattern } from "./types";
 
@@ -209,6 +209,8 @@ export function projectSeries(
   patterns: readonly PersistedRecurringPattern[],
   recentTxns: readonly DetectionTransaction[],
   today: Date,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  syncDay: SyncDay | null,
 ): SeriesProjection[] {
   const index = indexChargesByMerchant(recentTxns);
   const reversed = reversedAsOf(recentTxns, today.toISOString().slice(0, 10));
@@ -255,9 +257,10 @@ export function projectUpcomingCharges(
   patterns: PersistedRecurringPattern[],
   recentTxns: DetectionTransaction[],
   today: Date,
+  syncDay: SyncDay | null,
   horizonDays: number = DEFAULT_HORIZON_DAYS,
 ): UpcomingChargesForecast {
-  const projections = projectSeries(patterns, recentTxns, today);
+  const projections = projectSeries(patterns, recentTxns, today, syncDay);
   const upcoming: ProjectedCharge[] = [];
 
   patterns.forEach((pattern, i) => {

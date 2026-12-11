@@ -5,6 +5,7 @@
  * figures invented.
  */
 import { describe, it, expect } from "vitest";
+import { syncDayOf } from "@/lib/calendar";
 import {
   assessSeries,
   indexChargesByMerchant,
@@ -59,7 +60,12 @@ describe("seriesCharges", () => {
     const txns = monthly([40, 40, 40, 80, 80]);
     expect(charged(txns)).toEqual([40, 40, 40, 80, 80]);
 
-    const { projections } = assessSeries([pattern()], txns, new Date("2026-05-16T09:00:00Z"));
+    const { projections } = assessSeries(
+      [pattern()],
+      txns,
+      new Date("2026-05-16T09:00:00Z"),
+      syncDayOf(new Date("2026-05-16T09:00:00Z")),
+    );
     expect(projections[0]).toMatchObject({ isLive: true });
     expect(projections[0].evidence?.lastObservedChargeDate.toISOString().slice(0, 10)).toBe(
       "2026-05-06",
@@ -77,6 +83,7 @@ describe("seriesCharges", () => {
       [pattern({ expectedAmount: 12 })],
       txns,
       new Date("2026-03-24T09:00:00Z"),
+      syncDayOf(new Date("2026-03-24T09:00:00Z")),
     );
     expect(projections[0].evidence).toMatchObject({ observedAmount: 12 });
     expect(projections[0].evidence?.lastObservedChargeDate.toISOString().slice(0, 10)).toBe(
@@ -171,7 +178,12 @@ describe("reversedAsOf", () => {
   });
 
   it("is the view liveness judges on", () => {
-    const { projections } = assessSeries([pattern()], [debit, credit], AFTER_ALL);
+    const { projections } = assessSeries(
+      [pattern()],
+      [debit, credit],
+      AFTER_ALL,
+      syncDayOf(AFTER_ALL),
+    );
     expect(projections[0]).toMatchObject({ isLive: false, evidence: null });
   });
 });

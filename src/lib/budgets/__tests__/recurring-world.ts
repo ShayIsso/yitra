@@ -6,7 +6,7 @@
  */
 import type { RecurringDueInput, SuccessfulSyncStore } from "@/lib/budgets";
 import type { OutlookRow, YearMonth } from "@/lib/budgets";
-import { israelCalendarDay } from "@/lib/calendar";
+import { syncDayOf, type SyncDay } from "@/lib/calendar";
 import type {
   Cadence,
   DetectionTransaction,
@@ -126,13 +126,17 @@ export function monthRows(world: RecurringWorld, month: YearMonth = world.month)
   return world.rows.filter((r) => r.date.startsWith(monthPrefix(month)));
 }
 
-/** The rule's input for the world; the oldest sync's day as the shared read would give it. */
+/** The world's oldest sync as the shared read would give its day. */
+export function syncDayOfWorld(world: RecurringWorld): SyncDay | null {
+  return syncDayOf(earliestSync(world));
+}
+
+/** The rule's input for the world. */
 export function inputOf(world: RecurringWorld): RecurringDueInput {
-  const oldest = earliestSync(world);
   return {
     month: world.month,
     today: world.today,
-    oldestSyncDay: oldest && israelCalendarDay(oldest),
+    syncDay: syncDayOfWorld(world),
     patterns: world.patterns,
     transactions: evidenceOf(world.rows),
     rows: monthRows(world),

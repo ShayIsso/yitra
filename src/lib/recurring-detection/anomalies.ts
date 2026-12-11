@@ -1,3 +1,4 @@
+import type { SyncDay } from "@/lib/calendar";
 import {
   cadenceIntervalDays,
   indexChargesByMerchant,
@@ -94,8 +95,9 @@ export function detectMissedPayments(
   patterns: PersistedRecurringPattern[],
   recentTxns: DetectionTransaction[],
   today: Date,
+  syncDay: SyncDay | null,
 ): MissedPaymentAlert[] {
-  const projections = projectSeries(patterns, recentTxns, today);
+  const projections = projectSeries(patterns, recentTxns, today, syncDay);
   const alerts: MissedPaymentAlert[] = [];
 
   patterns.forEach((pattern, i) => {
@@ -135,8 +137,9 @@ export function detectDormant(
   patterns: PersistedRecurringPattern[],
   recentTxns: DetectionTransaction[],
   today: Date,
+  syncDay: SyncDay | null,
 ): DormantAlert[] {
-  const projections = projectSeries(patterns, recentTxns, today);
+  const projections = projectSeries(patterns, recentTxns, today, syncDay);
   const alerts: DormantAlert[] = [];
 
   patterns.forEach((pattern, i) => {

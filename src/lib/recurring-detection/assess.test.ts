@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { syncDayOf } from "@/lib/calendar";
 import {
   assessSeries,
   type DetectionTransaction,
@@ -44,6 +45,7 @@ describe("assessSeries", () => {
       [gym, club],
       winter,
       new Date("2026-12-06T22:30:00Z"),
+      syncDayOf(new Date("2026-12-06T22:30:00Z")),
     );
     expect(today.toISOString()).toBe("2026-12-07T00:00:00.000Z");
     expect(projections.map((p) => p.evidence?.silenceDays)).toEqual([38, 45]);
@@ -54,7 +56,12 @@ describe("assessSeries", () => {
   it("judges on the new Israel day at 00:30 on the summer offset", () => {
     // Gym last charged May 31 and club May 24: 38 and 45 days of silence on Jul 8.
     const summer = [charge("acme-gym", "2026-05-31"), charge("acme-club", "2026-05-24")];
-    const { today, alerts } = assessSeries([gym, club], summer, new Date("2026-07-07T21:30:00Z"));
+    const { today, alerts } = assessSeries(
+      [gym, club],
+      summer,
+      new Date("2026-07-07T21:30:00Z"),
+      syncDayOf(new Date("2026-07-07T21:30:00Z")),
+    );
     expect(today.toISOString()).toBe("2026-07-08T00:00:00.000Z");
     expect(ids(alerts.missedPayments)).toEqual(["gym"]);
     expect(ids(alerts.dormant)).toEqual(["club"]);
@@ -65,6 +72,7 @@ describe("assessSeries", () => {
       [gym, club],
       winter,
       new Date("2026-12-06T21:30:00Z"),
+      syncDayOf(new Date("2026-12-06T21:30:00Z")),
     );
     expect(today.toISOString()).toBe("2026-12-06T00:00:00.000Z");
     expect(projections.map((p) => p.evidence?.silenceDays)).toEqual([37, 44]);
@@ -79,6 +87,7 @@ describe("assessSeries", () => {
       [pricier, unconfirmed],
       [charge("acme-stream", "2026-12-01", -150), charge("acme-news", "2026-12-01")],
       new Date("2026-12-06T22:30:00Z"),
+      syncDayOf(new Date("2026-12-06T22:30:00Z")),
     );
     expect(projections.map((p) => [p.patternId, p.isLive])).toEqual([
       ["pricier", true],

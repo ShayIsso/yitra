@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { syncDayOf, type SyncDay } from "@/lib/calendar";
 import { recurringDueThisMonth, type RecurringGroup } from "@/lib/budgets";
 import { assessSeries } from "@/lib/recurring-detection";
 import {
@@ -221,6 +222,7 @@ describe("recurringDueThisMonth", () => {
         world.patterns,
         evidenceOf(world.rows),
         world.now,
+        syncDayOf(world.now),
       );
       expect(projections[0].evidence?.lastObservedChargeDate.toISOString().slice(0, 10)).toBe(
         "2026-05-28",
@@ -243,7 +245,7 @@ describe("recurringDueThisMonth", () => {
       { ...debit(description, on, -amount), id: `${description}@${date} reversal` },
     ];
     const lastChargeOf = (world: RecurringWorld) =>
-      assessSeries(world.patterns, evidenceOf(world.rows), world.now)
+      assessSeries(world.patterns, evidenceOf(world.rows), world.now, syncDayOf(world.now))
         .projections[0].evidence?.lastObservedChargeDate.toISOString()
         .slice(0, 10);
 
@@ -437,11 +439,9 @@ describe("recurringDueThisMonth", () => {
   });
 
   describe("late only once the data covers the due date (#400)", () => {
-    const lateIds = (world: RecurringWorld, oldestSyncDay?: string | null) => {
+    const lateIds = (world: RecurringWorld, syncDay?: SyncDay | null) => {
       const input = inputOf(world);
-      const { due } = recurringDueThisMonth(
-        oldestSyncDay === undefined ? input : { ...input, oldestSyncDay },
-      );
+      const { due } = recurringDueThisMonth(syncDay === undefined ? input : { ...input, syncDay });
       return due.charges.filter((c) => c.late).map((c) => c.id);
     };
 
@@ -473,7 +473,9 @@ describe("recurringDueThisMonth", () => {
     });
 
     it("with the oldest sync on Dec 6 and today Dec 8, marks Dec 5 late and neither Dec 6 nor Dec 7", () => {
-      expect(lateIds(decemberSyncedAfterMidnight, "2026-12-06")).toEqual(["series-Invented Water"]);
+      expect(lateIds(decemberSyncedAfterMidnight, { israelDay: "2026-12-06" })).toEqual([
+        "series-Invented Water",
+      ]);
       expect(ruleOf(decemberSyncedAfterMidnight).due.charges.map((c) => c.date)).toEqual([
         "2026-12-05",
         "2026-12-06",
@@ -491,10 +493,9 @@ describe("recurringDueThisMonth", () => {
     });
 
     it("still needs the due date before today when the sync day is later", () => {
-      expect(lateIds({ ...decemberUnsynced, today: "2026-12-04" }, "2026-12-05")).toEqual([
-        "series-Invented Rent",
-        "series-Invented Phone",
-      ]);
+      expect(
+        lateIds({ ...decemberUnsynced, today: "2026-12-04" }, { israelDay: "2026-12-05" }),
+      ).toEqual(["series-Invented Rent", "series-Invented Phone"]);
     });
   });
 

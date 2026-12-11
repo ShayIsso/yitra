@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { israelDayAtUtcMidnight } from "@/lib/calendar";
+import { israelDayAtUtcMidnight, syncDayOf } from "@/lib/calendar";
 import {
   detectPriceChanges,
   detectMissedPayments,
@@ -53,6 +53,7 @@ function makeTxn(
 
 /** Fixed "now" for the evidence-based detectors. */
 const TODAY = new Date("2026-06-01T00:00:00.000Z");
+const SYNCED_TODAY = syncDayOf(TODAY);
 
 /** ISO date `silenceDays` days before TODAY. */
 function silenceDate(silenceDays: number): string {
@@ -184,21 +185,21 @@ describe("detectMissedPayments", () => {
   describe("no alert cases", () => {
     it("does not alert when the charge arrived today (no silence)", () => {
       const txns = [chargeAtSilence("acme-gym", 0)];
-      expect(detectMissedPayments([monthly], txns, TODAY)).toHaveLength(0);
+      expect(detectMissedPayments([monthly], txns, TODAY, SYNCED_TODAY)).toHaveLength(0);
     });
 
     it("does not alert at exactly the grace boundary (silence = interval + 7)", () => {
       const txns = [chargeAtSilence("acme-gym", 37)];
-      expect(detectMissedPayments([monthly], txns, TODAY)).toHaveLength(0);
+      expect(detectMissedPayments([monthly], txns, TODAY, SYNCED_TODAY)).toHaveLength(0);
     });
 
     it("does not alert once the series is dead (silence at the death threshold)", () => {
       const txns = [chargeAtSilence("acme-gym", 45)];
-      expect(detectMissedPayments([monthly], txns, TODAY)).toHaveLength(0);
+      expect(detectMissedPayments([monthly], txns, TODAY, SYNCED_TODAY)).toHaveLength(0);
     });
 
     it("does not alert for a series with no evidence at all — that is dormant, not missed", () => {
-      expect(detectMissedPayments([monthly], [], TODAY)).toHaveLength(0);
+      expect(detectMissedPayments([monthly], [], TODAY, SYNCED_TODAY)).toHaveLength(0);
     });
 
     it("does not alert when the stored next-expected date is stale but the merchant still charges", () => {
@@ -208,30 +209,32 @@ describe("detectMissedPayments", () => {
         nextExpectedDate: new Date("2024-01-01T00:00:00.000Z"),
       });
       const txns = [chargeAtSilence("acme-gym", 3)];
-      expect(detectMissedPayments([stalePattern], txns, TODAY)).toHaveLength(0);
+      expect(detectMissedPayments([stalePattern], txns, TODAY, SYNCED_TODAY)).toHaveLength(0);
     });
 
     it("does not alert for paused patterns", () => {
       const paused = makePattern({ id: "mp2", merchant: "acme-gym", status: "paused" });
       const txns = [chargeAtSilence("acme-gym", 40)];
-      expect(detectMissedPayments([paused], txns, TODAY)).toHaveLength(0);
+      expect(detectMissedPayments([paused], txns, TODAY, SYNCED_TODAY)).toHaveLength(0);
     });
 
     it("does not alert for canceled patterns", () => {
       const canceled = makePattern({ id: "mp3", merchant: "acme-gym", status: "canceled" });
       const txns = [chargeAtSilence("acme-gym", 40)];
-      expect(detectMissedPayments([canceled], txns, TODAY)).toHaveLength(0);
+      expect(detectMissedPayments([canceled], txns, TODAY, SYNCED_TODAY)).toHaveLength(0);
     });
 
     it("returns empty for empty patterns list", () => {
-      expect(detectMissedPayments([], [chargeAtSilence("acme-gym", 40)], TODAY)).toHaveLength(0);
+      expect(
+        detectMissedPayments([], [chargeAtSilence("acme-gym", 40)], TODAY, SYNCED_TODAY),
+      ).toHaveLength(0);
     });
   });
 
   describe("alert cases", () => {
     it("alerts one day past the grace boundary (silence 38 → 8 days overdue)", () => {
       const txns = [chargeAtSilence("acme-gym", 38)];
-      const alerts = detectMissedPayments([monthly], txns, TODAY);
+      const alerts = detectMissedPayments([monthly], txns, TODAY, SYNCED_TODAY);
       expect(alerts).toHaveLength(1);
       expect(alerts[0].type).toBe("missed_payment");
       expect(alerts[0].patternId).toBe("mp1");
@@ -240,7 +243,7 @@ describe("detectMissedPayments", () => {
 
     it("alerts one day short of death (silence 44 → 14 days overdue)", () => {
       const txns = [chargeAtSilence("acme-gym", 44)];
-      const [alert] = detectMissedPayments([monthly], txns, TODAY);
+      const [alert] = detectMissedPayments([monthly], txns, TODAY, SYNCED_TODAY);
       expect(alert.daysOverdue).toBe(14);
     });
 
@@ -251,27 +254,27 @@ describe("detectMissedPayments", () => {
         nextExpectedDate: new Date("2024-01-01T00:00:00.000Z"),
       });
       const txns = [chargeAtSilence("acme-gym", 40)];
-      const [alert] = detectMissedPayments([stalePattern], txns, TODAY);
+      const [alert] = detectMissedPayments([stalePattern], txns, TODAY, SYNCED_TODAY);
       // last observed 40 days ago + 30-day interval → 10 days ago
       expect(alert.projectedDate.toISOString().slice(0, 10)).toBe(silenceDate(10));
     });
 
     it("includes merchant name in the alert", () => {
       const txns = [chargeAtSilence("acme-gym", 40)];
-      const [alert] = detectMissedPayments([monthly], txns, TODAY);
+      const [alert] = detectMissedPayments([monthly], txns, TODAY, SYNCED_TODAY);
       expect(alert.merchant).toBe("acme-gym");
     });
 
     it("alerts multiple missed patterns simultaneously", () => {
       const other = makePattern({ id: "mp4", merchant: "acme-club", cadence: "monthly" });
       const txns = [chargeAtSilence("acme-gym", 40), chargeAtSilence("acme-club", 42)];
-      expect(detectMissedPayments([monthly, other], txns, TODAY)).toHaveLength(2);
+      expect(detectMissedPayments([monthly, other], txns, TODAY, SYNCED_TODAY)).toHaveLength(2);
     });
 
     it("scales the missed window by cadence (quarterly: silence 99 is missed, not dead)", () => {
       const quarterly = makePattern({ id: "mp5", merchant: "acme-gym", cadence: "quarterly" });
       const txns = [chargeAtSilence("acme-gym", 99)];
-      const [alert] = detectMissedPayments([quarterly], txns, TODAY);
+      const [alert] = detectMissedPayments([quarterly], txns, TODAY, SYNCED_TODAY);
       expect(alert.daysOverdue).toBe(8);
     });
   });
@@ -369,11 +372,18 @@ describe("detectDormant", () => {
     const monthly = makePattern({ id: "d-m", merchant: "acme-gym", cadence: "monthly" });
 
     it("does NOT fire one day under the threshold (44 days of silence)", () => {
-      expect(detectDormant([monthly], [chargeAtSilence("acme-gym", 44)], TODAY)).toHaveLength(0);
+      expect(
+        detectDormant([monthly], [chargeAtSilence("acme-gym", 44)], TODAY, SYNCED_TODAY),
+      ).toHaveLength(0);
     });
 
     it("fires at exactly the threshold (45 days of silence)", () => {
-      const alerts = detectDormant([monthly], [chargeAtSilence("acme-gym", 45)], TODAY);
+      const alerts = detectDormant(
+        [monthly],
+        [chargeAtSilence("acme-gym", 45)],
+        TODAY,
+        SYNCED_TODAY,
+      );
       expect(alerts).toHaveLength(1);
       expect(alerts[0].type).toBe("dormant");
       expect(alerts[0].patternId).toBe("d-m");
@@ -383,11 +393,13 @@ describe("detectDormant", () => {
     });
 
     it("fires well above the threshold (240 days of silence)", () => {
-      expect(detectDormant([monthly], [chargeAtSilence("acme-gym", 240)], TODAY)).toHaveLength(1);
+      expect(
+        detectDormant([monthly], [chargeAtSilence("acme-gym", 240)], TODAY, SYNCED_TODAY),
+      ).toHaveLength(1);
     });
 
     it("fires with no evidence at all — no evidence means no life", () => {
-      const alerts = detectDormant([monthly], [], TODAY);
+      const alerts = detectDormant([monthly], [], TODAY, SYNCED_TODAY);
       expect(alerts).toHaveLength(1);
       expect(alerts[0].lastObservedChargeDate).toBeNull();
       expect(alerts[0].silenceDays).toBeNull();
@@ -400,9 +412,9 @@ describe("detectDormant", () => {
         cadence: "monthly",
         nextExpectedDate: new Date("2024-01-01T00:00:00.000Z"),
       });
-      expect(detectDormant([stalePattern], [chargeAtSilence("acme-gym", 3)], TODAY)).toHaveLength(
-        0,
-      );
+      expect(
+        detectDormant([stalePattern], [chargeAtSilence("acme-gym", 3)], TODAY, SYNCED_TODAY),
+      ).toHaveLength(0);
     });
 
     it("does NOT fire for paused patterns", () => {
@@ -412,7 +424,9 @@ describe("detectDormant", () => {
         cadence: "monthly",
         status: "paused",
       });
-      expect(detectDormant([paused], [chargeAtSilence("acme-gym", 240)], TODAY)).toHaveLength(0);
+      expect(
+        detectDormant([paused], [chargeAtSilence("acme-gym", 240)], TODAY, SYNCED_TODAY),
+      ).toHaveLength(0);
     });
   });
 
@@ -420,8 +434,12 @@ describe("detectDormant", () => {
     const quarterly = makePattern({ id: "d-q", merchant: "acme-gym", cadence: "quarterly" });
 
     it("does NOT fire at 136 days of silence; fires at 137", () => {
-      expect(detectDormant([quarterly], [chargeAtSilence("acme-gym", 136)], TODAY)).toHaveLength(0);
-      expect(detectDormant([quarterly], [chargeAtSilence("acme-gym", 137)], TODAY)).toHaveLength(1);
+      expect(
+        detectDormant([quarterly], [chargeAtSilence("acme-gym", 136)], TODAY, SYNCED_TODAY),
+      ).toHaveLength(0);
+      expect(
+        detectDormant([quarterly], [chargeAtSilence("acme-gym", 137)], TODAY, SYNCED_TODAY),
+      ).toHaveLength(1);
     });
   });
 
@@ -429,8 +447,12 @@ describe("detectDormant", () => {
     const annual = makePattern({ id: "d-a", merchant: "acme-gym", cadence: "annual" });
 
     it("does NOT fire at 547 days of silence; fires at 548", () => {
-      expect(detectDormant([annual], [chargeAtSilence("acme-gym", 547)], TODAY)).toHaveLength(0);
-      expect(detectDormant([annual], [chargeAtSilence("acme-gym", 548)], TODAY)).toHaveLength(1);
+      expect(
+        detectDormant([annual], [chargeAtSilence("acme-gym", 547)], TODAY, SYNCED_TODAY),
+      ).toHaveLength(0);
+      expect(
+        detectDormant([annual], [chargeAtSilence("acme-gym", 548)], TODAY, SYNCED_TODAY),
+      ).toHaveLength(1);
     });
   });
 });
@@ -441,8 +463,8 @@ describe("missed / dormant mutual exclusivity (monthly: grace 37, threshold 45)"
   function verdicts(silenceDays: number) {
     const txns = [chargeAtSilence("acme-gym", silenceDays)];
     return {
-      missed: detectMissedPayments([monthly], txns, TODAY).length,
-      dormant: detectDormant([monthly], txns, TODAY).length,
+      missed: detectMissedPayments([monthly], txns, TODAY, SYNCED_TODAY).length,
+      dormant: detectDormant([monthly], txns, TODAY, SYNCED_TODAY).length,
     };
   }
 
@@ -467,8 +489,8 @@ describe("missed / dormant mutual exclusivity (monthly: grace 37, threshold 45)"
   });
 
   it("no evidence → dormant only", () => {
-    expect(detectMissedPayments([monthly], [], TODAY)).toHaveLength(0);
-    expect(detectDormant([monthly], [], TODAY)).toHaveLength(1);
+    expect(detectMissedPayments([monthly], [], TODAY, SYNCED_TODAY)).toHaveLength(0);
+    expect(detectDormant([monthly], [], TODAY, SYNCED_TODAY)).toHaveLength(1);
   });
 });
 
@@ -481,8 +503,12 @@ describe("missed and dormant on the Israel calendar day (#376)", () => {
   it("reads a series missed at 00:30 once the new Israel day puts it one day past grace", () => {
     // Last charged May 31: 37 days of silence on Jul 7, 38 on Jul 8.
     const txns = [makeTxn("t1", "acme-gym", -100, "2026-05-31")];
-    expect(detectMissedPayments([monthly], txns, lateEvening)).toHaveLength(0);
-    expect(detectMissedPayments([monthly], txns, pastMidnight)).toMatchObject([
+    expect(detectMissedPayments([monthly], txns, lateEvening, syncDayOf(lateEvening))).toHaveLength(
+      0,
+    );
+    expect(
+      detectMissedPayments([monthly], txns, pastMidnight, syncDayOf(pastMidnight)),
+    ).toMatchObject([
       { patternId: "x1", daysOverdue: 8, projectedDate: new Date("2026-06-30T00:00:00.000Z") },
     ]);
   });
@@ -490,8 +516,8 @@ describe("missed and dormant on the Israel calendar day (#376)", () => {
   it("reads a series dormant at 00:30 once the new Israel day reaches the death threshold", () => {
     // Last charged May 24: 44 days of silence on Jul 7, 45 on Jul 8.
     const txns = [makeTxn("t1", "acme-gym", -100, "2026-05-24")];
-    expect(detectDormant([monthly], txns, lateEvening)).toHaveLength(0);
-    expect(detectDormant([monthly], txns, pastMidnight)).toMatchObject([
+    expect(detectDormant([monthly], txns, lateEvening, syncDayOf(lateEvening))).toHaveLength(0);
+    expect(detectDormant([monthly], txns, pastMidnight, syncDayOf(pastMidnight))).toMatchObject([
       { patternId: "x1", silenceDays: 45 },
     ]);
   });
@@ -537,8 +563,14 @@ describe("countAnomalyAlerts", () => {
       [makePattern({ id: "p2", merchant: "acme-gym" })],
       [chargeAtSilence("acme-gym", 40)],
       TODAY,
+      SYNCED_TODAY,
     );
-    const dormant = detectDormant([makePattern({ id: "p3", merchant: "acme-club" })], [], TODAY);
+    const dormant = detectDormant(
+      [makePattern({ id: "p3", merchant: "acme-club" })],
+      [],
+      TODAY,
+      SYNCED_TODAY,
+    );
     const newlyDetected = detectNewlyDetected([makePattern({ id: "p4", confirmedAt: null })], []);
 
     expect(netflixPriceChange).toHaveLength(1);
@@ -598,7 +630,7 @@ describe("anomaly detectors under descriptor drift (#237)", () => {
       makeTxn("t2", NEW_BRANCH, -215, "2026-05-17"),
     ];
 
-    expect(detectDormant([pattern], txns, TODAY)).toHaveLength(0);
+    expect(detectDormant([pattern], txns, TODAY, SYNCED_TODAY)).toHaveLength(0);
   });
 
   it("does NOT report missed payment when the drifted form charged on time", () => {
@@ -608,7 +640,7 @@ describe("anomaly detectors under descriptor drift (#237)", () => {
       makeTxn("t2", NEW_BRANCH, -215, "2026-05-17"),
     ];
 
-    expect(detectMissedPayments([pattern], txns, TODAY)).toHaveLength(0);
+    expect(detectMissedPayments([pattern], txns, TODAY, SYNCED_TODAY)).toHaveLength(0);
   });
 
   it("prices a series off its newest charge even when that charge drifted form", () => {
@@ -631,6 +663,6 @@ describe("anomaly detectors under descriptor drift (#237)", () => {
       makeTxn("t2", "ORBITSND K7Q2M9     NORTHPORT   SE", -23.9, "2026-05-20"),
     ];
 
-    expect(detectDormant([pattern], txns, TODAY)).toHaveLength(0);
+    expect(detectDormant([pattern], txns, TODAY, SYNCED_TODAY)).toHaveLength(0);
   });
 });

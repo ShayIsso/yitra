@@ -1,8 +1,9 @@
 import { detectPatterns } from "./detect";
 import { countAnomalyAlerts } from "./anomalies";
 import { assessSeries } from "./assess";
-import { drizzleRecurringStore, type RecurringStore } from "./store";
+import type { RecurringStore } from "./store";
 import { buildFingerprint } from "./fingerprint";
+import type { SyncDay } from "@/lib/calendar";
 import { sameMerchant } from "@/lib/transaction-matching";
 import type { RecurringPattern, SeriesIdentity } from "./types";
 
@@ -101,16 +102,17 @@ export async function runDetection(store: RecurringStore): Promise<void> {
  * DB-backed total anomaly count for the dashboard's attention feeder (#196):
  * `countAnomalyAlerts` over the same `assessSeries` the subscriptions page
  * renders from, so the dashboard's number and that page's alert list are
- * always in agreement. `store` defaults to the Drizzle implementation; tests
- * inject a fake to stay DB-free.
+ * always in agreement. The caller reads `syncDay`: the budgets module owns
+ * that read and imports this one. Tests inject a fake `store` to stay DB-free.
  */
 export async function countPendingAnomalies(
-  store: RecurringStore = drizzleRecurringStore,
-  now: Date = new Date(),
+  store: RecurringStore,
+  now: Date,
+  syncDay: SyncDay | null,
 ): Promise<number> {
   const [patterns, recentTxns] = await Promise.all([
     store.getPersistedPatterns(),
     store.getTransactionsForDetection(),
   ]);
-  return countAnomalyAlerts(assessSeries(patterns, recentTxns, now).alerts);
+  return countAnomalyAlerts(assessSeries(patterns, recentTxns, now, syncDay).alerts);
 }

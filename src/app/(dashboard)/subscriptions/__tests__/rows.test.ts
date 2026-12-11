@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { syncDayOf } from "@/lib/calendar";
 import {
   assessSeries,
   type PersistedRecurringPattern,
@@ -103,7 +104,12 @@ describe("toSubscriptionRow liveness", () => {
     const rowAfterLastCharge = (lastCharge: string) => {
       const txns = [{ id: "t1", description: "STREAMBOX", chargedAmount: -39.9, date: lastCharge }];
       // 00:30 on Dec 7 in Israel, still Dec 6 in UTC.
-      const assessment = assessSeries([pattern()], txns, new Date("2026-12-06T22:30:00Z"));
+      const assessment = assessSeries(
+        [pattern()],
+        txns,
+        new Date("2026-12-06T22:30:00Z"),
+        syncDayOf(new Date("2026-12-06T22:30:00Z")),
+      );
       const [row] = toSubscriptionRows([pattern()], assessment);
       return row;
     };
