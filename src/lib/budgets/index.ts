@@ -36,7 +36,12 @@ import { drizzleRecurringStore } from "@/lib/recurring-detection";
 import type { MonthOutlook } from "./outlook";
 import { recurringDueThisMonth, type RecurringDueThisMonth } from "./recurring-due";
 import { getMonthOutlookWithStore } from "./outlook-store";
-import { makeDrizzleMonthOutlookStore, readAccountHistoryStarts } from "./outlook-drizzle-store";
+import {
+  drizzleSuccessfulSyncStore,
+  makeDrizzleMonthOutlookStore,
+  readAccountHistoryStarts,
+} from "./outlook-drizzle-store";
+import { readSuccessfulSyncs } from "./successful-syncs";
 
 export type { BudgetVerdict } from "./verdict";
 export { DuplicateBudgetCategoryError, NonExpenseBudgetCategoryError } from "./errors";
@@ -74,6 +79,7 @@ export {
   type MonthOutlookStore,
   type OutlookClock,
 } from "./outlook-store";
+export { readSuccessfulSyncs, type SuccessfulSyncStore } from "./successful-syncs";
 export {
   recurringDueThisMonth,
   type DueRecurringCharge,
@@ -149,6 +155,14 @@ export async function getMonthOutlook(year: number, month: number): Promise<Mont
 
 /** The month outlook's coverage read, for other readers of history coverage. */
 export const getAccountHistoryStarts = readAccountHistoryStarts;
+
+/**
+ * The oldest of the connected institutions' latest successful syncs, the month
+ * outlook's "as of" (CONTEXT.md "fully synced"), or null with none.
+ */
+export async function getOldestSuccessfulSync(): Promise<Date | null> {
+  return (await readSuccessfulSyncs(drizzleSuccessfulSyncStore)).oldest;
+}
 
 /**
  * The recurring charges still due this month and those coming after it, on
