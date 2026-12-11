@@ -1,3 +1,6 @@
+// Direct, as the file allows: it is dependency-free, and the analytics index
+// would load the DB client into this pure core.
+import { byDateThenId, reversedPostingIds } from "@/lib/analytics/reversed-posting";
 import { dayAtUtcMidnight } from "@/lib/calendar";
 import { merchantKey, sameMerchant } from "@/lib/transaction-matching";
 import type { Cadence, DetectionTransaction, PersistedRecurringPattern } from "./types";
@@ -28,12 +31,20 @@ export function dormancyThreshold(cadence: Cadence): number {
   return Math.round(CADENCE_INTERVAL_DAYS[cadence] * DEATH_THRESHOLD_MULTIPLIER);
 }
 
+/** CONTEXT.md `series charge` (#381): well outside the price-change alert's 15%. */
+const SERIES_AMOUNT_BAND = 2.5;
+
+/** A posting's reference is the median of up to this many previous unreversed postings. */
+const REFERENCE_POSTINGS = 3;
+
 /** Money-out charges grouped by `merchantKey` — one bucket per merchant identity. */
 export type MerchantChargeIndex = Map<string, DetectionTransaction[]>;
 
-export function indexChargesByMerchant(txns: DetectionTransaction[]): MerchantChargeIndex {
+/** Credits are never charges: the evidence read carries them only to mark reversed postings. */
+export function indexChargesByMerchant(txns: readonly DetectionTransaction[]): MerchantChargeIndex {
   const index: MerchantChargeIndex = new Map();
   for (const txn of txns) {
+    if (txn.chargedAmount >= 0) continue;
     const key = merchantKey(txn.description);
     if (!key) continue;
     const bucket = index.get(key);
@@ -44,29 +55,92 @@ export function indexChargesByMerchant(txns: DetectionTransaction[]): MerchantCh
 }
 
 /**
- * The series' observed charges, oldest first. Matching is on `merchant` — the
- * immutable match key — never `displayName`, and is amount-agnostic: a price
- * change must not kill a series (ADR-0012).
- *
- * Matching is CONTEXT.md `merchant identity` — the same predicate that clustered
- * these charges into the series at detection time, so detection and evidence can
- * never disagree about which charges belong to it (#237). `merchantKey` is
- * idempotent, so a PERSISTED `merchant` re-keys into the same bucket as a raw
- * description and stored rows heal without a migration.
- *
- * Scans the index's keys rather than doing one lookup: a drifted charge sits
- * under a different key by definition. Keys are distinct merchants, not
- * transactions, so this stays small.
+ * Ids of the `reversed posting`s among `txns` as of `day` (YYYY-MM-DD): only
+ * credits dated by then reverse anything. The pairing is analytics' own
+ * (`reversedPostingIds`), so a series and the month outlook never disagree
+ * about which posting was taken back.
  */
-export function observedChargesFor(
-  pattern: PersistedRecurringPattern,
+export function reversedAsOf(txns: readonly DetectionTransaction[], day: string): Set<string> {
+  return reversedPostingIds(
+    txns
+      .filter((t) => t.date <= day)
+      .map((t) => ({
+        id: t.id,
+        date: t.date,
+        chargedAmount: t.chargedAmount,
+        categoryId: t.categoryId ?? null,
+        categoryType: t.categoryType ?? null,
+      })),
+  );
+}
+
+function median(amounts: readonly number[]): number {
+  const sorted = [...amounts].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/**
+ * Inclusive at both bounds. Amounts are whole agorot and a reference at worst a
+ * half agora, so ×2.5 is exact here where shekel floats would miss the bound.
+ */
+const withinBand = (agorot: number, reference: number) =>
+  agorot * SERIES_AMOUNT_BAND >= reference && agorot <= reference * SERIES_AMOUNT_BAND;
+
+/**
+ * A series' postings as the matcher reads them, oldest first: `charges` are
+ * its series charges; `withReversed` adds, in order, the postings `reversed`
+ * names that would have been charges at their place (no reference yet, or in
+ * band of it).
+ */
+export type SeriesPostings = {
+  charges: DetectionTransaction[];
+  withReversed: DetectionTransaction[];
+};
+
+/**
+ * The one owner of CONTEXT.md `series charge` (#381). `reversed` is the
+ * reversal view; a reversed posting never enters the reference.
+ *
+ * Matching is on `merchant` — the immutable match key — never `displayName`,
+ * through the predicate that clustered the series at detection time (#237).
+ * The index's keys are scanned rather than looked up: a drifted charge sits
+ * under a different key by definition.
+ *
+ * The reference follows every unreversed posting, not the stored
+ * `expectedAmount` (it can be stale) nor a mean of accepted postings (it drifts
+ * and can lock a series out after one outlier); following the out-of-band ones
+ * too is what lets it catch up with a price change beyond the band. Same-day
+ * postings are read in id order, so the result never depends on the read's.
+ */
+export function seriesCharges(
+  merchant: string,
   index: MerchantChargeIndex,
-): DetectionTransaction[] {
-  const matched: DetectionTransaction[] = [];
+  reversed: ReadonlySet<string>,
+): SeriesPostings {
+  const postings: DetectionTransaction[] = [];
   for (const [candidateKey, charges] of index) {
-    if (sameMerchant(candidateKey, pattern.merchant)) matched.push(...charges);
+    if (sameMerchant(candidateKey, merchant)) postings.push(...charges);
   }
-  return matched.sort((a, b) => a.date.localeCompare(b.date));
+  postings.sort(byDateThenId);
+
+  const previous: number[] = [];
+  const result: SeriesPostings = { charges: [], withReversed: [] };
+  for (const posting of postings) {
+    const agorot = Math.round(-posting.chargedAmount * 100);
+    const inBand = previous.length === 0 || withinBand(agorot, median(previous));
+    if (reversed.has(posting.id)) {
+      if (inBand) result.withReversed.push(posting);
+      continue;
+    }
+    if (inBand) {
+      result.charges.push(posting);
+      result.withReversed.push(posting);
+    }
+    previous.push(agorot);
+    if (previous.length > REFERENCE_POSTINGS) previous.shift();
+  }
+  return result;
 }
 
 /** What the window's matching charges say about one series. All-or-nothing. */
@@ -77,7 +151,7 @@ export type ChargeEvidence = {
   silenceDays: number;
   /** That charge + the cadence interval. May be in the past. */
   projectedDate: Date;
-  /** Rolling average of the last ≤3 observed charges (absolute). */
+  /** Mean of the last ≤3 series charges (absolute): the observed amount, CONTEXT.md `series charge`. */
   observedAmount: number;
 };
 
@@ -100,7 +174,7 @@ export type ProjectedCharge = {
   cadence: Cadence;
   /** Last observed charge + cadence interval. In the past when the series is late but live. */
   projectedDate: Date;
-  /** Rolling average of the last ≤3 observed charges. */
+  /** Mean of the last ≤3 series charges — the evidence's `observedAmount`. */
   expectedAmount: number;
   lastObservedChargeDate: Date;
 };
@@ -122,20 +196,25 @@ export const DEFAULT_HORIZON_DAYS = 31;
  * Derives each series' liveness verdict and forecast from transaction evidence —
  * one entry per input pattern, in input order, so callers can zip the two lists.
  *
+ * Evidence is the series' charges with postings reversed as of `today`: a
+ * reversed posting never resets a series' silence, whichever side of a month's
+ * boundary its credit falls (#381).
+ *
  * Comparison uses UTC integer day-floor arithmetic, mirroring the `datesWithin`
  * semantics in src/lib/transaction-matching/dates.ts. So `today` should be the
  * `home calendar day` at UTC midnight (`israelDayAtUtcMidnight`): a raw instant
  * floors onto its UTC day, a day behind for the first hours of each Israel day.
  */
 export function projectSeries(
-  patterns: PersistedRecurringPattern[],
-  recentTxns: DetectionTransaction[],
+  patterns: readonly PersistedRecurringPattern[],
+  recentTxns: readonly DetectionTransaction[],
   today: Date,
 ): SeriesProjection[] {
   const index = indexChargesByMerchant(recentTxns);
+  const reversed = reversedAsOf(recentTxns, today.toISOString().slice(0, 10));
 
   return patterns.map((pattern) => {
-    const observed = observedChargesFor(pattern, index);
+    const observed = seriesCharges(pattern.merchant, index, reversed).charges;
 
     if (observed.length === 0) {
       return { patternId: pattern.id, isLive: false, evidence: null };

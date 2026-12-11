@@ -5,6 +5,7 @@
  * outlook's spend agrees with them.
  */
 import { historyCompleteSince, type AccountHistoryStart } from "@/lib/analytics/history-coverage";
+import { israelCalendarDay } from "@/lib/calendar";
 import type { DetectionTransaction, PersistedRecurringPattern } from "@/lib/recurring-detection";
 import type { SyncRunSummary } from "@/lib/sync/runs";
 import {
@@ -27,7 +28,7 @@ export type MonthOutlookStore = SuccessfulSyncStore & {
   /** Each bank account's earliest stored transaction (YYYY-MM-DD), with its credential. */
   accountHistoryStarts(): Promise<AccountHistoryStart[]>;
   expenseTarget(): Promise<number | null>;
-  /** Non-canceled series and the money-out evidence that judges their liveness (ADR-0012). */
+  /** Non-canceled series and the evidence that judges their liveness (ADR-0012, `readDetectionEvidence`). */
   recurring(): Promise<{
     patterns: PersistedRecurringPattern[];
     transactions: DetectionTransaction[];
@@ -98,6 +99,7 @@ export async function getMonthOutlookWithStore(
     recurring: recurringDueThisMonth({
       month,
       today: clock.today,
+      oldestSyncDay: synced.oldest && israelCalendarDay(synced.oldest),
       patterns: recurring.patterns,
       transactions: recurring.transactions,
       rows: monthRows,

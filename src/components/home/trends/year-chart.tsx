@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import type { HomeTrendPoint } from "@/lib/reports/home-trends";
 import { homeHref, isBrowsable, sameMonth, type HomeMonth, type MonthRange } from "../month";
 import { Bone } from "../sections/parts";
-import { chartColumns } from "./trends-view";
+import type { YearSlot } from "./trends-view";
 
 const CHART_CARD =
   "bg-card rounded-xl border border-[color:var(--card-border)] p-4 shadow-[var(--card-shadow)]";
@@ -43,21 +43,24 @@ function Legend() {
  * left (spec #312 story 17). Each month is a link to the home screen for that
  * month; a plain click switches in place through `onSelect`, which keeps the
  * switch instant (no server round trip). Months before the range's floor are
- * not links.
+ * not links. A shown month nothing of which has synced keeps its selectable
+ * slot with no bars (#392).
  */
 export function YearChart({
   months,
+  slots,
   selected,
   range,
   onSelect,
 }: {
   months: HomeTrendPoint[];
+  /** What each month's slot draws, aligned to `months` (`yearChartView`). */
+  slots: YearSlot[];
   selected: HomeMonth;
   /** Browsable months; its current month is still running, so drawn faded and named partial. */
   range: MonthRange;
   onSelect: (month: HomeMonth) => void;
 }) {
-  const columns = chartColumns(months);
   const withData = months.filter((m) => m.hasData);
   // A month still running has not ended in anything yet.
   const ended = withData.filter((m) => !sameMonth(m, range.current));
@@ -83,25 +86,31 @@ export function YearChart({
             const isSelected = sameMonth(month, selected);
             const partial = sameMonth(month, range.current);
             const name = `${HEBREW_MONTHS[m.month - 1]} ${m.year}`;
+            const slot = slots[i];
+            // An unsynced slot keeps both halves and the axis, so it holds its size.
             const body = (
               <>
                 <span className="relative flex-1 border-b border-[color:var(--border)]">
-                  <span
-                    className={cn(
-                      "bg-chart-1 absolute bottom-0.5 left-1/2 w-[56%] max-w-4 -translate-x-1/2 rounded-t-sm",
-                      partial && "opacity-60",
-                    )}
-                    style={{ height: `${columns[i].income * 100}%` }}
-                  />
+                  {slot.kind === "figures" && (
+                    <span
+                      className={cn(
+                        "bg-chart-1 absolute bottom-0.5 left-1/2 w-[56%] max-w-4 -translate-x-1/2 rounded-t-sm",
+                        partial && "opacity-60",
+                      )}
+                      style={{ height: `${slot.bars.income * 100}%` }}
+                    />
+                  )}
                 </span>
                 <span className="relative flex-1">
-                  <span
-                    className={cn(
-                      "bg-muted-foreground absolute top-0.5 left-1/2 w-[56%] max-w-4 -translate-x-1/2 rounded-b-sm",
-                      partial && "opacity-60",
-                    )}
-                    style={{ height: `${columns[i].expenses * 100}%` }}
-                  />
+                  {slot.kind === "figures" && (
+                    <span
+                      className={cn(
+                        "bg-muted-foreground absolute top-0.5 left-1/2 w-[56%] max-w-4 -translate-x-1/2 rounded-b-sm",
+                        partial && "opacity-60",
+                      )}
+                      style={{ height: `${slot.bars.expenses * 100}%` }}
+                    />
+                  )}
                 </span>
                 <span
                   className={cn(
@@ -111,11 +120,15 @@ export function YearChart({
                 >
                   {HEBREW_MONTHS_SHORT[m.month - 1].replace("׳", "")}
                 </span>
-                <span className="sr-only">
-                  {name}
-                  {partial ? " (חלקי)" : ""}: נכנס {formatILS(m.income)}, יצא{" "}
-                  {formatILS(m.expenses)}
-                </span>
+                {slot.kind === "figures" ? (
+                  <span className="sr-only">
+                    {name}
+                    {partial ? " (חלקי)" : ""}: נכנס {formatILS(slot.income)}, יצא{" "}
+                    {formatILS(slot.expenses)}
+                  </span>
+                ) : (
+                  <span className="sr-only">{`${name}: ${slot.text}`}</span>
+                )}
               </>
             );
             const column = cn(

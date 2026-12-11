@@ -26,7 +26,14 @@ export {
 export type { AnomalyAlertLists } from "./anomalies";
 export { assessSeries } from "./assess";
 export type { SeriesAssessment } from "./assess";
-export { projectSeries, projectUpcomingCharges, DEFAULT_HORIZON_DAYS } from "./project";
+export {
+  projectSeries,
+  projectUpcomingCharges,
+  DEFAULT_HORIZON_DAYS,
+  indexChargesByMerchant,
+  reversedAsOf,
+  seriesCharges,
+} from "./project";
 export type {
   ChargeEvidence,
   SeriesProjection,

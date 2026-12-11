@@ -11,13 +11,15 @@
 import { monthDateRange, outflowContribution, reversedPostingIds, toAgorot } from "@/lib/analytics";
 import {
   DEFAULT_HORIZON_DAYS,
+  indexChargesByMerchant,
   projectSeries,
+  reversedAsOf,
+  seriesCharges,
   type Cadence,
   type DetectionTransaction,
   type PersistedRecurringPattern,
 } from "@/lib/recurring-detection";
 import { dayAtUtcMidnight } from "@/lib/calendar";
-import { merchantKey, sameMerchant } from "@/lib/transaction-matching";
 import { countedRows, spendRowIds, type OutlookRow } from "./outlook-rows";
 import type { YearMonth } from "./pace";
 
@@ -48,7 +50,7 @@ export type OutlookRecurringCharge = {
 export type JudgedRecurringCharge = Omit<OutlookRecurringCharge, "postingIds">;
 
 export type DueRecurringCharge = JudgedRecurringCharge & {
-  /** Its expected date has passed and it hasn't posted: still owed, any day. */
+  /** Its expected date has passed, synced data covers it, and it hasn't posted: owed any day. */
   late: boolean;
 };
 
@@ -60,8 +62,8 @@ const MS_PER_DAY = 86_400_000;
  * `isoDate` plus whole calendar months, the day clamped to the target month's
  * length. A month's last day goes to the target month's last day: it may
  * itself be a clamped day (Jan 31 → Feb 28), and carrying the 28 forward would
- * read a month-end biller late on Mar 29 (#383). Only the date given is read;
- * recovering the anchor day from earlier charges is #381's question.
+ * read a month-end biller late on Mar 29 (#383). Only the date given is read,
+ * never an anchor day from earlier charges: #381 chose this narrow form.
  */
 function addCalendarMonths(isoDate: string, months: number): string {
   const [y, m, d] = isoDate.split("-").map(Number);
@@ -81,6 +83,9 @@ const isoOf = (date: Date): string => date.toISOString().slice(0, 10);
  * outlook judges its charges here twice: as of today, and as of the data day
  * for its projection.
  *
+ * Late needs `oldestSyncDay` too: only data that covers a due date can say the
+ * charge missed it (CONTEXT.md "recurring due this month", #400).
+ *
  * `arrivedInSpent` is what the arrived charges put in spent, the amount the
  * outlook's pace takes out of it. A series with no reversed posting counts its
  * whole amount; one that arrived beside a reversed posting counts at most what
@@ -91,6 +96,7 @@ export function judgeRecurring(
   counted: readonly OutlookRow[],
   monthEnd: string,
   today: string,
+  oldestSyncDay: string | null,
 ): { arrived: JudgedRecurringCharge[]; due: DueRecurringCharge[]; arrivedInSpent: number } {
   const reversed = reversedPostingIds(counted);
   const outflowById = new Map(counted.map((r) => [r.id, outflowContribution(r.chargedAmount)]));
@@ -111,7 +117,14 @@ export function judgeRecurring(
     arrived: judged.filter((c) => c.arrived),
     due: judged
       .filter((c) => !c.arrived && c.expectedDate <= monthEnd)
-      .map((c) => ({ ...c, late: !c.awaitingCategory && c.expectedDate < today })),
+      .map((c) => ({
+        ...c,
+        late:
+          !c.awaitingCategory &&
+          c.expectedDate < today &&
+          oldestSyncDay !== null &&
+          c.expectedDate < oldestSyncDay,
+      })),
     arrivedInSpent,
   };
 }
@@ -125,8 +138,14 @@ export type RecurringDueInput = {
   month: YearMonth;
   /** YYYY-MM-DD, the `home calendar day`. */
   today: string;
+  /**
+   * YYYY-MM-DD, the Israel calendar day of the oldest of the connected
+   * institutions' latest successful syncs (`getOldestSuccessfulSync`, the
+   * month outlook's "as of"); null with none. Judges lateness only.
+   */
+  oldestSyncDay: string | null;
   patterns: readonly PersistedRecurringPattern[];
-  /** Money-out evidence (the recurring store's detection read), any months. */
+  /** The recurring store's evidence read (debits and reversing credits), any months. */
   transactions: readonly DetectionTransaction[];
   /** Every stored row dated inside `month`. */
   rows: readonly OutlookRow[];
@@ -174,9 +193,10 @@ type SeriesMonth = {
  *
  * A series' latest charge this month decides it: dated after today, the bank
  * lists it ahead and it is due that day; up to today, it has arrived when it
- * counts as spend and is otherwise awaiting a category. Every spend row it
- * posted this month through today goes along as its postings, so the verdict
- * can tell a `reversed posting` from an arrival. With no charge this month it
+ * counts as spend and is otherwise awaiting a category. Its spend rows this
+ * month through today, as the matcher hands them on (CONTEXT.md `series
+ * charge`), go along as its postings, so the verdict can tell a `reversed
+ * posting` from an arrival. With no charge this month it
  * is due on its calendar due date (CONTEXT.md, `addCalendarMonths`): the last
  * charge plus the cadence in calendar months. ADR-0012's
  * day-interval projection drifts across month ends (a charge on Jan 31
@@ -188,18 +208,21 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
   const { from, to } = monthDateRange(month.year, month.month);
   const spendIds = spendRowIds(input.rows);
   const evidence = input.transactions.filter((t) => t.date <= to);
-  const keyed = evidence
-    .map((t) => ({ t, key: merchantKey(t.description) }))
-    .sort((a, b) => a.t.date.localeCompare(b.t.date));
-  const projections = projectSeries([...input.patterns], evidence, dayAtUtcMidnight(today));
+  const projections = projectSeries(input.patterns, evidence, dayAtUtcMidnight(today));
+  const reversedToday = reversedAsOf(evidence, today);
+  const index = indexChargesByMerchant(evidence);
   const series: SeriesMonth[] = [];
 
   input.patterns.forEach((pattern, i) => {
     const { isLive, evidence: seen } = projections[i];
     if (pattern.status !== "active" || !isLive || !seen) return;
 
-    const charges = keyed.filter(({ key }) => sameMerchant(key, pattern.merchant)).map((k) => k.t);
-    const inMonth = charges.filter((t) => t.date >= from);
+    // The month's postings reversed as of today go on beside its charges:
+    // `judgeRecurring` judges reversal as of the day its caller gives, and the
+    // outlook's projection must still see one reversed after its data day as
+    // an arrival (#373).
+    const { withReversed } = seriesCharges(pattern.merchant, index, reversedToday);
+    const inMonth = withReversed.filter((t) => t.date >= from);
     const latest = inMonth.at(-1);
     const lastCharge = isoOf(seen.lastObservedChargeDate);
     const calendarNext = addCalendarMonths(lastCharge, CADENCE_MONTHS[pattern.cadence]);
@@ -258,7 +281,13 @@ export function recurringDueThisMonth(
   const { to: monthEnd } = monthDateRange(month.year, month.month);
   const series = seriesMonths(input);
   const charges = series.map((s) => s.charge);
-  const { due } = judgeRecurring(charges, countedRows(input.rows, month, today), monthEnd, today);
+  const { due } = judgeRecurring(
+    charges,
+    countedRows(input.rows, month, today),
+    monthEnd,
+    today,
+    input.oldestSyncDay,
+  );
   const dueById = new Map(due.map((c) => [c.id, c]));
 
   const listed = ({ pattern }: SeriesMonth, amount: number, date: string) => ({

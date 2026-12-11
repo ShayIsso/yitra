@@ -1,8 +1,15 @@
 import { describe, it, expect } from "vitest";
 import { recurringDueThisMonth, type RecurringGroup } from "@/lib/budgets";
+import { assessSeries } from "@/lib/recurring-detection";
 import {
   awaitingCategory,
   debit,
+  decemberNeverSynced,
+  decemberOneBankBehind,
+  decemberSynced,
+  decemberSyncedAfterMidnight,
+  decemberUnsynced,
+  evidenceOf,
   firstOfLongMonth,
   inputOf,
   lastDayOfMonth,
@@ -10,8 +17,10 @@ import {
   listedAhead,
   longCadences,
   nextCycle,
+  reversedAcrossMonths,
   reversedPosting,
   series,
+  smallRowBesideReversal,
   unevenAmounts,
   type RecurringWorld,
 } from "./recurring-world";
@@ -187,6 +196,121 @@ describe("recurringDueThisMonth", () => {
     ]);
   });
 
+  describe("which postings are the series' charge (#381)", () => {
+    it("keeps a series due when its charge was reversed and only a small same-merchant row stands", () => {
+      const { due } = ruleOf(smallRowBesideReversal);
+      expect(listed(due)).toEqual([
+        { id: "series-Invented Rent", date: "2026-06-06", late: true, awaitingCategory: false },
+      ]);
+      expect(due.total).toBe(4000);
+    });
+
+    it("lists no small same-merchant row as a posting", () => {
+      const { charges } = ruleOf(smallRowBesideReversal);
+      expect(charges.map((c) => c.postingIds)).toEqual([["Invented Rent@2026-06-06"]]);
+    });
+
+    it("reads a charge reversed early the next month as never charged, as missed payments do", () => {
+      const world = reversedAcrossMonths;
+      const { due } = ruleOf(world);
+      expect(listed(due)).toEqual([
+        { id: "series-Invented Stream", date: "2026-06-28", late: true, awaitingCategory: false },
+      ]);
+
+      const { projections, alerts } = assessSeries(
+        world.patterns,
+        evidenceOf(world.rows),
+        world.now,
+      );
+      expect(projections[0].evidence?.lastObservedChargeDate.toISOString().slice(0, 10)).toBe(
+        "2026-05-28",
+      );
+      expect(alerts.missedPayments).toMatchObject([
+        { patternId: "series-Invented Stream", daysOverdue: 11 },
+      ]);
+    });
+
+    const juneOn14 = (patterns: RecurringWorld["patterns"], rows: RecurringWorld["rows"]) =>
+      ({
+        month: { year: 2026, month: 6 },
+        today: "2026-06-14",
+        now: new Date("2026-06-14T09:00:00Z"),
+        patterns,
+        rows,
+      }) satisfies RecurringWorld;
+    const reversedPair = (description: string, date: string, amount: number, on: string) => [
+      debit(description, date, amount),
+      { ...debit(description, on, -amount), id: `${description}@${date} reversal` },
+    ];
+    const lastChargeOf = (world: RecurringWorld) =>
+      assessSeries(world.patterns, evidenceOf(world.rows), world.now)
+        .projections[0].evidence?.lastObservedChargeDate.toISOString()
+        .slice(0, 10);
+
+    it("keeps postings reversed this month out of the reference, so a small row after them is no arrival", () => {
+      const world = juneOn14(
+        [series("Invented Rent")],
+        [
+          debit("Invented Rent", "2026-03-06", 4000),
+          debit("Invented Rent", "2026-04-06", 4000),
+          debit("Invented Rent", "2026-05-06", 4000),
+          ...reversedPair("Invented Rent", "2026-06-01", 1500, "2026-06-02"),
+          ...reversedPair("Invented Rent", "2026-06-04", 1500, "2026-06-05"),
+          debit("Invented Rent", "2026-06-09", 700),
+        ],
+      );
+      const { due, charges } = ruleOf(world);
+      expect(listed(due)).toEqual([
+        { id: "series-Invented Rent", date: "2026-06-06", late: true, awaitingCategory: false },
+      ]);
+      expect(due.total).toBe(4000);
+      expect(charges.map((c) => c.postingIds)).toEqual([[]]);
+      expect(lastChargeOf(world)).toBe("2026-05-06");
+    });
+
+    it("keeps an annual series due when this year's charge was reversed and a smaller row followed", () => {
+      const world = juneOn14(
+        [series("Invented Insurance", "annual")],
+        [
+          debit("Invented Insurance", "2025-06-06", 4000),
+          ...reversedPair("Invented Insurance", "2026-06-04", 1800, "2026-06-05"),
+          debit("Invented Insurance", "2026-06-08", 1200),
+        ],
+      );
+      const { due, charges } = ruleOf(world);
+      expect(listed(due)).toEqual([
+        {
+          id: "series-Invented Insurance",
+          date: "2026-06-04",
+          late: true,
+          awaitingCategory: false,
+        },
+      ]);
+      expect(due.total).toBe(4000);
+      expect(charges.map((c) => c.postingIds)).toEqual([["Invented Insurance@2026-06-04"]]);
+      expect(lastChargeOf(world)).toBe("2025-06-06");
+    });
+
+    it("keeps postings reversed before the month out of the due rule's reference", () => {
+      const world = juneOn14(
+        [series("Invented Rent")],
+        [
+          debit("Invented Rent", "2026-03-06", 4000),
+          debit("Invented Rent", "2026-04-06", 4000),
+          ...reversedPair("Invented Rent", "2026-05-01", 1500, "2026-05-02"),
+          ...reversedPair("Invented Rent", "2026-05-04", 1500, "2026-05-05"),
+          debit("Invented Rent", "2026-05-06", 4000),
+          debit("Invented Rent", "2026-06-08", 700),
+        ],
+      );
+      const { due, charges } = ruleOf(world);
+      expect(listed(due)).toEqual([
+        { id: "series-Invented Rent", date: "2026-06-06", late: true, awaitingCategory: false },
+      ]);
+      expect(charges.map((c) => c.postingIds)).toEqual([[]]);
+    });
+  });
+
   it("rounds each expected amount to the agora and totals the rounded amounts", () => {
     const { due, charges } = ruleOf(unevenAmounts);
     expect(due.charges.map((c) => c.amount)).toEqual([33.33, 33.33, 33.33]);
@@ -309,6 +433,68 @@ describe("recurringDueThisMonth", () => {
           "2026-03-30",
         ),
       ).toEqual(dueOn("2026-03-31"));
+    });
+  });
+
+  describe("late only once the data covers the due date (#400)", () => {
+    const lateIds = (world: RecurringWorld, oldestSyncDay?: string | null) => {
+      const input = inputOf(world);
+      const { due } = recurringDueThisMonth(
+        oldestSyncDay === undefined ? input : { ...input, oldestSyncDay },
+      );
+      return due.charges.filter((c) => c.late).map((c) => c.id);
+    };
+
+    it("marks none late on Dec 5 when the oldest sync was Nov 28, and keeps all four due at the same subtotal", () => {
+      const unsynced = ruleOf(decemberUnsynced);
+      const synced = ruleOf(decemberSynced);
+      expect(unsynced.due.charges.map((c) => [c.id, c.date, c.late])).toEqual([
+        ["series-Invented Rent", "2026-12-01", false],
+        ["series-Invented Phone", "2026-12-02", false],
+        ["series-Invented Gym", "2026-12-04", false],
+        ["series-Invented Stream", "2026-12-04", false],
+      ]);
+      expect(unsynced.due.total).toBe(3310);
+      expect(unsynced.charges).toEqual(synced.charges);
+      expect(unsynced.later).toEqual(synced.later);
+      expect({ ...unsynced.due, charges: unsynced.due.charges.map((c) => c.id) }).toEqual({
+        ...synced.due,
+        charges: synced.due.charges.map((c) => c.id),
+      });
+    });
+
+    it("marks the ones due before Dec 5 late after a sync on Dec 5 that didn't find them", () => {
+      expect(lateIds(decemberSynced)).toEqual([
+        "series-Invented Rent",
+        "series-Invented Phone",
+        "series-Invented Gym",
+        "series-Invented Stream",
+      ]);
+    });
+
+    it("with the oldest sync on Dec 6 and today Dec 8, marks Dec 5 late and neither Dec 6 nor Dec 7", () => {
+      expect(lateIds(decemberSyncedAfterMidnight, "2026-12-06")).toEqual(["series-Invented Water"]);
+      expect(ruleOf(decemberSyncedAfterMidnight).due.charges.map((c) => c.date)).toEqual([
+        "2026-12-05",
+        "2026-12-06",
+        "2026-12-07",
+      ]);
+    });
+
+    it("marks nothing late when the oldest sync predates the due dates, though one bank synced today", () => {
+      expect(lateIds(decemberOneBankBehind)).toEqual([]);
+    });
+
+    it("marks nothing late with no successful sync", () => {
+      expect(lateIds(decemberNeverSynced)).toEqual([]);
+      expect(lateIds(decemberSynced, null)).toEqual([]);
+    });
+
+    it("still needs the due date before today when the sync day is later", () => {
+      expect(lateIds({ ...decemberUnsynced, today: "2026-12-04" }, "2026-12-05")).toEqual([
+        "series-Invented Rent",
+        "series-Invented Phone",
+      ]);
     });
   });
 

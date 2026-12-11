@@ -15,11 +15,13 @@ import {
   equationTerms,
   notSyncedYetLine,
   paceLine,
+  projectedOverLine,
   spentSoFar,
   type ActiveOutlook,
   type ClosedOutlook,
   type EquationTerm,
   type OutlookOf,
+  type ProjectedOverLine,
 } from "./outlook-view";
 
 type OpenOutlook = OutlookOf<"no-target"> | OutlookOf<"thin-history">;
@@ -256,6 +258,31 @@ function EquationNotes({ terms }: { terms: EquationTerm[] }) {
   );
 }
 
+/**
+ * Coral marks only the warning glyph, as in the hero forecast's crossing
+ * sentence: coral text on the hero fails AA in the light theme. From `lg` the
+ * forecast beside the figure states the distance (#366), so it is dropped
+ * there and the two never state it twice side by side.
+ */
+function ProjectedOver({ line }: { line: ProjectedOverLine }) {
+  return (
+    <p className="text-body mt-2 flex items-start gap-2 text-pretty tabular-nums">
+      <WarningCircleIcon weight="fill" className="text-attention mt-0.5 size-4 shrink-0" />
+      <span>
+        {line.excludes}
+        <span className="lg:hidden">
+          {" · "}
+          {/* Wraps whole onto its own line before it splits. */}
+          <span className="inline-block">
+            {`${line.basis} ≈ `}
+            <HeroAmount amount={line.amount} /> {line.words}
+          </span>
+        </span>
+      </span>
+    </p>
+  );
+}
+
 /** The active month's whole answer (figure, equation, notes) as one block; from `lg` the hero's start column. */
 export function ActiveBody({
   outlook,
@@ -270,6 +297,7 @@ export function ActiveBody({
   const over = headline.kind === "over";
   const terms = equationTerms(outlook);
   const line = paceLine(outlook, month);
+  const overLine = projectedOverLine(outlook, month);
   return (
     <div className="flex flex-col">
       <Label>
@@ -287,6 +315,7 @@ export function ActiveBody({
       ) : (
         <FigureDash />
       )}
+      {overLine !== null && <ProjectedOver line={overLine} />}
       <p className="text-lead mt-3 tabular-nums">
         {line.kind === "over" ? (
           "כל הוצאה נוספת החודש מגדילה את החריגה"
