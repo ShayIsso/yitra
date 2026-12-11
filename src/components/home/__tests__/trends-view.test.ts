@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  categoriesView,
   categoryChangeView,
   changeView,
   chartColumns,
@@ -10,9 +11,15 @@ import {
   statsCaption,
   statTileView,
   STAT_TILE_KEYS,
+  yearSlots,
   type StatTilesData,
 } from "@/components/home/trends/trends-view";
-import type { HomeTrendPoint, HomeTrendTotals } from "@/lib/reports/home-trends";
+import type {
+  HomeCategoryTrend,
+  HomeTrendPoint,
+  HomeTrendTotals,
+  QuietCategory,
+} from "@/lib/reports/home-trends";
 
 const LRM = "‎";
 
@@ -296,6 +303,111 @@ describe("statTileView", () => {
         amount: 150,
       });
     });
+  });
+});
+
+describe("categoriesView", () => {
+  // All figures invented. The 5th of December; November is the month before.
+  const NOT_SYNCED = "עוד לא סונכרנו תנועות מדצמבר";
+  const row = (amount: number): HomeCategoryTrend => ({
+    categoryId: "cat-food",
+    name: "מזון לדוגמה",
+    color: "#888888",
+    icon: "basket",
+    amount,
+    share: 1,
+    series: [400, 400, amount],
+    change: null,
+    children: [],
+  });
+  const quiet: QuietCategory[] = [
+    {
+      categoryId: "cat-gym",
+      name: "חדר כושר לדוגמה",
+      color: "#888888",
+      icon: "barbell",
+      previous: 200,
+    },
+  ];
+
+  it("is the ranked list and the quiet categories while synced", () => {
+    const rows = [row(250)];
+    expect(categoriesView({ categories: { total: 250, rows }, quiet }, null)).toEqual({
+      kind: "list",
+      total: 250,
+      rows,
+      quiet,
+    });
+  });
+
+  it("keeps a synced month with no spend as the empty list, so its empty state shows", () => {
+    expect(categoriesView({ categories: { total: 0, rows: [] }, quiet }, null)).toEqual({
+      kind: "list",
+      total: 0,
+      rows: [],
+      quiet,
+    });
+  });
+
+  it("is the not-synced line alone while unsynced, the quiet categories hidden too", () => {
+    expect(categoriesView({ categories: { total: 0, rows: [] }, quiet }, NOT_SYNCED)).toEqual({
+      kind: "unsynced",
+      text: NOT_SYNCED,
+    });
+  });
+
+  it("hides rows a bank listed ahead too: the flag decides, not the figures", () => {
+    expect(
+      categoriesView({ categories: { total: 250, rows: [row(250)] }, quiet: [] }, NOT_SYNCED),
+    ).toEqual({ kind: "unsynced", text: NOT_SYNCED });
+  });
+});
+
+describe("yearSlots", () => {
+  // All figures invented. December is the shown month, the window's last.
+  const NOT_SYNCED = "עוד לא סונכרנו תנועות מדצמבר";
+  const point = (month: number, income: number, expenses: number, hasData = true) => ({
+    year: 2026,
+    month,
+    income,
+    expenses,
+    netSavings: income - expenses,
+    investment: 0,
+    savingsRate: null,
+    hasData,
+  });
+  const months = [point(10, 14000, 7000), point(11, 7000, 3500), point(12, 0, 250)];
+
+  it("draws every month's bars and figures while synced", () => {
+    expect(yearSlots(months, 2, null)).toEqual([
+      { kind: "figures", income: 14000, expenses: 7000, bars: { income: 1, expenses: 0.5 } },
+      { kind: "figures", income: 7000, expenses: 3500, bars: { income: 0.5, expenses: 0.25 } },
+      { kind: "figures", income: 0, expenses: 250, bars: chartColumns(months)[2] },
+    ]);
+  });
+
+  it("draws a synced month with no spend as its ₪0 figures", () => {
+    const empty = [months[0], months[1], point(12, 0, 0, false)];
+    expect(yearSlots(empty, 2, null)[2]).toEqual({
+      kind: "figures",
+      income: 0,
+      expenses: 0,
+      bars: { income: 0, expenses: 0 },
+    });
+  });
+
+  it("draws no bars in the unsynced month's slot and says why, rows listed ahead included", () => {
+    expect(yearSlots(months, 2, NOT_SYNCED)[2]).toEqual({ kind: "unsynced", text: NOT_SYNCED });
+  });
+
+  it("leaves every other month as it draws while synced", () => {
+    const unsynced = yearSlots(months, 2, NOT_SYNCED);
+    expect(unsynced.slice(0, 2)).toEqual(yearSlots(months, 2, null).slice(0, 2));
+  });
+
+  it("hides the shown month's slot wherever it sits in the window", () => {
+    const slots = yearSlots(months, 1, NOT_SYNCED);
+    expect(slots.map((s) => s.kind)).toEqual(["figures", "unsynced", "figures"]);
   });
 });
 

@@ -13,8 +13,13 @@ import {
   type OutlookOf,
   type OutlookResponse,
 } from "@/components/home/outlook-view";
-import { budgetTileView } from "@/components/home/sections/view";
-import { statTileView, type StatTilesData } from "@/components/home/trends/trends-view";
+import { budgetTileView, merchantsView } from "@/components/home/sections/view";
+import {
+  categoriesView,
+  statTileView,
+  yearSlots,
+  type StatTilesData,
+} from "@/components/home/trends/trends-view";
 
 /**
  * The shown month's sync fact (#375) through the outlook load's real reducer,
@@ -173,5 +178,48 @@ describe("monthSyncFact and sectionFigures (#375)", () => {
     expect(
       monthSyncFact(monthLoadView(run(...unsynced, request(2, "2026-12"), failure(2, "2026-12")))),
     ).toBe("unsynced");
+  });
+
+  describe("categories, top merchants and the 12-month chart (#392)", () => {
+    // A row a bank listed ahead, so only the flag can tell the month apart.
+    const categories = { categories: { total: 0, rows: [] }, quiet: [] };
+    const merchants = [{ merchant: "חשמל לדוגמה", amount: 250 }];
+    const surfaces = (notSynced: string | null) => ({
+      categories: categoriesView(categories, notSynced).kind,
+      merchants: merchantsView(merchants, notSynced).kind,
+      slot: yearSlots(trends.months, trends.selectedIndex, notSynced)[0].kind,
+    });
+
+    it("waits as their skeletons until the month's outlook answers, then says the month isn't synced", () => {
+      expect(figuresAfter(request(1, "2026-12"))).toEqual({ kind: "wait" });
+      const figures = figuresAfter(request(1, "2026-12"), answer(1, "2026-12", thin()));
+      if (figures.kind !== "show") throw new Error("expected show");
+      expect(surfaces(figures.notSynced)).toEqual({
+        categories: "unsynced",
+        merchants: "unsynced",
+        slot: "unsynced",
+      });
+    });
+
+    it("draws them as before once the outlook says the month has synced", () => {
+      const figures = figuresAfter(request(1, "2026-12"), answer(1, "2026-12", synced));
+      if (figures.kind !== "show") throw new Error("expected show");
+      expect(surfaces(figures.notSynced)).toEqual({
+        categories: "list",
+        merchants: "list",
+        slot: "figures",
+      });
+    });
+
+    it("holds them on a switch back to the running month, so no empty state flashes", () => {
+      const back = [
+        request(1, "2026-12"),
+        answer(1, "2026-12", thin()),
+        request(2, "2026-11"),
+        answer(2, "2026-11", november),
+        request(3, "2026-12"),
+      ];
+      expect(figuresAfter(...back)).toEqual({ kind: "wait" });
+    });
   });
 });
