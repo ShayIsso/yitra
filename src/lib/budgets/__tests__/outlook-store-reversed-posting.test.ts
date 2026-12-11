@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { getMonthOutlookWithStore, type MonthOutlookStore, type OutlookRow } from "@/lib/budgets";
 import { extractMerchant } from "@/lib/transaction-matching";
-import type { DetectionTransaction, PersistedRecurringPattern } from "@/lib/recurring-detection";
+import type { PersistedRecurringPattern } from "@/lib/recurring-detection";
+import { evidenceOf } from "./recurring-world";
 
 /** All figures and names invented. */
 const SYNCED = new Date("2026-06-13T06:00:00Z");
@@ -34,18 +35,7 @@ function row(id: string, date: string, chargedAmount: number, categoryId: string
   };
 }
 
-/** Money-out evidence, as the recurring store reads it: debits only. */
-const evidenceOf = (rows: OutlookRow[]): DetectionTransaction[] =>
-  rows
-    .filter((r) => r.chargedAmount < 0)
-    .map((r) => ({
-      id: r.id,
-      description: r.description,
-      date: r.date,
-      chargedAmount: r.chargedAmount,
-    }));
-
-function store(rows: OutlookRow[]): MonthOutlookStore {
+function store(rows: OutlookRow[], syncedAt = SYNCED): MonthOutlookStore {
   return {
     async loadMonth({ year, month }) {
       const key = `${year}-${String(month).padStart(2, "0")}-`;
@@ -67,10 +57,10 @@ function store(rows: OutlookRow[]): MonthOutlookStore {
       return [];
     },
     async lastRecordedSuccessPerBank() {
-      return [{ bank: "discount", finishedAt: SYNCED }];
+      return [{ bank: "discount", finishedAt: syncedAt }];
     },
     async firstRecordedSuccessAt() {
-      return SYNCED;
+      return syncedAt;
     },
     async syncRunningSince() {
       return null;
@@ -151,5 +141,37 @@ describe("getMonthOutlookWithStore — reversed postings", () => {
       ]),
     );
     expect(outlook).toMatchObject({ spent: 4600, dueRecurring: 0, dueCharges: [] });
+  });
+});
+
+describe("getMonthOutlookWithStore — a charge reversed after a stale data day (#381)", () => {
+  // Synced on June 6; rent posted on the 5th, reversed on the 8th and posted again on the 9th.
+  const synced = new Date("2026-06-06T06:00:00Z");
+  const clock = { today: "2026-06-17", now: new Date("2026-06-17T09:00:00Z") };
+  const posted = row("rent-5", "2026-06-05", -4000, "rent");
+
+  it("ends the month where the charge posted once would: the data day saw it arrive", async () => {
+    const once = await getMonthOutlookWithStore(
+      JUNE,
+      clock,
+      store([...priorRent, groceries, posted], synced),
+    );
+    const corrected = await getMonthOutlookWithStore(
+      JUNE,
+      clock,
+      store(
+        [
+          ...priorRent,
+          groceries,
+          posted,
+          row("rent-reversal-8", "2026-06-08", 4000, "rent"),
+          row("rent-9", "2026-06-09", -4000, "rent"),
+        ],
+        synced,
+      ),
+    );
+    if (once.state !== "active" || corrected.state !== "active") throw new Error("not active");
+    expect(corrected.projection?.total).toBe(once.projection?.total);
+    expect(corrected.dueCharges).toEqual([]);
   });
 });
