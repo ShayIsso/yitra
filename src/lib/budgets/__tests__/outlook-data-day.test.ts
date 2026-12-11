@@ -306,7 +306,7 @@ describe("monthOutlook — stale mid-month (example 2)", () => {
       daysLeft: 15,
       perDay: 373.33,
       stale: true,
-      dueCharges: [{ expectedDate: "2026-06-12", late: true }],
+      dueCharges: [{ expectedDate: "2026-06-12", late: false }],
     });
   });
 

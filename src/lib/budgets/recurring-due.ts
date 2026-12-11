@@ -48,7 +48,7 @@ export type OutlookRecurringCharge = {
 export type JudgedRecurringCharge = Omit<OutlookRecurringCharge, "postingIds">;
 
 export type DueRecurringCharge = JudgedRecurringCharge & {
-  /** Its expected date has passed and it hasn't posted: still owed, any day. */
+  /** Its expected date has passed, the synced data covers it, and it hasn't posted: still owed, any day. */
   late: boolean;
 };
 
@@ -81,6 +81,12 @@ const isoOf = (date: Date): string => date.toISOString().slice(0, 10);
  * outlook judges its charges here twice: as of today, and as of the data day
  * for its projection.
  *
+ * A charge is late only once the data covers its due date: that date is
+ * before both `today` and `oldestSyncDay`, the Israel day of the oldest of the
+ * connected institutions' latest successful syncs (#400). Days after that sync
+ * are unknown, not empty, so a charge due in them is only due; with no
+ * successful sync (null) nothing is late.
+ *
  * `arrivedInSpent` is what the arrived charges put in spent, the amount the
  * outlook's pace takes out of it. A series with no reversed posting counts its
  * whole amount; one that arrived beside a reversed posting counts at most what
@@ -91,6 +97,7 @@ export function judgeRecurring(
   counted: readonly OutlookRow[],
   monthEnd: string,
   today: string,
+  oldestSyncDay: string | null,
 ): { arrived: JudgedRecurringCharge[]; due: DueRecurringCharge[]; arrivedInSpent: number } {
   const reversed = reversedPostingIds(counted);
   const outflowById = new Map(counted.map((r) => [r.id, outflowContribution(r.chargedAmount)]));
@@ -111,7 +118,14 @@ export function judgeRecurring(
     arrived: judged.filter((c) => c.arrived),
     due: judged
       .filter((c) => !c.arrived && c.expectedDate <= monthEnd)
-      .map((c) => ({ ...c, late: !c.awaitingCategory && c.expectedDate < today })),
+      .map((c) => ({
+        ...c,
+        late:
+          !c.awaitingCategory &&
+          c.expectedDate < today &&
+          oldestSyncDay !== null &&
+          c.expectedDate < oldestSyncDay,
+      })),
     arrivedInSpent,
   };
 }
@@ -125,6 +139,12 @@ export type RecurringDueInput = {
   month: YearMonth;
   /** YYYY-MM-DD, the `home calendar day`. */
   today: string;
+  /**
+   * YYYY-MM-DD, the Israel calendar day of the oldest of the connected
+   * institutions' latest successful syncs (`getOldestSuccessfulSync`, the
+   * month outlook's "as of"); null with none. Judges lateness only.
+   */
+  oldestSyncDay: string | null;
   patterns: readonly PersistedRecurringPattern[];
   /** Money-out evidence (the recurring store's detection read), any months. */
   transactions: readonly DetectionTransaction[];
@@ -258,7 +278,13 @@ export function recurringDueThisMonth(
   const { to: monthEnd } = monthDateRange(month.year, month.month);
   const series = seriesMonths(input);
   const charges = series.map((s) => s.charge);
-  const { due } = judgeRecurring(charges, countedRows(input.rows, month, today), monthEnd, today);
+  const { due } = judgeRecurring(
+    charges,
+    countedRows(input.rows, month, today),
+    monthEnd,
+    today,
+    input.oldestSyncDay,
+  );
   const dueById = new Map(due.map((c) => [c.id, c]));
 
   const listed = ({ pattern }: SeriesMonth, amount: number, date: string) => ({

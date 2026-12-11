@@ -167,17 +167,20 @@ export async function getOldestSuccessfulSync(): Promise<Date | null> {
 /**
  * The recurring charges still due this month and those coming after it, on
  * the home calendar day: the month is the one that day falls in, so the
- * figures are the current month outlook's.
+ * figures are the current month outlook's. Lateness is judged on the same
+ * oldest successful sync as the outlook's "as of".
  */
 export async function getRecurringDueThisMonth(now: Date): Promise<RecurringDueThisMonth> {
   const today = israelCalendarDay(now);
   const month = { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) };
-  const [patterns, transactions, rows] = await Promise.all([
+  const [patterns, transactions, rows, oldestSync] = await Promise.all([
     drizzleRecurringStore.getPersistedPatterns(),
     drizzleRecurringStore.getTransactionsForDetection(),
     getMonthTransactionDetails(month.year, month.month),
+    getOldestSuccessfulSync(),
   ]);
-  return recurringDueThisMonth({ month, today, patterns, transactions, rows });
+  const oldestSyncDay = oldestSync && israelCalendarDay(oldestSync);
+  return recurringDueThisMonth({ month, today, oldestSyncDay, patterns, transactions, rows });
 }
 
 /**

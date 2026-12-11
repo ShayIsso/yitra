@@ -5,6 +5,7 @@
  * outlook's spend agrees with them.
  */
 import { historyCompleteSince, type AccountHistoryStart } from "@/lib/analytics/history-coverage";
+import { israelCalendarDay } from "@/lib/calendar";
 import type { DetectionTransaction, PersistedRecurringPattern } from "@/lib/recurring-detection";
 import type { SyncRunSummary } from "@/lib/sync/runs";
 import {
@@ -98,6 +99,7 @@ export async function getMonthOutlookWithStore(
     recurring: recurringDueThisMonth({
       month,
       today: clock.today,
+      oldestSyncDay: synced.oldest && israelCalendarDay(synced.oldest),
       patterns: recurring.patterns,
       transactions: recurring.transactions,
       rows: monthRows,

@@ -16,6 +16,7 @@ vi.mock("@/lib/budgets", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/budgets")>();
   return {
     recurringDueThisMonth: vi.fn(original.recurringDueThisMonth),
+    getOldestSuccessfulSync: vi.fn(async () => null),
     getBudgetStatuses: vi.fn(async () => []),
     getMonthlyTargets: vi.fn(async () => ({ expenseTarget: null, savingsTarget: null })),
   };
