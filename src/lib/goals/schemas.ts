@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { toAgorot } from "@/lib/analytics/agorot";
 import {
   YEAR_MONTH_PATTERN,
   cumulativeTargetFromMonthly,
@@ -44,20 +45,32 @@ const monthlyEntry = z.object({
 type GoalEntry = z.infer<typeof cumulativeEntry> | z.infer<typeof monthlyEntry>;
 
 /**
- * The cumulative target an entry stores. Both entry modes resolve to the single
- * cumulative `GoalWriteData` shape (CONTEXT.md "savings goal"): "monthly" is
- * per-month phrasing sugar ("₪X לחודש עד תאריך") whose target is derived by the
- * goals module's pure `cumulativeTargetFromMonthly`, so storage only ever sees
- * one goal kind.
+ * The opening and cumulative target an entry stores. Both entry modes resolve
+ * to the single cumulative `GoalWriteData` shape (CONTEXT.md "savings goal"):
+ * "monthly" is per-month phrasing sugar ("₪X לחודש עד תאריך") whose target is
+ * derived by the goals module's pure `cumulativeTargetFromMonthly`, so storage
+ * only ever sees one goal kind.
+ *
+ * Both are rounded to agorot here, once, and written as rounded: the columns
+ * are decimal(12,2), and Postgres rounds a longer decimal string half away from
+ * zero where float `× 100` may not (1000.005), so the target-above-opening
+ * check must judge exactly the numbers the store receives (#402).
  */
-export function storedTargetAmount(entry: GoalEntry): number {
-  if (entry.mode === "cumulative") return entry.targetAmount;
-  return cumulativeTargetFromMonthly(
-    entry.openingAmount,
-    entry.monthlyAmount,
-    parseYearMonth(entry.startMonth),
-    parseYearMonth(entry.targetMonth),
-  );
+export function storedGoalAmounts(entry: GoalEntry): {
+  openingAmount: number;
+  targetAmount: number;
+} {
+  const openingAmount = toAgorot(entry.openingAmount);
+  const targetAmount =
+    entry.mode === "cumulative"
+      ? entry.targetAmount
+      : cumulativeTargetFromMonthly(
+          openingAmount,
+          entry.monthlyAmount,
+          parseYearMonth(entry.startMonth),
+          parseYearMonth(entry.targetMonth),
+        );
+  return { openingAmount, targetAmount: toAgorot(targetAmount) };
 }
 
 /** Where each entry mode's refusal shows: beside the amount the user typed. */
@@ -67,8 +80,8 @@ const NOT_ABOVE_OPENING = {
 } as const;
 
 /**
- * The target a goal stores must be above its opening (CONTEXT.md "savings
- * goal", #402). Zod still runs this check after a field's own continuable
+ * The target a goal stores must be above its opening, both in agorot as stored
+ * (CONTEXT.md "savings goal", #402). Zod still runs this check after a field's own continuable
  * issue (a malformed month, a non-positive amount); that issue names the
  * cause, so a field this check reads that has already failed leaves it alone.
  * So does a per-month entry whose target month is before its start: it derives
@@ -84,7 +97,8 @@ function refuseTargetNotAboveOpening(entry: GoalEntry, ctx: z.RefinementCtx): vo
   ) {
     return;
   }
-  if (storedTargetAmount(entry) > entry.openingAmount) return;
+  const { openingAmount, targetAmount } = storedGoalAmounts(entry);
+  if (targetAmount > openingAmount) return;
   ctx.addIssue({ code: "custom", path: [field], message });
 }
 

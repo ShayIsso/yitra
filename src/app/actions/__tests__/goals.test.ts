@@ -283,18 +283,37 @@ describe("a goal's target must be above its opening", () => {
     const result = await createGoalAction({ ...COVERED_INPUT, targetAmount: 3000.01 });
 
     expect(result).toEqual({ id: "new-id", targetAmount: 3000.01 });
+    expect(vi.mocked(createGoal).mock.calls[0][0]).toMatchObject({
+      openingAmount: 3000,
+      targetAmount: 3000.01,
+    });
   });
 
-  it("checks a per-month entry on the cumulative target it derives", async () => {
-    // A per-month amount below the opening's float resolution derives a target
-    // equal to the opening.
+  // The amount columns hold agorot (decimal(12,2)), so the rule judges the
+  // amounts as they would be stored, not as typed.
+  it.each([
+    ["a target above the opening by less than half an agora", 3000, 3000.004],
+    ["an opening below the target by less than half an agora", 1999.996, 2000],
+  ])("refuses %s, which would store equal to it", async (_, openingAmount, targetAmount) => {
+    const input = { ...COVERED_INPUT, openingAmount, targetAmount };
+
+    const created = await createGoalAction(input);
+    const updated = await updateGoalAction({ id: VALID_ID, ...input });
+
+    expect(created.fieldErrors).toEqual({ targetAmount: MESSAGE });
+    expect(updated.fieldErrors).toEqual({ targetAmount: MESSAGE });
+    expect(createGoal).not.toHaveBeenCalled();
+    expect(updateGoal).not.toHaveBeenCalled();
+  });
+
+  it("refuses a per-month entry whose derived target rounds to the opening", async () => {
     const monthly = {
       mode: "monthly" as const,
       name: "קרן לדוגמה",
       startMonth: "2026-09",
       openingAmount: 3000,
-      monthlyAmount: 1e-14,
-      targetMonth: "2027-06",
+      monthlyAmount: 0.001,
+      targetMonth: "2026-09",
     };
 
     const created = await createGoalAction(monthly);
@@ -305,6 +324,25 @@ describe("a goal's target must be above its opening", () => {
     expect(updated.fieldErrors).toEqual(fieldErrors);
     expect(createGoal).not.toHaveBeenCalled();
     expect(updateGoal).not.toHaveBeenCalled();
+  });
+
+  it("passes the store the opening and target rounded to agorot, as the check judged them", async () => {
+    vi.mocked(createGoal).mockResolvedValue("new-id");
+
+    const result = await createGoalAction({
+      ...COVERED_INPUT,
+      openingAmount: 2000.004,
+      targetAmount: 3000.006,
+    });
+
+    expect(createGoal).toHaveBeenCalledWith({
+      name: "קרן לדוגמה",
+      startMonth: "2026-09",
+      openingAmount: 2000,
+      targetAmount: 3000.01,
+      targetMonth: "2027-06",
+    });
+    expect(result.targetAmount).toBe(3000.01);
   });
 
   it("leaves a non-positive target to its own message", async () => {

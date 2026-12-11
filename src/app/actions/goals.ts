@@ -22,7 +22,7 @@ import {
   goalIdSchema,
   reorderGoalSchema,
   trackingSinceSchema,
-  storedTargetAmount,
+  storedGoalAmounts,
   type GoalFormValues,
 } from "@/lib/goals/schemas";
 
@@ -40,10 +40,10 @@ function revalidateGoalPages() {
   revalidatePath("/");
 }
 
-/** Resolves either form entry mode to the single stored shape, with the target its schema checked. */
+/** Resolves either form entry mode to the single stored shape, with the amounts its schema checked. */
 function toWriteData(values: GoalFormValues): GoalWriteData {
-  const { name, startMonth, openingAmount, targetMonth } = values;
-  return { name, startMonth, openingAmount, targetMonth, targetAmount: storedTargetAmount(values) };
+  const { name, startMonth, targetMonth } = values;
+  return { name, startMonth, targetMonth, ...storedGoalAmounts(values) };
 }
 
 export async function createGoalAction(
@@ -58,11 +58,8 @@ export async function createGoalAction(
   try {
     const id = await createGoal(writeData);
     revalidateGoalPages();
-    // The derived cumulative amount rides back on the result — a monthly-mode
-    // goal's stored targetAmount only exists after this derivation runs, and
-    // the client (goals-section.tsx) needs it for its optimistic row without
-    // re-importing the pure derivation into the client bundle (it would drag
-    // in analytics' DB-backed index.ts transitively — see progress.ts).
+    // The stored target rides back for the client's optimistic row
+    // (goals-section.tsx): a per-month entry has no target until it is derived.
     return { id, targetAmount: writeData.targetAmount };
   } catch (err) {
     const targetMonthResult = targetMonthErrorResult(err);

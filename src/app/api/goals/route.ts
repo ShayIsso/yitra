@@ -4,7 +4,7 @@ import { getGoalLadder } from "@/lib/goals";
 // The ladder (capped fill, pace verdict, surplus) is derived here, not on the
 // client: the pure ladder core imports @/lib/goals/progress → @/lib/analytics, a
 // DB-backed barrel, so pulling it into the client bundle would drag postgres
-// along (same constraint as actions/goals.ts's targetAmount derivation).
+// along.
 export async function GET() {
   const ladder = await getGoalLadder();
   return NextResponse.json({
