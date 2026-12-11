@@ -11,6 +11,7 @@ import type {
   SavingsTargetStatus,
   SavingsTargetVerdict,
 } from "@/lib/budgets";
+import type { TopMerchant } from "@/lib/analytics";
 import type { OnboardingPathFacts } from "@/lib/onboarding/path";
 import type { SyncRunStatus } from "@/lib/sync/runs";
 import { toLocalDate } from "@/components/transactions/days";
@@ -267,10 +268,10 @@ export function goalFillPercent(current: number, target: number): number {
   return Math.max(0, Math.min(100, (current / target) * 100));
 }
 
-export type MerchantsView<T> =
+export type MerchantsView =
   | { kind: "wait" }
   | { kind: "unsynced"; text: string }
-  | { kind: "list"; merchants: T[] };
+  | { kind: "list"; merchants: TopMerchant[] };
 
 /**
  * The month's top merchants: held while their read or the month's sync fact
@@ -278,7 +279,10 @@ export type MerchantsView<T> =
  * place of the list and its empty state (#392). Decided by the flag, never by
  * the rows, since a bank lists installments ahead.
  */
-export function merchantsView<T>(figures: SectionFigures, merchants: T[] | null): MerchantsView<T> {
+export function merchantsView(
+  figures: SectionFigures,
+  merchants: TopMerchant[] | null,
+): MerchantsView {
   if (figures.kind === "wait" || merchants === null) return { kind: "wait" };
   if (figures.notSynced !== null) return { kind: "unsynced", text: figures.notSynced };
   return { kind: "list", merchants };

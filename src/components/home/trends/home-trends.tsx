@@ -105,7 +105,7 @@ export const HomeTrends = React.memo(function HomeTrends({
         >
           {failed ? (
             <SectionError what="ההוצאות לפי קטגוריה" onRetry={retry} retrying={retrying} />
-          ) : categories.kind === "wait" || data === null ? (
+          ) : categories.kind === "wait" ? (
             <CategoryListSkeleton />
           ) : categories.kind === "unsynced" ? (
             <SectionNotSynced text={categories.text} />
@@ -119,7 +119,7 @@ export const HomeTrends = React.memo(function HomeTrends({
                   ? `ב${monthName(previous)} היו הוצאות גם על אלה, החודש עוד לא:`
                   : `ב${monthName(previous)} היו הוצאות גם על אלה, ב${monthName(month)} לא:`
               }
-              selectedIndex={data.selectedIndex}
+              selectedIndex={categories.selectedIndex}
               comparedTo={comparedTo}
             />
           )}
@@ -132,11 +132,11 @@ export const HomeTrends = React.memo(function HomeTrends({
         >
           {failed ? (
             <SectionError what="שנים־עשר החודשים" onRetry={retry} retrying={retrying} />
-          ) : chart.kind === "wait" || data === null ? (
+          ) : chart.kind === "wait" ? (
             <YearChartSkeleton />
           ) : (
             <YearChart
-              months={data.months}
+              months={chart.months}
               slots={chart.slots}
               selected={month}
               range={range}

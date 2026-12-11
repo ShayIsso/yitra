@@ -3,6 +3,7 @@ import type {
   CategoryChange,
   HomeCategoryTrend,
   HomeTrendComparison,
+  HomeTrendPoint,
   HomeTrendTotals,
   HomeTrends,
   QuietCategory,
@@ -233,7 +234,14 @@ export function chartColumns(
 export type CategoriesView =
   | { kind: "wait" }
   | { kind: "unsynced"; text: string }
-  | { kind: "list"; total: number; rows: HomeCategoryTrend[]; quiet: QuietCategory[] };
+  | {
+      kind: "list";
+      total: number;
+      rows: HomeCategoryTrend[];
+      quiet: QuietCategory[];
+      /** The shown month in each row's series. */
+      selectedIndex: number;
+    };
 
 /**
  * Where the month's money went: held while its read or its sync fact is
@@ -243,11 +251,16 @@ export type CategoriesView =
  */
 export function categoriesView(
   figures: SectionFigures,
-  data: Pick<HomeTrends, "categories" | "quiet"> | null,
+  data: Pick<HomeTrends, "categories" | "quiet" | "selectedIndex"> | null,
 ): CategoriesView {
   if (figures.kind === "wait" || data === null) return { kind: "wait" };
   if (figures.notSynced !== null) return { kind: "unsynced", text: figures.notSynced };
-  return { kind: "list", ...data.categories, quiet: data.quiet };
+  return {
+    kind: "list",
+    ...data.categories,
+    quiet: data.quiet,
+    selectedIndex: data.selectedIndex,
+  };
 }
 
 export type YearSlot =
@@ -260,7 +273,9 @@ export type YearSlot =
     }
   | { kind: "unsynced"; text: string };
 
-export type YearChartView = { kind: "wait" } | { kind: "show"; slots: YearSlot[] };
+export type YearChartView =
+  | { kind: "wait" }
+  | { kind: "show"; months: HomeTrendPoint[]; slots: YearSlot[] };
 
 /**
  * The twelve-month chart's slots, aligned to `months`. While nothing of the
@@ -277,6 +292,7 @@ export function yearChartView(
   const columns = chartColumns(data.months);
   return {
     kind: "show",
+    months: data.months,
     slots: data.months.map((m, i) =>
       notSynced !== null && i === data.selectedIndex
         ? { kind: "unsynced", text: notSynced }

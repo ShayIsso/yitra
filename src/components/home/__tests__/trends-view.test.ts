@@ -332,7 +332,7 @@ describe("categoriesView", () => {
 
   const SYNCED = { kind: "show", notSynced: null } as const;
   const UNSYNCED = { kind: "show", notSynced: NOT_SYNCED } as const;
-  const empty = { categories: { total: 0, rows: [] }, quiet };
+  const empty = { categories: { total: 0, rows: [] }, quiet, selectedIndex: 2 };
 
   it("waits as the skeleton while the sync fact is unknown or the read hasn't answered", () => {
     expect(categoriesView({ kind: "wait" }, empty)).toEqual({ kind: "wait" });
@@ -342,11 +342,14 @@ describe("categoriesView", () => {
 
   it("is the ranked list and the quiet categories while synced", () => {
     const rows = [row(250)];
-    expect(categoriesView(SYNCED, { categories: { total: 250, rows }, quiet })).toEqual({
+    expect(
+      categoriesView(SYNCED, { categories: { total: 250, rows }, quiet, selectedIndex: 2 }),
+    ).toEqual({
       kind: "list",
       total: 250,
       rows,
       quiet,
+      selectedIndex: 2,
     });
   });
 
@@ -356,6 +359,7 @@ describe("categoriesView", () => {
       total: 0,
       rows: [],
       quiet,
+      selectedIndex: 2,
     });
   });
 
@@ -365,7 +369,11 @@ describe("categoriesView", () => {
 
   it("hides rows a bank listed ahead too: the flag decides, not the figures", () => {
     expect(
-      categoriesView(UNSYNCED, { categories: { total: 250, rows: [row(250)] }, quiet: [] }),
+      categoriesView(UNSYNCED, {
+        categories: { total: 250, rows: [row(250)] },
+        quiet: [],
+        selectedIndex: 2,
+      }),
     ).toEqual({ kind: "unsynced", text: NOT_SYNCED });
   });
 });

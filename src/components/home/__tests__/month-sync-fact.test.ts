@@ -183,7 +183,7 @@ describe("monthSyncFact and sectionFigures (#375)", () => {
   describe("categories, top merchants and the 12-month chart (#392)", () => {
     // December's reads answered before its outlook: an empty month, so the
     // empty states are what would flash.
-    const categories = { categories: { total: 0, rows: [] }, quiet: [] };
+    const categories = { categories: { total: 0, rows: [] }, quiet: [], selectedIndex: 0 };
     const surfacesAfter = (...actions: MonthLoadAction<Load>[]) => {
       const figures = figuresAfter(...actions);
       const chart = yearChartView(figures, trends);
