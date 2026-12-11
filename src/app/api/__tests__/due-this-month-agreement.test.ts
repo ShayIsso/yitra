@@ -179,6 +179,7 @@ describe("recurring still due this month, across the home surfaces", () => {
     // 23:00 on May 31 in Israel: May, and the series is late but live.
     vi.setSystemTime(new Date("2026-05-31T20:00:00Z"));
     const may = await (await getUpcoming()).json();
+    expect(may.today).toBe("2026-05-31");
     expect(may.thisMonth.charges).toMatchObject([
       { id: "series-Invented Stream", date: "2026-05-17", late: true },
     ]);
@@ -186,6 +187,7 @@ describe("recurring still due this month, across the home surfaces", () => {
     vi.setSystemTime(new Date("2026-05-31T22:30:00Z"));
     const june = await (await getUpcoming()).json();
     expect(june).toEqual({
+      today: "2026-06-01",
       thisMonth: { charges: [], total: 0 },
       later: { charges: [], total: 0 },
     });

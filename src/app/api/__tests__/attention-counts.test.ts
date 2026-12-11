@@ -48,6 +48,7 @@ vi.mock("@/lib/reconciliation/inbox-store", () => ({
   getPendingGroupCount: vi.fn(async () => 4),
 }));
 
+import { countPendingAnomalies } from "@/lib/recurring-detection";
 import { GET as getAttention } from "../attention-counts/route";
 import { GET as getUpcoming } from "../recurring-upcoming/route";
 
@@ -135,6 +136,21 @@ describe("/api/attention-counts lateRecurring", () => {
     world = allArrived;
     vi.setSystemTime(world.now);
     expect((await (await getAttention()).json()).lateRecurring).toBe(0);
+  });
+
+  it("judges the anomaly and late counts on one clock read, so a clock passing Israel midnight mid-read cannot split them (#376)", async () => {
+    world = twoLate;
+    vi.setSystemTime(world.now);
+    const anomaliesJudgedAt: (Date | undefined)[] = [];
+    vi.mocked(countPendingAnomalies).mockImplementationOnce(async (_store, now) => {
+      anomaliesJudgedAt.push(now);
+      // 00:30 on July 1 in Israel: a new day and a new month.
+      vi.setSystemTime(new Date("2026-06-30T21:30:00Z"));
+      return 1;
+    });
+    const counts = await (await getAttention()).json();
+    expect(anomaliesJudgedAt).toEqual([world.now]);
+    expect(counts.lateRecurring).toBe(2);
   });
 
   it("leaves the other counts as their sources report them, a series both late and an anomaly included", async () => {

@@ -15,7 +15,7 @@ import { drizzleRecurringStore, projectUpcomingCharges } from "@/lib/recurring-d
 import { getUncategorizedTransactionCount } from "@/lib/transactions";
 import { createReviewStore } from "@/lib/ai-categorization";
 import { formatZodError } from "@/lib/api-utils";
-import { israelCalendarDay } from "@/lib/calendar";
+import { dayAtUtcMidnight, israelCalendarDay } from "@/lib/calendar";
 
 const querySchema = z.object({
   year: z.coerce.number().int().min(2000).max(2100),
@@ -71,11 +71,7 @@ export async function GET(request: Request) {
     ]);
 
     // Liveness on the same day the facts are judged on, as the month outlook does.
-    const { upcoming } = projectUpcomingCharges(
-      patterns,
-      recentTxns,
-      new Date(`${today}T00:00:00.000Z`),
-    );
+    const { upcoming } = projectUpcomingCharges(patterns, recentTxns, dayAtUtcMidnight(today));
     // The month outlook's own due set, so the card shows the hero's figure.
     const { due } = recurringDueThisMonth({
       month: { year, month },
