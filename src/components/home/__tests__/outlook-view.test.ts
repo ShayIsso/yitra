@@ -449,7 +449,7 @@ describe("projectedOverLine (#378)", () => {
       const o = active({ ...projectedOver, projectionBasis });
       const view = forecastView(o, NOV)!;
       expect(projectedOverLine(o, NOV)).toMatchObject({
-        basis: forecastWording(view).lead,
+        basis: forecastWording(view).basisPhrase,
         amount: targetDistance(view).amount,
         words: targetDistance(view).words,
       });

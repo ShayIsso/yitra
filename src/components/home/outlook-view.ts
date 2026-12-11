@@ -149,6 +149,7 @@ export function paceLine(o: ActiveOutlook, month: HomeMonth): PaceLine {
 }
 
 export type ProjectedOverLine = {
+  /** What the figure leaves out: shown at every width. */
   excludes: string;
   /** The forecast's basis phrase and month-end distance, as it states them (`forecast-view.ts`). */
   basis: string;
@@ -172,7 +173,7 @@ export function projectedOverLine(o: ActiveOutlook, month: HomeMonth): Projected
   if (distance.side !== "over") return null;
   return {
     excludes: "לא כולל הוצאות שעוד יבואו",
-    basis: forecastWording(view).lead,
+    basis: forecastWording(view).basisPhrase,
     amount: distance.amount,
     words: distance.words,
   };
