@@ -96,12 +96,22 @@ but a posting outside it is not evidence. The reference is the postings' own med
 stored `expectedAmount` (which can be stale) nor a mean of accepted postings (which drifts and can
 lock a series out after one outlier).
 
-Accepted consequences:
+Accepted consequences (the reversal and interleaved-plan rulings:
+[#381 decision](https://github.com/ShayIsso/yitra/issues/381#issuecomment-7631839481)):
 
 - A same-merchant stray within the band still counts as an arrival. No band can tell a one-off at
   a similar price from the real charge.
-- Concurrent plans at one merchant more than 2.5× apart are not held together until #242 changes
-  the fingerprint grain: a series' reference follows one of them.
 - A price change beyond 2.5× reads as not arrived for the first two postings at the new price,
   then the reference catches up; a monthly series can read dormant in between, and detection then
   sees a new price regime.
+- A reversed charge has the lifecycle of a charge that never arrived: due, then late, then a
+  missed payment once the grace days pass, then dormant at the death threshold, and a dormant
+  series leaves the due rule and the forecast.
+- Once the series is dormant, the reversed debit and its credit are ordinary rows in the month
+  outlook's stale-data-day projection, under the existing rule for a purchase refunded after the
+  data day. Today's liveness wins over the data-day view.
+- Interleaved plans at one merchant more than 2.5× apart: neither is followed. The reference swings
+  between them, so the series reads dormant and its stored amount can raise a price-change alert,
+  until #242 changes the fingerprint grain.
+- With exactly two previous postings the reference is their midpoint, so a young series can lose a
+  real month.

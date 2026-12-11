@@ -229,6 +229,46 @@ describe("recurringDueThisMonth", () => {
         { patternId: "series-Invented Stream", daysOverdue: 11 },
       ]);
     });
+
+    it("reads a reversed charge as one that never posted, from the reversal through dormancy to the month's end", () => {
+      const prior = [
+        debit("Invented Rent", "2026-04-06", 4000),
+        debit("Invented Rent", "2026-05-06", 4000),
+      ];
+      const reversedPair = [
+        debit("Invented Rent", "2026-06-06", 4000),
+        { ...debit("Invented Rent", "2026-06-08", -4000), id: "Invented Rent reversal" },
+      ];
+      const onDay = (rows: typeof prior, day: number) => {
+        const today = `2026-06-${String(day).padStart(2, "0")}`;
+        const world: RecurringWorld = {
+          month: { year: 2026, month: 6 },
+          today,
+          now: new Date(`${today}T09:00:00Z`),
+          patterns: [series("Invented Rent")],
+          rows: rows.filter((r) => r.date <= today),
+        };
+        const { due } = ruleOf(world);
+        const { projections, alerts } = assessSeries(
+          world.patterns,
+          evidenceOf(world.rows),
+          world.now,
+        );
+        return {
+          live: projections[0].isLive,
+          due: due.charges.map((c) => c.id),
+          remaining: due.total,
+          missed: alerts.missedPayments.map((a) => a.daysOverdue),
+          dormant: alerts.dormant.length,
+        };
+      };
+
+      const days = Array.from({ length: 23 }, (_, i) => 8 + i);
+      const reversed = days.map((d) => onDay([...prior, ...reversedPair], d));
+      expect(reversed).toEqual(days.map((d) => onDay(prior, d)));
+      expect(reversed[0]).toMatchObject({ live: true, due: ["series-Invented Rent"] });
+      expect(reversed.at(-1)).toMatchObject({ live: false, due: [], dormant: 1 });
+    });
   });
 
   it("rounds each expected amount to the agora and totals the rounded amounts", () => {

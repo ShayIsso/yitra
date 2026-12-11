@@ -183,4 +183,38 @@ describe("getMonthOutlookWithStore — which postings are the series' charge (#3
     expect(corrected.projection?.total).toBe(once.projection?.total);
     expect(corrected.dueCharges).toEqual([]);
   });
+
+  it("reads a dormant series' reversed pair on a stale data day as any other merchant's refunded purchase", async () => {
+    // Synced on June 6; rent posted on the 5th and reversed on the 8th, so by the 24th the series is dormant.
+    const synced = new Date("2026-06-06T06:00:00Z");
+    const dormantClock = { today: "2026-06-24", now: new Date("2026-06-24T09:00:00Z") };
+    const pair = [
+      row("rent-5", "2026-06-05", -4000, "rent"),
+      row("rent-reversal-8", "2026-06-08", 4000, "rent"),
+    ];
+    const outlookWith = async (pairRows: OutlookRow[]) => {
+      const outlook = await getMonthOutlookWithStore(
+        JUNE,
+        dormantClock,
+        store(
+          [
+            row("rent-04-05", "2026-04-05", -4000, "rent"),
+            row("rent-05-05", "2026-05-05", -4000, "rent"),
+            food,
+            ...pairRows,
+          ],
+          synced,
+        ),
+      );
+      if (outlook.state !== "active") throw new Error("not active");
+      return outlook;
+    };
+
+    const asRent = await outlookWith(pair);
+    const asOther = await outlookWith(pair.map((r) => ({ ...r, description: "מאפייה לדוגמה" })));
+    expect(asRent.dueCharges).toEqual([]);
+    expect(asRent.projection).not.toBeNull();
+    expect(asRent.projection?.total).toBe(asOther.projection?.total);
+    expect(asRent.remaining).toBe(asOther.remaining);
+  });
 });
