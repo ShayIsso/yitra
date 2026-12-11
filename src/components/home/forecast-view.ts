@@ -74,25 +74,32 @@ export function dayLabel(day: number, month: HomeMonth): string {
   return `${day} ב${monthName(month)}`;
 }
 
+const PACE_LEAD = "בקצב הזה";
+const USUAL_LEAD = "לפי החודש הרגיל שלך";
+
 /** Early in the month the projection is mostly history: it is named so, not a prediction. */
 const BASIS_COPY = {
   "this-month-pace": {
     mark: "צפי",
-    crossing: "בקצב הזה",
+    lead: PACE_LEAD,
+    crossing: PACE_LEAD,
     end: "צפי לסוף החודש",
-    staysUnder: "בקצב הזה תישאר מתחת ליעד",
+    staysUnder: `${PACE_LEAD} תישאר מתחת ליעד`,
   },
   "usual-month": {
     mark: "החודש הרגיל שלך",
-    crossing: "לפי החודש הרגיל שלך,",
+    lead: USUAL_LEAD,
+    crossing: `${USUAL_LEAD},`,
     end: "סוף החודש, לפי החודש הרגיל שלך",
-    staysUnder: "לפי החודש הרגיל שלך, תישאר מתחת ליעד",
+    staysUnder: `${USUAL_LEAD}, תישאר מתחת ליעד`,
   },
 } as const;
 
 export type ForecastWording = {
   /** The projected line's name: legend and scrub readout. */
   mark: string;
+  /** The basis as the phrase that leads a statement of where the month lands (#378). */
+  lead: string;
   /** The month-end figure's caption. */
   end: string;
   /** The crossing sentence, or null when the projection doesn't cross. */
@@ -122,6 +129,7 @@ export function forecastWording(v: ForecastView): ForecastWording {
         : `${copy.crossing} היעד ייחצה ב־${dayLabel(v.crossingDay, v.month)}`;
   return {
     mark: copy.mark,
+    lead: copy.lead,
     end: copy.end,
     crossing,
     staysUnder: v.atRisk ? null : copy.staysUnder,

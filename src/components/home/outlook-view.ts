@@ -1,6 +1,7 @@
 import type { MonthOutlook } from "@/lib/budgets";
 import { israelCalendarDay } from "@/lib/calendar";
 import { monthKey } from "@/components/reports/format";
+import { forecastView, forecastWording, targetDistance } from "./forecast-view";
 import { monthName, type HomeMonth } from "./month";
 import type { MonthLoadView } from "./month-load";
 
@@ -145,6 +146,36 @@ export function paceLine(o: ActiveOutlook, month: HomeMonth): PaceLine {
     return { kind: "unsynced", text };
   }
   return { kind: "per-day", perDay: o.perDay, daysLeft: o.daysLeft };
+}
+
+export type ProjectedOverLine = {
+  excludes: string;
+  /** The forecast's basis phrase and month-end distance, as it states them (`forecast-view.ts`). */
+  basis: string;
+  amount: number;
+  words: string;
+};
+
+/**
+ * The line under the remaining figure when the forecast lands the month over
+ * the target (#378): the figure leaves out variable spending still to come,
+ * which the forecast counts, so the two don't read as opposite verdicts. Only
+ * under a remaining figure: over target the overage is the news, and an
+ * unsynced month has no figure to qualify. Keyed on the forecast's own
+ * distance, so the line shows exactly when the forecast says "over".
+ */
+export function projectedOverLine(o: ActiveOutlook, month: HomeMonth): ProjectedOverLine | null {
+  if (activeHeadline(o).kind !== "remaining") return null;
+  const view = forecastView(o, month);
+  if (view === null) return null;
+  const distance = targetDistance(view);
+  if (distance.side !== "over") return null;
+  return {
+    excludes: "לא כולל הוצאות שעוד יבואו",
+    basis: forecastWording(view).lead,
+    amount: distance.amount,
+    words: distance.words,
+  };
 }
 
 export type EquationTerm =

@@ -6,6 +6,7 @@ import {
   isMonthUnsynced,
   notSyncedYetLine,
   paceLine,
+  projectedOverLine,
   spentSoFar,
   syncedAsOf,
   type ActiveOutlook,
@@ -13,6 +14,7 @@ import {
   type OutlookOf,
   type OutlookResponse,
 } from "@/components/home/outlook-view";
+import { forecastView, forecastWording, targetDistance } from "@/components/home/forecast-view";
 
 // All figures invented.
 function closed(over: Partial<ClosedOutlook> = {}): ClosedOutlook {
@@ -386,5 +388,145 @@ describe("the active hero on an unsynced month (#391)", () => {
         ]);
       }
     });
+  });
+});
+
+describe("projectedOverLine (#378)", () => {
+  // All figures invented. The 21st of November, synced through the 20th: 2500
+  // spent, 700 still due on the 24th, 1800 left of the target; this month's
+  // pace (300 a day) lands the month on 6200, 1200 over, crossing on the 27th.
+  const NOV = { year: 2026, month: 11 };
+  const TARGET = 5000;
+  const projectedOver = {
+    target: TARGET,
+    spent: 2500,
+    dueRecurring: 700,
+    dueCharges: [
+      {
+        id: "c",
+        amount: 700,
+        expectedDate: "2026-11-24",
+        arrived: false,
+        awaitingCategory: false,
+        cadence: "monthly" as const,
+        late: false,
+      },
+    ],
+    remaining: 1800,
+    daysLeft: 10,
+    perDay: 180,
+    overBy: null,
+    dataDay: 20,
+    anySyncedThisMonth: true,
+    projection: {
+      total: 6200,
+      actual: Array.from({ length: 20 }, (_, i) => (i + 1) * 125),
+      projected: Array.from({ length: 11 }, (_, i) => 2500 + i * 300 + (i >= 4 ? 700 : 0)),
+    },
+    crossingDate: "2026-11-27",
+    projectionBasis: "this-month-pace" as const,
+    asOf: "2026-11-20T06:00:00.000Z",
+    stale: false,
+  };
+
+  it("says the figure leaves out spending to come, and where this month's pace lands it", () => {
+    expect(projectedOverLine(active(projectedOver), NOV)).toEqual({
+      excludes: "לא כולל הוצאות שעוד יבואו",
+      basis: "בקצב הזה",
+      amount: 1200,
+      words: "מעל היעד",
+    });
+  });
+
+  it("names the usual month as the basis when history is the projection", () => {
+    expect(
+      projectedOverLine(active({ ...projectedOver, projectionBasis: "usual-month" }), NOV),
+    ).toMatchObject({ basis: "לפי החודש הרגיל שלך", amount: 1200 });
+  });
+
+  it("states the distance the forecast states, on either basis", () => {
+    for (const projectionBasis of ["this-month-pace", "usual-month"] as const) {
+      const o = active({ ...projectedOver, projectionBasis });
+      const view = forecastView(o, NOV)!;
+      expect(projectedOverLine(o, NOV)).toMatchObject({
+        basis: forecastWording(view).lead,
+        amount: targetDistance(view).amount,
+        words: targetDistance(view).words,
+      });
+    }
+  });
+
+  it("has no line when the month lands under the target", () => {
+    const under = { ...projectedOver.projection, total: 4600 };
+    expect(
+      projectedOverLine(active({ ...projectedOver, projection: under, crossingDate: null }), NOV),
+    ).toBeNull();
+  });
+
+  it("has no line when the month lands on the target", () => {
+    const on = { ...projectedOver.projection, total: TARGET };
+    expect(
+      projectedOverLine(active({ ...projectedOver, projection: on, crossingDate: null }), NOV),
+    ).toBeNull();
+  });
+
+  it("has no line once the month is over target: the overage is the figure", () => {
+    expect(
+      projectedOverLine(
+        active({
+          ...projectedOver,
+          spent: 5400,
+          remaining: -1100,
+          perDay: 0,
+          overBy: 400,
+          crossingDate: null,
+        }),
+        NOV,
+      ),
+    ).toBeNull();
+  });
+
+  it("has no line without a projection", () => {
+    expect(
+      projectedOverLine(
+        active({ ...projectedOver, projection: null, crossingDate: null, projectionBasis: null }),
+        NOV,
+      ),
+    ).toBeNull();
+  });
+
+  // The 28th of October is the oldest institution's last sync: no data day.
+  const fromDayOne = {
+    total: 6200,
+    actual: [],
+    projected: Array.from(
+      { length: 30 },
+      (_, i) => 2500 + Math.max(0, i - 19) * 300 + (i >= 23 ? 700 : 0),
+    ),
+  };
+  const notThisMonth = {
+    dataDay: null,
+    projection: fromDayOne,
+    projectionBasis: "usual-month" as const,
+    asOf: "2026-10-28T06:00:00.000Z",
+    stale: true,
+  };
+
+  it("has no line on an unsynced month, though its forecast lands over the target", () => {
+    expect(
+      projectedOverLine(
+        active({ ...projectedOver, ...notThisMonth, anySyncedThisMonth: false }),
+        NOV,
+      ),
+    ).toBeNull();
+  });
+
+  it("qualifies the figure while only some accounts have synced the month", () => {
+    expect(
+      projectedOverLine(
+        active({ ...projectedOver, ...notThisMonth, anySyncedThisMonth: true }),
+        NOV,
+      ),
+    ).toMatchObject({ basis: "לפי החודש הרגיל שלך", amount: 1200 });
   });
 });
