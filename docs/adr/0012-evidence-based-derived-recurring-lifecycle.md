@@ -101,9 +101,7 @@ Accepted consequences:
 - A same-merchant stray within the band still counts as an arrival. No band can tell a one-off at
   a similar price from the real charge.
 - Concurrent plans at one merchant more than 2.5× apart are not held together until #242 changes
-  the fingerprint grain. When their postings alternate, the reference swings between the two
-  amounts and the series reads dormant, with a price-change alert against the stored regime.
+  the fingerprint grain: a series' reference follows one of them.
 - A price change beyond 2.5× reads as not arrived for the first two postings at the new price,
   then the reference catches up; a monthly series can read dormant in between, and detection then
-  sees a new price regime. With exactly two previous postings the reference is their mean, so an
-  outlier as the series' second posting rejects the third.
+  sees a new price regime.

@@ -92,27 +92,6 @@ describe("getMonthOutlookWithStore — reversed postings", () => {
     });
   });
 
-  it("keeps a series due when only a small same-merchant row stands beside its reversed charge (#381)", async () => {
-    const outlook = await getMonthOutlookWithStore(
-      JUNE,
-      { today: "2026-06-13", now: SYNCED },
-      store([
-        ...priorRent,
-        groceries,
-        row("rent-small-9", "2026-06-09", -50, "rent"),
-        rentDebit,
-        rentReversal,
-      ]),
-    );
-    expect(outlook).toMatchObject({
-      state: "active",
-      spent: 650,
-      dueRecurring: 4000,
-      remaining: 15350,
-      dueCharges: [{ id: "series-rent", expectedDate: "2026-06-10", late: true }],
-    });
-  });
-
   it("arrives through the real posting after the reversal", async () => {
     const outlook = await getMonthOutlookWithStore(
       JUNE,
@@ -144,25 +123,55 @@ describe("getMonthOutlookWithStore — reversed postings", () => {
   });
 });
 
-describe("getMonthOutlookWithStore — a charge reversed after a stale data day (#381)", () => {
-  // Synced on June 6; rent posted on the 5th, reversed on the 8th and posted again on the 9th.
-  const synced = new Date("2026-06-06T06:00:00Z");
+describe("getMonthOutlookWithStore — which postings are the series' charge (#381)", () => {
   const clock = { today: "2026-06-17", now: new Date("2026-06-17T09:00:00Z") };
-  const posted = row("rent-5", "2026-06-05", -4000, "rent");
+  const food = row("groceries-4", "2026-06-04", -600, "groceries");
 
-  it("ends the month where the charge posted once would: the data day saw it arrive", async () => {
+  it("keeps a series due when only a small same-merchant row stands beside its reversed charge", async () => {
+    const outlook = await getMonthOutlookWithStore(
+      JUNE,
+      clock,
+      store(
+        [
+          row("rent-04-06", "2026-04-06", -4000, "rent"),
+          row("rent-05-06", "2026-05-06", -4000, "rent"),
+          food,
+          row("rent-06-06", "2026-06-06", -4000, "rent"),
+          row("rent-reversal-8", "2026-06-08", 4000, "rent"),
+          row("rent-small-9", "2026-06-09", -50, "rent"),
+        ],
+        clock.now,
+      ),
+    );
+    expect(outlook).toMatchObject({
+      state: "active",
+      spent: 650,
+      dueRecurring: 4000,
+      remaining: 15350,
+      dueCharges: [{ id: "series-rent", expectedDate: "2026-06-06", late: true }],
+    });
+  });
+
+  it("ends the month where a charge posted once would when it was reversed after a stale data day and posted again", async () => {
+    // Synced on June 6; rent posted on the 5th, reversed on the 8th and posted again on the 9th.
+    const synced = new Date("2026-06-06T06:00:00Z");
+    const prior = [
+      row("rent-04-05", "2026-04-05", -4000, "rent"),
+      row("rent-05-05", "2026-05-05", -4000, "rent"),
+    ];
+    const posted = row("rent-5", "2026-06-05", -4000, "rent");
     const once = await getMonthOutlookWithStore(
       JUNE,
       clock,
-      store([...priorRent, groceries, posted], synced),
+      store([...prior, food, posted], synced),
     );
     const corrected = await getMonthOutlookWithStore(
       JUNE,
       clock,
       store(
         [
-          ...priorRent,
-          groceries,
+          ...prior,
+          food,
           posted,
           row("rent-reversal-8", "2026-06-08", 4000, "rent"),
           row("rent-9", "2026-06-09", -4000, "rent"),
