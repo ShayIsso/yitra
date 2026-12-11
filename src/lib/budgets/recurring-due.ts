@@ -193,9 +193,10 @@ type SeriesMonth = {
  *
  * A series' latest charge this month decides it: dated after today, the bank
  * lists it ahead and it is due that day; up to today, it has arrived when it
- * counts as spend and is otherwise awaiting a category. Every spend row it
- * posted this month through today goes along as its postings, so the verdict
- * can tell a `reversed posting` from an arrival. With no charge this month it
+ * counts as spend and is otherwise awaiting a category. Its spend rows this
+ * month through today, as the matcher hands them on (CONTEXT.md `series
+ * charge`), go along as its postings, so the verdict can tell a `reversed
+ * posting` from an arrival. With no charge this month it
  * is due on its calendar due date (CONTEXT.md, `addCalendarMonths`): the last
  * charge plus the cadence in calendar months. ADR-0012's
  * day-interval projection drifts across month ends (a charge on Jan 31
