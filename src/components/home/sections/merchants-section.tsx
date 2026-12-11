@@ -4,9 +4,10 @@ import * as React from "react";
 import { StorefrontIcon } from "@/components/icons";
 import { Amount } from "@/components/ui/amount";
 import type { TopMerchant } from "@/lib/analytics";
+import type { SectionFigures } from "../outlook-view";
 import type { SectionLoad } from "./load";
-import { Bone, ListCard, Section, SectionBody, SectionEmpty } from "./parts";
-import { merchantBarPercents } from "./view";
+import { Bone, ListCard, Section, SectionBody, SectionEmpty, SectionNotSynced } from "./parts";
+import { merchantBarPercents, merchantsView } from "./view";
 
 const MERCHANT_ROW = "flex min-h-12 items-center gap-3 px-4 py-2.5";
 const SKELETON_ROWS = 5;
@@ -38,15 +39,24 @@ function MerchantRow({ merchant, percent }: { merchant: TopMerchant; percent: nu
 /**
  * The month's biggest merchants by net spend. The server ranks them and
  * applies the spend floor (a merchant netting ≤ 0 is absent) and the
- * settlement-lump exclusions; this only draws the list.
+ * settlement-lump exclusions; this only draws the list. It waits as the
+ * skeleton while the month's sync fact is unknown, and while nothing of the
+ * month has synced says so in place of the list (#392).
  */
-export function MerchantsSection({ load }: { load: SectionLoad<TopMerchant[]> }) {
+export function MerchantsSection({
+  load,
+  figures,
+}: {
+  load: SectionLoad<TopMerchant[]>;
+  figures: SectionFigures;
+}) {
   const { last } = load;
   const skeletonRows = last && last.length > 0 ? last.length : SKELETON_ROWS;
+  const view = merchantsView(figures, load.data);
   return (
     <Section title="בתי עסק מובילים">
       <SectionBody
-        load={load}
+        load={{ ...load, last: null, data: view.kind === "wait" ? null : view }}
         what="בתי העסק המובילים"
         skeleton={
           <ListCard>
@@ -63,7 +73,13 @@ export function MerchantsSection({ load }: { load: SectionLoad<TopMerchant[]> })
           </ListCard>
         }
       >
-        {(merchants) => <MerchantList merchants={merchants} />}
+        {(shown) =>
+          shown.kind === "unsynced" ? (
+            <SectionNotSynced text={shown.text} />
+          ) : (
+            <MerchantList merchants={shown.merchants} />
+          )
+        }
       </SectionBody>
     </Section>
   );

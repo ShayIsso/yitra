@@ -128,6 +128,19 @@ export function SectionEmpty({
 }
 
 /**
+ * A month section's body while nothing of the month has synced (#392): the
+ * not-synced line in place of its list and its empty state. Muted, never
+ * coral: it is no result and no fault.
+ */
+export function SectionNotSynced({ text }: { text: string }) {
+  return (
+    <Card className="p-4">
+      <p className="text-body text-muted-foreground">{text}</p>
+    </Card>
+  );
+}
+
+/**
  * A text-height placeholder: an nbsp in the real type step, so a skeleton
  * line's box matches the line it stands in for exactly.
  */
