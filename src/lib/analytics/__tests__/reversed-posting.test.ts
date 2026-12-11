@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   REVERSAL_WINDOW_DAYS,
   reversalCredits,
+  reversalLeadIn,
   reversalMargin,
   reversedPostingIds,
   type ReversalRow,
@@ -166,6 +167,33 @@ describe("reversalMargin", () => {
     expect(reversalMargin({ year: 2026, month: 4 })).toEqual({
       from: "2026-05-01",
       to: "2026-05-07",
+    });
+  });
+});
+
+describe("reversalLeadIn", () => {
+  it("takes the window's last days of the month before, none inside the month", () => {
+    expect(reversalLeadIn({ year: 2026, month: 3 })).toEqual({
+      from: "2026-02-22",
+      to: "2026-02-28",
+    });
+  });
+
+  it("reaches back into the year before", () => {
+    expect(reversalLeadIn({ year: 2027, month: 1 })).toEqual({
+      from: "2026-12-25",
+      to: "2026-12-31",
+    });
+  });
+
+  it("ends on the month before's last day, a leap day included", () => {
+    expect(reversalLeadIn({ year: 2028, month: 3 })).toEqual({
+      from: "2028-02-23",
+      to: "2028-02-29",
+    });
+    expect(reversalLeadIn({ year: 2026, month: 5 })).toEqual({
+      from: "2026-04-24",
+      to: "2026-04-30",
     });
   });
 });

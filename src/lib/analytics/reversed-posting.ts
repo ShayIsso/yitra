@@ -33,9 +33,11 @@ const shiftDays = (isoDate: string, days: number): string =>
 /**
  * The days after a month whose rows can reverse one of its postings: a debit
  * late in the month is reversed early in the next. Inclusive YYYY-MM-DD bounds,
- * strictly after the month. No margin is needed before it: a credit pairs with
- * the nearest earlier unpaired debit, and any of the month's debits is nearer
- * to a credit in the month than a debit from the month before.
+ * strictly after the month. Which of the month's postings were reversed needs
+ * no days before it: a credit pairs with the nearest earlier unpaired debit,
+ * and any of the month's debits is nearer to a credit in the month than a
+ * debit from the month before. Which of its credits reversed a posting does
+ * ({@link reversalLeadIn}).
  */
 export function reversalMargin(month: { year: number; month: number }): {
   from: string;
@@ -43,6 +45,19 @@ export function reversalMargin(month: { year: number; month: number }): {
 } {
   const { to } = monthDateRange(month.year, month.month);
   return { from: shiftDays(to, 1), to: shiftDays(to, REVERSAL_WINDOW_DAYS) };
+}
+
+/**
+ * The days before a month whose debits a credit early in it can reverse: the
+ * last `REVERSAL_WINDOW_DAYS` days of the month before. Inclusive YYYY-MM-DD
+ * bounds, strictly before the month.
+ */
+export function reversalLeadIn(month: { year: number; month: number }): {
+  from: string;
+  to: string;
+} {
+  const { from } = monthDateRange(month.year, month.month);
+  return { from: shiftDays(from, -REVERSAL_WINDOW_DAYS), to: shiftDays(from, -1) };
 }
 
 const isCategorizedExpense = (r: ReversalRow) =>
