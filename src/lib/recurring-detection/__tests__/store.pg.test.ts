@@ -103,7 +103,8 @@ describe.skipIf(!isThrowaway)("readDetectionEvidence on Postgres", () => {
 
   it("reads money-out rows and expense-typed credits since the cutoff, with their category", async () => {
     const rows = await readDetectionEvidence(db, "2026-02-01");
-    expect(rows.map(({ id: _id, ...r }) => r)).toEqual([
+    expect(rows.every((r) => typeof r.id === "string")).toBe(true);
+    expect(rows.map((r) => ({ ...r, id: undefined }))).toEqual([
       {
         description: "expense debit",
         date: "2026-05-06",
