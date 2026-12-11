@@ -540,6 +540,9 @@ export function GoalsSection({
                   <FormField
                     control={form.control}
                     name="openingAmount"
+                    // The target-above-opening refusal sits on the amount
+                    // field; a new opening has to re-judge it there.
+                    rules={{ deps: ["targetAmount", "monthlyAmount"] }}
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>סכום פתיחה</FormLabel>
