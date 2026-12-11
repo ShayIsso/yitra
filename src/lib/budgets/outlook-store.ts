@@ -5,7 +5,6 @@
  * outlook's spend agrees with them.
  */
 import { historyCompleteSince, type AccountHistoryStart } from "@/lib/analytics/history-coverage";
-import { isBankType } from "@/lib/bank-registry";
 import type { DetectionTransaction, PersistedRecurringPattern } from "@/lib/recurring-detection";
 import type { SyncRunSummary } from "@/lib/sync/runs";
 import {
@@ -17,11 +16,12 @@ import {
 import type { OutlookRow } from "./outlook-rows";
 import type { YearMonth } from "./pace";
 import { recurringDueThisMonth } from "./recurring-due";
+import { readSuccessfulSyncs, type SuccessfulSyncStore } from "./successful-syncs";
 
 /** Prior months read for the usual month; it averages at most the latest three complete ones. */
 const HISTORY_MONTHS = 12;
 
-export type MonthOutlookStore = {
+export type MonthOutlookStore = SuccessfulSyncStore & {
   /** Every transaction dated in the calendar month. */
   loadMonth(month: YearMonth): Promise<OutlookRow[]>;
   /** Each bank account's earliest stored transaction (YYYY-MM-DD), with its credential. */
@@ -32,16 +32,8 @@ export type MonthOutlookStore = {
     patterns: PersistedRecurringPattern[];
     transactions: DetectionTransaction[];
   }>;
-  /** Institution id of every stored credential, retired institutions included. */
-  credentialBankTypes(): Promise<string[]>;
   /** The latest run per institution, any status. */
   lastRunPerBank(): Promise<SyncRunSummary[]>;
-  /** Per institution, when its latest run that finished successfully finished. */
-  lastRecordedSuccessPerBank(): Promise<{ bank: string; finishedAt: Date }[]>;
-  /** When the install's first successful run finished, or null when none has. */
-  firstRecordedSuccessAt(): Promise<Date | null>;
-  /** When the in-progress sync run began, or null when none is running. */
-  syncRunningSince(): Promise<Date | null>;
 };
 
 export type OutlookClock = {
@@ -53,29 +45,6 @@ export type OutlookClock = {
 function addMonths(month: YearMonth, delta: number): YearMonth {
   const index = month.year * 12 + (month.month - 1) + delta;
   return { year: Math.floor(index / 12), month: (index % 12) + 1 };
-}
-
-/**
- * The connected institutions' latest successful syncs, oldest and freshest.
- * The data is complete up to the OLDEST, the same worst-case reading the
- * freshness pill takes — one freshly synced bank must not hide another's old
- * data. Both null throughout the first run (no success predates it), so the
- * home screen keeps showing that run's progress instead of one bank's partial
- * month.
- */
-function successfulSyncs(
-  successes: { bank: string; finishedAt: Date }[],
-  credentialBankTypes: string[],
-  firstSuccess: Date | null,
-  runningSince: Date | null,
-): { oldest: Date | null; freshest: Date | null } {
-  const none = { oldest: null, freshest: null };
-  if (firstSuccess === null) return none;
-  if (runningSince !== null && firstSuccess.getTime() >= runningSince.getTime()) return none;
-  const current = new Set(credentialBankTypes);
-  const times = successes.filter((s) => current.has(s.bank)).map((s) => s.finishedAt.getTime());
-  if (times.length === 0) return none;
-  return { oldest: new Date(Math.min(...times)), freshest: new Date(Math.max(...times)) };
 }
 
 /**
@@ -103,35 +72,17 @@ export async function getMonthOutlookWithStore(
   store: MonthOutlookStore,
 ): Promise<MonthOutlook> {
   const priorMonths = Array.from({ length: HISTORY_MONTHS }, (_, i) => addMonths(month, -(i + 1)));
-  const [
-    monthRows,
-    priorRows,
-    accountStarts,
-    target,
-    recurring,
-    storedBankTypes,
-    lastRuns,
-    successes,
-    firstSuccess,
-    runningSince,
-  ] = await Promise.all([
-    store.loadMonth(month),
-    Promise.all(priorMonths.map((m) => store.loadMonth(m))),
-    store.accountHistoryStarts(),
-    store.expenseTarget(),
-    store.recurring(),
-    store.credentialBankTypes(),
-    store.lastRunPerBank(),
-    store.lastRecordedSuccessPerBank(),
-    store.firstRecordedSuccessAt(),
-    store.syncRunningSince(),
-  ]);
-
-  // ADR-0013 §4: a stored id the registry no longer knows cannot sync, so it
-  // is not connected: it neither counts as a bank nor holds the outlook stale.
-  const bankTypes = storedBankTypes.filter(isBankType);
-
-  const synced = successfulSyncs(successes, bankTypes, firstSuccess, runningSince);
+  const [monthRows, priorRows, accountStarts, target, recurring, lastRuns, synced] =
+    await Promise.all([
+      store.loadMonth(month),
+      Promise.all(priorMonths.map((m) => store.loadMonth(m))),
+      store.accountHistoryStarts(),
+      store.expenseTarget(),
+      store.recurring(),
+      store.lastRunPerBank(),
+      readSuccessfulSyncs(store),
+    ]);
+  const { connected, runningSince } = synced;
 
   const history: PriorMonthExpenses[] = priorMonths.map((prior, i) => ({
     month: prior,
@@ -155,10 +106,10 @@ export async function getMonthOutlookWithStore(
     historyCompleteSince: historyCompleteSince(accountStarts),
     lastSuccessfulSyncAt: synced.oldest,
     freshestSuccessfulSyncAt: synced.freshest,
-    credentialCount: bankTypes.length,
+    credentialCount: connected.length,
     sync: {
       running: runningSince !== null,
-      banksDone: credentialsDone(bankTypes, lastRuns, runningSince),
+      banksDone: credentialsDone(connected, lastRuns, runningSince),
     },
   });
 }

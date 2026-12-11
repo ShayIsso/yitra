@@ -15,25 +15,26 @@ import type { ActiveOutlook } from "@/components/home/outlook-view";
 import { monthOutlook } from "@/lib/budgets";
 
 const NOV = { year: 2026, month: 11 };
+const TARGET = 5000;
 
 // All figures invented. A 30-day month seen on day 4.
 function active(over: Partial<ActiveOutlook> = {}): ActiveOutlook {
   return {
     state: "active",
-    target: 6000,
+    target: TARGET,
     spent: 900,
-    dueRecurring: 1200,
+    dueRecurring: 700,
     dueCharges: [],
-    remaining: 3900,
+    remaining: 3400,
     daysLeft: 27,
-    perDay: 144.44,
+    perDay: 125.93,
     overBy: null,
     dataDay: 4,
     anySyncedThisMonth: true,
     projection: {
-      total: 5320,
+      total: 4070,
       actual: [200, 450, 700, 900],
-      projected: [900, ...Array.from({ length: 26 }, (_, i) => 1070 + i * 170)],
+      projected: [900, ...Array.from({ length: 26 }, (_, i) => 1070 + i * 120)],
     },
     crossingDate: null,
     projectionBasis: "this-month-pace",
@@ -99,7 +100,7 @@ describe("forecastPoint", () => {
   });
 
   it("reads the month's last day as where the projection lands", () => {
-    expect(forecastPoint(view, 30)).toEqual({ day: 30, amount: 5320, kind: "projected" });
+    expect(forecastPoint(view, 30)).toEqual({ day: 30, amount: 4070, kind: "projected" });
   });
 });
 
@@ -174,8 +175,8 @@ describe("forecastGeometry", () => {
   });
 
   it("keeps the target and the highest point inside the plot", () => {
-    expect(g.y(6000)).toBeGreaterThanOrEqual(10);
-    expect(g.y(6000)).toBeLessThan(116);
+    expect(g.y(TARGET)).toBeGreaterThanOrEqual(10);
+    expect(g.y(TARGET)).toBeLessThan(116);
   });
 
   it("makes room for a projection that lands over the target", () => {
@@ -185,16 +186,16 @@ describe("forecastGeometry", () => {
       top: 10,
       bottom: 4,
     });
-    expect(over.y(5320)).toBeGreaterThanOrEqual(10);
-    expect(over.y(3000)).toBeGreaterThan(over.y(5320));
+    expect(over.y(4070)).toBeGreaterThanOrEqual(10);
+    expect(over.y(3000)).toBeGreaterThan(over.y(4070));
   });
 
   it("draws the actual line from day 1 to today", () => {
-    expect(g.actualPath).toBe("M290,112.8 L280,108.8 L270,104.8 L260,101.5");
+    expect(g.actualPath).toBe("M290,112.1 L280,107.3 L270,102.5 L260,98.7");
   });
 
   it("starts the projected path where the actual line ends", () => {
-    expect(g.projectedPath.startsWith("M260,101.5 L250,")).toBe(true);
+    expect(g.projectedPath.startsWith("M260,98.7 L250,")).toBe(true);
   });
 
   it("draws day 1's lone point as a dot rather than an empty path", () => {
@@ -211,7 +212,7 @@ describe("forecastGeometry", () => {
       NOV,
     )!;
     const g1 = forecastGeometry(day1, { width: 290, height: 120, top: 10, bottom: 4 });
-    expect(g1.actualPath).toBe("M290,112.8 L290,112.8");
+    expect(g1.actualPath).toBe("M290,112.1 L290,112.1");
   });
 });
 
@@ -310,11 +311,11 @@ describe("targetDistance", () => {
     targetDistance(forecastView(active(over), NOV)!);
 
   it("tells how far under the target the month lands", () => {
-    expect(distance({})).toEqual({ side: "under", amount: 680, words: "מתחת ליעד" });
+    expect(distance({})).toEqual({ side: "under", amount: 930, words: "מתחת ליעד" });
   });
 
   it("tells how far over the target a crossing month lands", () => {
-    expect(distance({ target: 5000, crossingDate: "2026-11-27" })).toEqual({
+    expect(distance({ target: 3750, crossingDate: "2026-11-27" })).toEqual({
       side: "over",
       amount: 320,
       words: "מעל היעד",
@@ -322,32 +323,32 @@ describe("targetDistance", () => {
   });
 
   it("tells how far over the target a month already over lands", () => {
-    expect(distance({ target: 2000, remaining: -100, overBy: 100 })).toEqual({
+    expect(distance({ target: 1500, remaining: -100, overBy: 100 })).toEqual({
       side: "over",
-      amount: 3320,
+      amount: 2570,
       words: "מעל היעד",
     });
   });
 
   it("says the month lands on the target when the gap rounds to no whole shekel", () => {
-    expect(distance({ target: 5320.4 })).toEqual({ side: "on", amount: 0, words: "בדיוק ביעד" });
+    expect(distance({ target: 4070.4 })).toEqual({ side: "on", amount: 0, words: "בדיוק ביעד" });
   });
 
   it("calls any overshoot over, as the crossing does", () => {
-    expect(distance({ target: 5319.8, crossingDate: "2026-11-30" })).toMatchObject({
+    expect(distance({ target: 4069.8, crossingDate: "2026-11-30" })).toMatchObject({
       side: "over",
       words: "מעל היעד",
     });
   });
 
   it("shows a sub-shekel overshoot as at least ₪1 over, never ₪0", () => {
-    expect(distance({ target: 5319.8, crossingDate: "2026-11-30" }).amount).toBe(1);
+    expect(distance({ target: 4069.8, crossingDate: "2026-11-30" }).amount).toBe(1);
   });
 
   it("keeps the gap in agorot, free of float noise", () => {
     expect(
-      distance({ projection: { ...active().projection!, total: 5320.1 }, target: 6000 }).amount,
-    ).toBe(679.9);
+      distance({ projection: { ...active().projection!, total: 4070.1 }, target: TARGET }).amount,
+    ).toBe(929.9);
   });
 });
 
@@ -366,11 +367,11 @@ describe("forecastWording's stays-under sentence", () => {
   });
 
   it("has nothing to say when the projection crosses the target", () => {
-    expect(sentence({ target: 5000, crossingDate: "2026-11-27" })).toBeNull();
+    expect(sentence({ target: 3750, crossingDate: "2026-11-27" })).toBeNull();
   });
 
   it("has nothing to say when the month is already over, though the outlook names no crossing", () => {
-    expect(sentence({ target: 2000, remaining: -100, overBy: 100 })).toBeNull();
+    expect(sentence({ target: 1500, remaining: -100, overBy: 100 })).toBeNull();
   });
 });
 
@@ -389,7 +390,8 @@ const stale = () =>
     NOV,
   )!;
 
-// Synced before the month began, today is the 3rd: no day has data.
+// Synced before the month began, today is the 3rd: no day has data. The usual
+// month lands exactly on the target, so there is no crossing.
 const unsynced = () =>
   forecastView(
     active({
@@ -397,9 +399,12 @@ const unsynced = () =>
       dataDay: null,
       projectionBasis: "usual-month",
       projection: {
-        total: 6000,
+        total: TARGET,
         actual: [],
-        projected: Array.from({ length: 30 }, (_, i) => 200 * (i + 1)),
+        projected: [
+          ...Array.from({ length: 20 }, (_, i) => 200 * (i + 1)),
+          ...Array.from({ length: 10 }, (_, i) => 4100 + 100 * i),
+        ],
       },
     }),
     NOV,
