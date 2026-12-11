@@ -4,8 +4,9 @@
  * Israel calendar day — so the rule's own suite and the cross-surface agreement
  * suite read the same fixtures. All names and figures are invented.
  */
-import type { RecurringDueInput } from "@/lib/budgets";
+import type { RecurringDueInput, SuccessfulSyncStore } from "@/lib/budgets";
 import type { OutlookRow, YearMonth } from "@/lib/budgets";
+import { israelCalendarDay } from "@/lib/calendar";
 import type {
   Cadence,
   DetectionTransaction,
@@ -22,7 +23,40 @@ export type RecurringWorld = {
   patterns: PersistedRecurringPattern[];
   /** Every stored row, any month. */
   rows: OutlookRow[];
+  /**
+   * Each connected institution's latest successful sync. Absent: one bank,
+   * synced at `now`. Empty: one bank connected that has never succeeded.
+   */
+  syncs?: { bank: string; finishedAt: Date }[];
 };
+
+const syncsOf = (world: RecurringWorld) =>
+  world.syncs ?? [{ bank: "discount", finishedAt: world.now }];
+
+/** The earliest sync in the world; with one sync per bank, also the first ever. */
+function earliestSync(world: RecurringWorld): Date | null {
+  const times = syncsOf(world).map((s) => s.finishedAt.getTime());
+  return times.length === 0 ? null : new Date(Math.min(...times));
+}
+
+/** The world's syncs as the shared successful-sync read takes them. */
+export function successfulSyncStoreOf(world: RecurringWorld): SuccessfulSyncStore {
+  const syncs = syncsOf(world);
+  return {
+    async credentialBankTypes() {
+      return syncs.length === 0 ? ["discount"] : syncs.map((s) => s.bank);
+    },
+    async lastRecordedSuccessPerBank() {
+      return syncs;
+    },
+    async firstRecordedSuccessAt() {
+      return earliestSync(world);
+    },
+    async syncRunningSince() {
+      return null;
+    },
+  };
+}
 
 export function series(
   description: string,
@@ -92,10 +126,13 @@ export function monthRows(world: RecurringWorld, month: YearMonth = world.month)
   return world.rows.filter((r) => r.date.startsWith(monthPrefix(month)));
 }
 
+/** The rule's input for the world; the oldest sync's day as the shared read would give it. */
 export function inputOf(world: RecurringWorld): RecurringDueInput {
+  const oldest = earliestSync(world);
   return {
     month: world.month,
     today: world.today,
+    oldestSyncDay: oldest && israelCalendarDay(oldest),
     patterns: world.patterns,
     transactions: evidenceOf(world.rows),
     rows: monthRows(world),
@@ -253,6 +290,82 @@ export const unevenAmounts: RecurringWorld = june(
     debit(name, "2026-05-20", 33.34),
   ]),
 );
+
+const DECEMBER = { year: 2026, month: 12 };
+
+/**
+ * #400: rent, a phone bill, a gym and a stream, due on Dec 1, 2, 4 and 4 and
+ * not posted, seen on Dec 5 after a sync on Nov 28: nothing of December has
+ * been read, so none of them can be late yet.
+ */
+export const decemberUnsynced: RecurringWorld = {
+  month: DECEMBER,
+  today: "2026-12-05",
+  now: new Date("2026-12-05T09:00:00Z"),
+  syncs: [{ bank: "discount", finishedAt: new Date("2026-11-28T09:00:00Z") }],
+  patterns: [
+    series("Invented Rent"),
+    series("Invented Phone"),
+    series("Invented Gym"),
+    series("Invented Stream"),
+  ],
+  rows: [
+    debit("Invented Rent", "2026-10-01", 3000),
+    debit("Invented Rent", "2026-11-01", 3000),
+    debit("Invented Phone", "2026-10-02", 150),
+    debit("Invented Phone", "2026-11-02", 150),
+    debit("Invented Gym", "2026-10-04", 120),
+    debit("Invented Gym", "2026-11-04", 120),
+    debit("Invented Stream", "2026-10-04", 40),
+    debit("Invented Stream", "2026-11-04", 40),
+  ],
+};
+
+/** The same four after a sync on Dec 5 that found none of them. */
+export const decemberSynced: RecurringWorld = {
+  ...decemberUnsynced,
+  syncs: [{ bank: "discount", finishedAt: new Date("2026-12-05T08:00:00Z") }],
+};
+
+/** One bank synced on Dec 5, the other last on Nov 28: the oldest governs. */
+export const decemberOneBankBehind: RecurringWorld = {
+  ...decemberUnsynced,
+  syncs: [
+    { bank: "discount", finishedAt: new Date("2026-12-05T08:00:00Z") },
+    { bank: "max", finishedAt: new Date("2026-11-28T09:00:00Z") },
+  ],
+};
+
+/** No connected institution has ever synced successfully. */
+export const decemberNeverSynced: RecurringWorld = { ...decemberUnsynced, syncs: [] };
+
+/**
+ * Seen on Dec 8; the oldest sync finished at 00:30 on Dec 6 in Israel, still
+ * Dec 5 in UTC. Water was due Dec 5, the internet bill Dec 6, a club Dec 7.
+ */
+export const decemberSyncedAfterMidnight: RecurringWorld = {
+  month: DECEMBER,
+  today: "2026-12-08",
+  now: new Date("2026-12-08T09:00:00Z"),
+  syncs: [{ bank: "discount", finishedAt: new Date("2026-12-05T22:30:00Z") }],
+  patterns: [series("Invented Water"), series("Invented Internet"), series("Invented Club")],
+  rows: [
+    debit("Invented Water", "2026-10-05", 200),
+    debit("Invented Water", "2026-11-05", 200),
+    debit("Invented Internet", "2026-10-06", 100),
+    debit("Invented Internet", "2026-11-06", 100),
+    debit("Invented Club", "2026-10-07", 90),
+    debit("Invented Club", "2026-11-07", 90),
+  ],
+};
+
+/** #400: worlds that move the oldest successful sync against today, each with one success at least. */
+export const SYNC_DAY_WORLDS = {
+  decemberUnsynced,
+  decemberSynced,
+  decemberOneBankBehind,
+  decemberSyncedAfterMidnight,
+};
 
 export const WORLDS = {
   listedAhead,

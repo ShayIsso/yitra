@@ -9,10 +9,24 @@ import {
   evidenceOf,
   monthRows,
   series,
+  successfulSyncStoreOf,
   type RecurringWorld,
 } from "@/lib/budgets/__tests__/recurring-world";
 
 let world: RecurringWorld;
+
+vi.mock("@/lib/budgets/outlook-drizzle-store", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/budgets/outlook-drizzle-store")>();
+  return {
+    ...original,
+    drizzleSuccessfulSyncStore: {
+      credentialBankTypes: () => successfulSyncStoreOf(world).credentialBankTypes(),
+      lastRecordedSuccessPerBank: () => successfulSyncStoreOf(world).lastRecordedSuccessPerBank(),
+      firstRecordedSuccessAt: () => successfulSyncStoreOf(world).firstRecordedSuccessAt(),
+      syncRunningSince: () => successfulSyncStoreOf(world).syncRunningSince(),
+    },
+  };
+});
 
 vi.mock("@/lib/analytics", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/analytics")>();

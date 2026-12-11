@@ -14,7 +14,14 @@ import {
   reversedAsOf,
   seriesCharges,
 } from "@/lib/recurring-detection";
-import { debit, evidenceOf, monthRows, series, type RecurringWorld } from "./recurring-world";
+import {
+  debit,
+  evidenceOf,
+  inputOf,
+  monthRows,
+  series,
+  type RecurringWorld,
+} from "./recurring-world";
 
 function rng(seed: number) {
   let a = seed >>> 0;
@@ -96,13 +103,7 @@ describe("one series-charge matcher (#381)", () => {
       const spend = new Set(monthRows(world).map((r) => r.id));
       const index = indexChargesByMerchant(evidence);
 
-      const { charges } = recurringDueThisMonth({
-        month: world.month,
-        today: world.today,
-        patterns: world.patterns,
-        transactions: evidence,
-        rows: monthRows(world),
-      });
+      const { charges } = recurringDueThisMonth(inputOf(world));
       for (const charge of charges) {
         const pattern = world.patterns.find((p) => p.id === charge.id)!;
         const expected = seriesCharges(pattern.merchant, index, beforeMonth)

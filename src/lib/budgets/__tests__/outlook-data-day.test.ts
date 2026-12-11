@@ -84,6 +84,53 @@ describe("monthOutlook — the data day", () => {
   });
 });
 
+describe("monthOutlook — a due charge is late only once the data covers its date (#400)", () => {
+  const lateOf = (outlook: MonthOutlook) =>
+    active(outlook).dueCharges.map((c) => [c.expectedDate, c.late]);
+
+  it("marks a charge due before the oldest sync's day late, and one due after it only due", () => {
+    const outlook = monthOutlook(
+      input({ recurring: [monthly("2026-06-08", 200), monthly("2026-06-14", 100)] }),
+    );
+    expect(lateOf(outlook)).toEqual([
+      ["2026-06-08", true],
+      ["2026-06-14", false],
+    ]);
+    expect(active(outlook).dueRecurring).toBe(300);
+  });
+
+  it("counts a sync at 00:30 in Israel as that Israel day, not the UTC one", () => {
+    const syncedAt = new Date("2026-06-08T21:30:00Z");
+    const outlook = monthOutlook(
+      input({
+        lastSuccessfulSyncAt: syncedAt,
+        freshestSuccessfulSyncAt: syncedAt,
+        recurring: [monthly("2026-06-08", 200), monthly("2026-06-09", 100)],
+      }),
+    );
+    expect(lateOf(outlook)).toEqual([
+      ["2026-06-08", true],
+      ["2026-06-09", false],
+    ]);
+  });
+
+  it("marks nothing late while the oldest sync predates the month", () => {
+    const may26 = new Date("2026-05-26T06:00:00Z");
+    const outlook = monthOutlook(
+      input({
+        lastSuccessfulSyncAt: may26,
+        freshestSuccessfulSyncAt: may26,
+        recurring: [monthly("2026-06-01", 200), monthly("2026-06-08", 100)],
+      }),
+    );
+    expect(lateOf(outlook)).toEqual([
+      ["2026-06-01", false],
+      ["2026-06-08", false],
+    ]);
+    expect(active(outlook).dueRecurring).toBe(300);
+  });
+});
+
 describe("monthOutlook — the data day without a target (#375)", () => {
   // Today is June 5. The oldest institution last synced on May 26.
   const may26 = new Date("2026-05-26T06:00:00Z");
@@ -259,7 +306,7 @@ describe("monthOutlook — stale mid-month (example 2)", () => {
       daysLeft: 15,
       perDay: 373.33,
       stale: true,
-      dueCharges: [{ expectedDate: "2026-06-12", late: true }],
+      dueCharges: [{ expectedDate: "2026-06-12", late: false }],
     });
   });
 
