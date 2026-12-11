@@ -12,6 +12,7 @@ import type { SyncRunSummary } from "@/lib/sync/runs";
 const CLOCK: OutlookClock = { today: "2026-06-15", now: new Date("2026-06-15T09:00:00Z") };
 const JUNE = { year: 2026, month: 6 };
 const SYNCED = new Date("2026-06-15T06:00:00Z");
+const TARGET = 5000;
 
 let nextId = 0;
 function spend(date: string, amount: number, over: Partial<OutlookRow> = {}): OutlookRow {
@@ -100,7 +101,7 @@ function store(
       { credentialId: "cred-bank", earliest: "2025-01-01" },
       { credentialId: "cred-card", earliest: "2025-01-03" },
     ],
-    target: 6000,
+    target: TARGET,
     patterns: [],
     detection: [],
     banks: ["discount", "max"],
@@ -293,7 +294,7 @@ describe("getMonthOutlookWithStore", () => {
     expect(outlook).toMatchObject({
       spent: 0,
       dueRecurring: 150,
-      remaining: 5850,
+      remaining: 4850,
       dueCharges: [
         {
           amount: 150,
