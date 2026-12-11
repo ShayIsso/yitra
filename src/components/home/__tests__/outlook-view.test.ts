@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  activeHeadline,
   closedVerdict,
   equationTerms,
   isMonthUnsynced,
@@ -268,6 +269,122 @@ describe("spentSoFar (#375)", () => {
   it("hides rows a bank listed ahead too: the flag decides, not the figure", () => {
     expect(spentSoFar(thin({ ...unsynced, spent: 250 }), DEC)).toMatchObject({
       kind: "unsynced",
+    });
+  });
+});
+
+describe("the active hero on an unsynced month (#391)", () => {
+  // All figures invented. The 5th of December, a 5000 target: synced on the 4th,
+  // or the oldest institution last synced on November 28 with one installment
+  // a bank listed ahead (250).
+  const DEC = { year: 2026, month: 12 };
+  const charge = {
+    id: "c",
+    amount: 900,
+    expectedDate: "2026-12-20",
+    arrived: false,
+    awaitingCategory: false,
+    cadence: "monthly" as const,
+    late: false,
+  };
+  const within = {
+    target: 5000,
+    spent: 250,
+    dueRecurring: 900,
+    dueCharges: [charge],
+    remaining: 3850,
+    perDay: 142.59,
+    daysLeft: 27,
+    overBy: null,
+  };
+  // The charges still due alone exceed the target.
+  const over = {
+    ...within,
+    dueRecurring: 5400,
+    dueCharges: [{ ...charge, amount: 5400 }],
+    remaining: -650,
+    perDay: 0,
+    overBy: 650,
+  };
+  const synced = {
+    dataDay: 4,
+    anySyncedThisMonth: true,
+    asOf: "2026-12-04T06:00:00.000Z",
+    stale: false,
+  };
+  const partly = {
+    dataDay: null,
+    anySyncedThisMonth: true,
+    asOf: "2026-11-28T06:00:00.000Z",
+    stale: true,
+  };
+  const unsynced = { ...partly, anySyncedThisMonth: false };
+
+  describe("activeHeadline", () => {
+    it("is what is left of the target once the month has synced", () => {
+      expect(activeHeadline(active({ ...within, ...synced }))).toEqual({
+        kind: "remaining",
+        amount: 3850,
+      });
+    });
+
+    it("keeps the figure while only some accounts have synced the month", () => {
+      expect(activeHeadline(active({ ...within, ...partly }))).toEqual({
+        kind: "remaining",
+        amount: 3850,
+      });
+    });
+
+    it("has no figure while nothing of the month has synced, rows listed ahead included", () => {
+      const o = active({ ...within, ...unsynced });
+      expect(activeHeadline(o)).toEqual({ kind: "unsynced" });
+      expect(paceLine(o, DEC)).toEqual({ kind: "unsynced", text: notSyncedYetLine(DEC) });
+    });
+
+    it("is the overage over target, synced or not", () => {
+      for (const reach of [synced, partly, unsynced]) {
+        expect(activeHeadline(active({ ...over, ...reach }))).toEqual({
+          kind: "over",
+          overBy: 650,
+        });
+      }
+    });
+  });
+
+  describe("equationTerms", () => {
+    const figures = [
+      { term: "target", amount: 5000 },
+      { term: "spent", amount: 250 },
+      { term: "due", amount: 900, count: 1, late: 0 },
+      { term: "remaining", amount: 3850 },
+    ];
+
+    it("lays out every figure once the month has synced", () => {
+      expect(equationTerms(active({ ...within, ...synced }))).toEqual(figures);
+    });
+
+    it("lays out every figure while only some accounts have synced the month", () => {
+      expect(equationTerms(active({ ...within, ...partly }))).toEqual(figures);
+    });
+
+    it("keeps the target and the charges still due but no spent or remaining figure while nothing has synced", () => {
+      expect(equationTerms(active({ ...within, ...unsynced }))).toEqual([
+        { term: "target", amount: 5000 },
+        { term: "spent", unsynced: true },
+        { term: "due", amount: 900, count: 1, late: 0 },
+        { term: "remaining", unsynced: true },
+      ]);
+    });
+
+    it("lays out every figure over target, synced or not", () => {
+      for (const reach of [synced, partly, unsynced]) {
+        expect(equationTerms(active({ ...over, ...reach }))).toEqual([
+          { term: "target", amount: 5000 },
+          { term: "spent", amount: 250 },
+          { term: "due", amount: 5400, count: 1, late: 0 },
+          { term: "remaining", amount: -650 },
+        ]);
+      }
     });
   });
 });
