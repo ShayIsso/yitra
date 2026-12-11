@@ -372,7 +372,10 @@ describe("recurringDueThisMonth", () => {
     });
 
     it("still needs the due date before today when the sync day is later", () => {
-      expect(lateIds({ ...late, today: "2026-06-10" }, "2026-06-11")).toEqual([]);
+      expect(lateIds({ ...decemberUnsynced, today: "2026-12-04" }, "2026-12-05")).toEqual([
+        "series-Invented Rent",
+        "series-Invented Phone",
+      ]);
     });
   });
 
