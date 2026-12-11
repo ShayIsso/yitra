@@ -457,14 +457,22 @@ describe("projectedOverLine (#378)", () => {
   });
 
   it("has no line when the month lands under the target", () => {
-    const under = { ...projectedOver.projection, total: 4600 };
+    const under = {
+      ...projectedOver.projection,
+      total: 4600,
+      projected: Array.from({ length: 11 }, (_, i) => 2500 + i * 140 + (i >= 4 ? 700 : 0)),
+    };
     expect(
       projectedOverLine(active({ ...projectedOver, projection: under, crossingDate: null }), NOV),
     ).toBeNull();
   });
 
   it("has no line when the month lands on the target", () => {
-    const on = { ...projectedOver.projection, total: TARGET };
+    const on = {
+      ...projectedOver.projection,
+      total: TARGET,
+      projected: Array.from({ length: 11 }, (_, i) => 2500 + i * 180 + (i >= 4 ? 700 : 0)),
+    };
     expect(
       projectedOverLine(active({ ...projectedOver, projection: on, crossingDate: null }), NOV),
     ).toBeNull();
@@ -475,10 +483,15 @@ describe("projectedOverLine (#378)", () => {
       projectedOverLine(
         active({
           ...projectedOver,
-          spent: 5400,
-          remaining: -1100,
+          spent: 4500,
+          remaining: -200,
           perDay: 0,
-          overBy: 400,
+          overBy: 200,
+          projection: {
+            total: 8200,
+            actual: Array.from({ length: 20 }, (_, i) => (i + 1) * 225),
+            projected: Array.from({ length: 11 }, (_, i) => 4500 + i * 300 + (i >= 4 ? 700 : 0)),
+          },
           crossingDate: null,
         }),
         NOV,

@@ -271,8 +271,12 @@ function ProjectedOver({ line }: { line: ProjectedOverLine }) {
       <span>
         {line.excludes}
         <span className="lg:hidden">
-          {` · ${line.basis} ≈ `}
-          <HeroAmount amount={line.amount} /> {line.words}
+          {" · "}
+          {/* Wraps whole onto its own line before it splits. */}
+          <span className="inline-block">
+            {`${line.basis} ≈ `}
+            <HeroAmount amount={line.amount} /> {line.words}
+          </span>
         </span>
       </span>
     </p>
