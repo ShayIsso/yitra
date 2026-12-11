@@ -1,13 +1,15 @@
 import { describe, it, expect } from "vitest";
 import { monthOutlook, type MonthOutlookInput } from "@/lib/budgets";
 
+const TARGET = 5000;
+
 /** All figures invented. September 2026 has 30 days; Israel is on UTC+3 then. */
 function september(over: Partial<MonthOutlookInput> = {}): MonthOutlookInput {
   return {
     month: { year: 2026, month: 9 },
     today: "2026-10-02",
     now: new Date("2026-10-02T09:00:00Z"),
-    target: 5000,
+    target: TARGET,
     rows: [],
     recurring: [],
     history: [],
