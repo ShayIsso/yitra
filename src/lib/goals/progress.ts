@@ -12,9 +12,17 @@
  * overshoot.
  */
 import { computeMonthlySummary, type AnalyticsTransaction } from "@/lib/analytics";
+import { monthsBetween, type YearMonth } from "./months";
 
-/** A calendar month. Day is deliberately absent — goals reason in whole months. */
-export type YearMonth = { year: number; month: number };
+export {
+  cumulativeTargetFromMonthly,
+  formatYearMonth,
+  monthlyAmountFromCumulative,
+  monthOfCalendarDay,
+  monthsBetween,
+  parseYearMonth,
+  type YearMonth,
+} from "./months";
 
 export type MonthlyTransactions = {
   month: YearMonth;
@@ -28,36 +36,6 @@ export type GoalProgress = {
   /** opening + cumulativeNetSavings — the live goal balance, never clamped. */
   current: number;
 };
-
-const YEAR_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
-
-/** Parses "YYYY-MM" (the storage format) into a {@link YearMonth}. */
-export function parseYearMonth(value: string): YearMonth {
-  if (!YEAR_MONTH_PATTERN.test(value)) {
-    throw new RangeError(`Invalid YYYY-MM month: ${value}`);
-  }
-  const [year, month] = value.split("-").map(Number);
-  return { year, month };
-}
-
-/** Formats a {@link YearMonth} back into the "YYYY-MM" storage format. */
-export function formatYearMonth(ym: YearMonth): string {
-  return `${String(ym.year).padStart(4, "0")}-${String(ym.month).padStart(2, "0")}`;
-}
-
-/** The month a YYYY-MM-DD calendar day falls in. */
-export function monthOfCalendarDay(day: string): YearMonth {
-  return parseYearMonth(day.slice(0, 7));
-}
-
-/**
- * Signed count of whole months from `a` to `b` (b − a) — a raw difference, so
- * Jan→Dec is 11. The inclusive span used by pacing and per-month sugar adds one
- * to this (see the module comment on the inclusive convention).
- */
-export function monthsBetween(a: YearMonth, b: YearMonth): number {
-  return (b.year - a.year) * 12 + (b.month - a.month);
-}
 
 function inRange(ym: YearMonth, start: YearMonth, end: YearMonth): boolean {
   return monthsBetween(start, ym) >= 0 && monthsBetween(ym, end) >= 0;
@@ -119,8 +97,15 @@ export function computeDeadlinePace(
 /**
  * Distinguishes goal pace verdicts (Dashboard progress card chip). `withheld`:
  * the last ended month is not fully synced yet, so it is not judged (#388).
+ * `reached`: the opening alone covers the target, so there is no pace to judge
+ * (#402).
  */
-export type GoalPaceVerdict = "ahead-or-on-pace" | "behind-pace" | "no-deadline" | "withheld";
+export type GoalPaceVerdict =
+  | "ahead-or-on-pace"
+  | "behind-pace"
+  | "no-deadline"
+  | "withheld"
+  | "reached";
 
 /**
  * Float noise guard for the pace comparison below — `current` and `expected`
@@ -137,41 +122,7 @@ const PACE_EPSILON = 0.01;
 export function computeGoalPaceVerdict(
   current: number,
   expected: number | null,
-): Exclude<GoalPaceVerdict, "withheld"> {
+): Exclude<GoalPaceVerdict, "withheld" | "reached"> {
   if (expected === null) return "no-deadline";
   return current >= expected - PACE_EPSILON ? "ahead-or-on-pace" : "behind-pace";
-}
-
-/**
- * Per-month phrasing sugar → cumulative target: "save `monthlyAmount` each month
- * until `targetMonth`" resolves to the same cumulative goal the rest of the
- * module reasons about. Uses the inclusive span so "₪1000 לחודש Jan→Dec" =
- * opening + 12 × 1000 and the derived goal paces at exactly `monthlyAmount`.
- */
-export function cumulativeTargetFromMonthly(
-  opening: number,
-  monthlyAmount: number,
-  startMonth: YearMonth,
-  targetMonth: YearMonth,
-): number {
-  const months = Math.max(0, monthsBetween(startMonth, targetMonth) + 1);
-  return opening + monthlyAmount * months;
-}
-
-/**
- * Inverse of {@link cumulativeTargetFromMonthly}: the per-month rate a cumulative
- * deadline goal implies, over the inclusive span. `null` when there is no span to
- * spread across — no target month, or a target before the start (start == target
- * is a valid one-month span).
- */
-export function monthlyAmountFromCumulative(
-  opening: number,
-  target: number,
-  startMonth: YearMonth,
-  targetMonth: YearMonth | null,
-): number | null {
-  if (!targetMonth) return null;
-  const diff = monthsBetween(startMonth, targetMonth);
-  if (diff < 0) return null;
-  return (target - opening) / (diff + 1);
 }

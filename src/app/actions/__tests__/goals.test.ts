@@ -2,8 +2,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Action-seam tests: the DB-backed CRUD is mocked, so these verify the
 // boundary itself (invalid input never reaches the module) and the
-// per-month -> cumulative derivation, which runs for real (imported from the
-// pure "@/lib/goals/progress" submodule, untouched by this mock).
+// per-month -> cumulative derivation, which runs for real (the pure
+// "@/lib/goals/schemas" and "@/lib/goals/progress" submodules, untouched by
+// this mock).
 
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
@@ -223,6 +224,118 @@ describe("updateGoalAction", () => {
     await expect(updateGoalAction({ id: VALID_ID, ...VALID_CUMULATIVE_INPUT })).rejects.toThrow(
       "connection refused",
     );
+  });
+});
+
+// ── target above the opening (#402) ──────────────────────────────────────────
+
+describe("a goal's target must be above its opening", () => {
+  // Invented: the ticket's example, ₪3,000 opening against a ₪2,000 target by June 2027.
+  const COVERED_INPUT = {
+    mode: "cumulative" as const,
+    name: "קרן לדוגמה",
+    startMonth: "2026-09",
+    openingAmount: 3000,
+    targetAmount: 2000,
+    targetMonth: "2027-06" as string | null,
+  };
+  const MESSAGE = "סכום היעד חייב להיות גבוה מסכום הפתיחה";
+
+  it.each([
+    ["below", 2000],
+    ["equal to", 3000],
+  ])(
+    "refuses to create a goal whose target is %s its opening, beside the target field",
+    async (_, targetAmount) => {
+      const result = await createGoalAction({ ...COVERED_INPUT, targetAmount });
+
+      expect(result.fieldErrors).toEqual({ targetAmount: MESSAGE });
+      expect(createGoal).not.toHaveBeenCalled();
+      expect(revalidatePath).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["below", 2000],
+    ["equal to", 3000],
+  ])("refuses an edit that leaves the target %s the opening", async (_, targetAmount) => {
+    const result = await updateGoalAction({ id: VALID_ID, ...COVERED_INPUT, targetAmount });
+
+    expect(result.fieldErrors).toEqual({ targetAmount: MESSAGE });
+    expect(updateGoal).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("refuses an edit that raises the opening to the target", async () => {
+    const result = await updateGoalAction({
+      id: VALID_ID,
+      ...VALID_CUMULATIVE_INPUT,
+      openingAmount: 30000,
+    });
+
+    expect(result.fieldErrors).toEqual({ targetAmount: MESSAGE });
+    expect(updateGoal).not.toHaveBeenCalled();
+  });
+
+  it("accepts a target one agora above the opening", async () => {
+    vi.mocked(createGoal).mockResolvedValue("new-id");
+
+    const result = await createGoalAction({ ...COVERED_INPUT, targetAmount: 3000.01 });
+
+    expect(result).toEqual({ id: "new-id", targetAmount: 3000.01 });
+  });
+
+  it("checks a per-month entry on the cumulative target it derives", async () => {
+    // A per-month amount below the opening's float resolution derives a target
+    // equal to the opening.
+    const monthly = {
+      mode: "monthly" as const,
+      name: "קרן לדוגמה",
+      startMonth: "2026-09",
+      openingAmount: 3000,
+      monthlyAmount: 1e-14,
+      targetMonth: "2027-06",
+    };
+
+    const created = await createGoalAction(monthly);
+    const updated = await updateGoalAction({ id: VALID_ID, ...monthly });
+
+    const fieldErrors = { monthlyAmount: "הסכום לחודש חייב להעלות את היעד מעל סכום הפתיחה" };
+    expect(created.fieldErrors).toEqual(fieldErrors);
+    expect(updated.fieldErrors).toEqual(fieldErrors);
+    expect(createGoal).not.toHaveBeenCalled();
+    expect(updateGoal).not.toHaveBeenCalled();
+  });
+
+  it("refuses a per-month entry with a malformed month by its format alone", async () => {
+    const result = await createGoalAction({
+      mode: "monthly",
+      name: "קרן לדוגמה",
+      startMonth: "2026-13",
+      openingAmount: 3000,
+      monthlyAmount: 500,
+      targetMonth: "2027-06",
+    });
+
+    expect(result.fieldErrors).toEqual({ startMonth: "פורמט חודש לא תקין (חודש/שנה)" });
+    expect(createGoal).not.toHaveBeenCalled();
+  });
+
+  it("leaves a per-month entry whose target month is before its start to the target-month refusal", async () => {
+    vi.mocked(createGoal).mockRejectedValue(new InvalidGoalTargetMonthError());
+
+    const result = await createGoalAction({
+      mode: "monthly",
+      name: "קרן לדוגמה",
+      startMonth: "2026-09",
+      openingAmount: 3000,
+      monthlyAmount: 500,
+      targetMonth: "2026-06",
+    });
+
+    expect(result.fieldErrors).toEqual({
+      targetMonth: "חודש היעד לא יכול להיות לפני חודש ההתחלה",
+    });
   });
 });
 

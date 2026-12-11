@@ -10,11 +10,10 @@ import {
   archiveGoal,
   setTrackingSinceMonth,
 } from "@/lib/goals";
-// Pure derivation and the typed error are imported from their dedicated
-// (non-DB) submodules rather than the barrel, so action-seam tests can mock
-// "@/lib/goals" (the DB-backed CRUD) while still exercising the real
+// The pure derivation (in schemas) and the typed error are imported from their
+// dedicated (non-DB) submodules rather than the barrel, so action-seam tests
+// can mock "@/lib/goals" (the DB-backed CRUD) while still exercising the real
 // derivation math and instanceof checks.
-import { cumulativeTargetFromMonthly, parseYearMonth } from "@/lib/goals/progress";
 import { InvalidGoalTargetMonthError } from "@/lib/goals/errors";
 import type { GoalWriteData } from "@/lib/goals/store";
 import {
@@ -23,6 +22,7 @@ import {
   goalIdSchema,
   reorderGoalSchema,
   trackingSinceSchema,
+  storedTargetAmount,
   type GoalFormValues,
 } from "@/lib/goals/schemas";
 
@@ -40,32 +40,10 @@ function revalidateGoalPages() {
   revalidatePath("/");
 }
 
-/**
- * Resolves either form entry mode to the single stored shape: "cumulative"
- * passes its targetAmount straight through; "monthly" derives the identical
- * cumulative targetAmount via the goals module's pure derivation function
- * (CONTEXT.md "savings goal" — one goal kind in storage, not a second shape).
- */
+/** Resolves either form entry mode to the single stored shape, with the target its schema checked. */
 function toWriteData(values: GoalFormValues): GoalWriteData {
-  const { name, startMonth, openingAmount } = values;
-
-  if (values.mode === "monthly") {
-    const targetAmount = cumulativeTargetFromMonthly(
-      openingAmount,
-      values.monthlyAmount,
-      parseYearMonth(startMonth),
-      parseYearMonth(values.targetMonth),
-    );
-    return { name, startMonth, openingAmount, targetMonth: values.targetMonth, targetAmount };
-  }
-
-  return {
-    name,
-    startMonth,
-    openingAmount,
-    targetMonth: values.targetMonth,
-    targetAmount: values.targetAmount,
-  };
+  const { name, startMonth, openingAmount, targetMonth } = values;
+  return { name, startMonth, openingAmount, targetMonth, targetAmount: storedTargetAmount(values) };
 }
 
 export async function createGoalAction(

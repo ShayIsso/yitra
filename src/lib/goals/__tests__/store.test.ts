@@ -313,50 +313,50 @@ describe("archiveGoalWithStore", () => {
   });
 });
 
+const income = (n: number): MonthlyTransactions["transactions"][number] => ({
+  chargedAmount: n,
+  categoryType: "income",
+});
+const expense = (n: number): MonthlyTransactions["transactions"][number] => ({
+  chargedAmount: -n,
+  categoryType: "expense",
+});
+const monthOf = (
+  y: number,
+  m: number,
+  txns: MonthlyTransactions["transactions"],
+): MonthlyTransactions => ({ month: { year: y, month: m }, transactions: txns });
+
+const trackingSince: YearMonth = { year: 2026, month: 1 };
+
+// Assembles the live ladder the way the module's getGoalLadder does: active
+// goals from the store (sorted by priority), then the pure ladder over the
+// given months, every institution synced on the current month's 2nd. Drives
+// the real store + pure core, not a hand-built after-state.
+async function buildLadder(
+  store: GoalStore,
+  monthly: MonthlyTransactions[],
+  currentMonth: YearMonth,
+): Promise<LadderDistribution> {
+  const active = (await store.listGoals())
+    .filter((g) => g.archivedAt == null)
+    .sort((a, b) => a.priority - b.priority);
+  return buildGoalLadder({
+    trackingSince,
+    currentMonth,
+    monthly,
+    goals: active.map((g) => ({
+      id: g.id,
+      opening: g.openingAmount,
+      target: g.targetAmount,
+      startMonth: parseYearMonth(g.startMonth),
+      targetMonth: g.targetMonth ? parseYearMonth(g.targetMonth) : null,
+    })),
+    oldestSync: new Date(Date.UTC(currentMonth.year, currentMonth.month - 1, 2, 9)),
+  });
+}
+
 describe("vacation scenario (end-to-end via the store-backed ladder)", () => {
-  const income = (n: number): MonthlyTransactions["transactions"][number] => ({
-    chargedAmount: n,
-    categoryType: "income",
-  });
-  const expense = (n: number): MonthlyTransactions["transactions"][number] => ({
-    chargedAmount: -n,
-    categoryType: "expense",
-  });
-  const monthOf = (
-    y: number,
-    m: number,
-    txns: MonthlyTransactions["transactions"],
-  ): MonthlyTransactions => ({ month: { year: y, month: m }, transactions: txns });
-
-  const trackingSince: YearMonth = { year: 2026, month: 1 };
-
-  // Assembles the live ladder the way the module's getGoalLadder does: active
-  // goals from the store (sorted by priority), then the pure ladder over the
-  // given months, every institution synced on the current month's 2nd. Drives
-  // the real store + pure core, not a hand-built after-state.
-  async function buildLadder(
-    store: GoalStore,
-    monthly: MonthlyTransactions[],
-    currentMonth: YearMonth,
-  ): Promise<LadderDistribution> {
-    const active = (await store.listGoals())
-      .filter((g) => g.archivedAt == null)
-      .sort((a, b) => a.priority - b.priority);
-    return buildGoalLadder({
-      trackingSince,
-      currentMonth,
-      monthly,
-      goals: active.map((g) => ({
-        id: g.id,
-        opening: g.openingAmount,
-        target: g.targetAmount,
-        startMonth: parseYearMonth(g.startMonth),
-        targetMonth: g.targetMonth ? parseYearMonth(g.targetMonth) : null,
-      })),
-      oldestSync: new Date(Date.UTC(currentMonth.year, currentMonth.month - 1, 2, 9)),
-    });
-  }
-
   it("archiving a completed goal plus an equal spend nets to zero for the rung below", async () => {
     const { store } = makeStore(
       [
@@ -382,5 +382,56 @@ describe("vacation scenario (end-to-end via the store-backed ladder)", () => {
     // rung below is untouched.
     expect(after.rungs.some((r) => r.id === "vac")).toBe(false);
     expect(after.rungs.find((r) => r.id === "car")!.fill).toBe(carBefore);
+  });
+});
+
+describe("a goal stored with its target at or below its opening (#402)", () => {
+  // Invented: the ticket's example, ₪3,000 opening against a ₪2,000 target by
+  // June 2027, written through the store as an older goal would have been (the
+  // rule lives at the action boundary), beside a ₪5,000 goal.
+  async function seeded() {
+    const made = makeStore(
+      [goal({ id: "car", name: "רכב לדוגמה", targetAmount: 5000 })],
+      "2026-01",
+    );
+    const id = await createGoalWithStore(
+      {
+        name: "קרן לדוגמה",
+        startMonth: "2026-09",
+        openingAmount: 3000,
+        targetAmount: 2000,
+        targetMonth: "2027-06",
+      },
+      made.store,
+    );
+    return { ...made, id };
+  }
+
+  it("reads reached on the store-backed ladder, in its start month and after it", async () => {
+    const { store, id } = await seeded();
+    for (const currentMonth of [
+      { year: 2026, month: 9 },
+      { year: 2026, month: 11 },
+    ]) {
+      const ladder = await buildLadder(store, [], currentMonth);
+      expect(ladder.rungs.find((r) => r.id === id)).toMatchObject({
+        current: 2000,
+        target: 2000,
+        paceVerdict: "reached",
+      });
+    }
+  });
+
+  it("can be reordered", async () => {
+    const { store, goals, id } = await seeded();
+    await reorderGoalWithStore(id, "up", store);
+    expect(goals.find((g) => g.id === id)!.priority).toBe(1);
+    expect(goals.find((g) => g.id === "car")!.priority).toBe(2);
+  });
+
+  it("can be deleted", async () => {
+    const { store, goals, id } = await seeded();
+    await deleteGoalWithStore(id, store);
+    expect(goals.map((g) => g.id)).toEqual(["car"]);
   });
 });
