@@ -37,7 +37,7 @@ export function assessSeries(
     today,
     projections: projectSeries(patterns, recentTxns, today),
     alerts: {
-      priceChanges: detectPriceChanges(patterns, recentTxns),
+      priceChanges: detectPriceChanges(patterns, recentTxns, today),
       missedPayments: detectMissedPayments(patterns, recentTxns, today),
       dormant: detectDormant(patterns, recentTxns, today),
       newlyDetected: detectNewlyDetected(patterns, recentTxns),

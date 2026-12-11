@@ -1,8 +1,9 @@
 import {
   cadenceIntervalDays,
   indexChargesByMerchant,
-  observedChargesFor,
   projectSeries,
+  reversedAsOf,
+  seriesCharges,
 } from "./project";
 import type {
   PersistedRecurringPattern,
@@ -28,26 +29,30 @@ const MISSED_PAYMENT_GRACE_DAYS = 7; // exactly 7 days is NOT missed; 8+ is miss
  * Detects active patterns whose latest observed charge deviates by more than
  * 15% from the stored expectedAmount.
  *
- * Pure function — no Date.now() or side effects.
+ * Pure function — pass `today` in as the `home calendar day` at UTC midnight;
+ * it decides which postings were reversed by then.
  *
- * Matching goes through the shared evidence matcher, so price changes, liveness,
- * and the dormant/missed detectors can never disagree on what counts as this
- * series' charge. Uses absolute amounts — expense chargedAmounts are negative in
- * the DB; expectedAmount is stored positive.
+ * Matching goes through the shared `seriesCharges` matcher with liveness' own
+ * reversal view, so price changes, liveness, and the dormant/missed detectors
+ * can never disagree on what counts as this series' charge. Uses absolute
+ * amounts — expense chargedAmounts are negative in the DB; expectedAmount is
+ * stored positive.
  *
  * Boundary: exactly 15% does NOT trigger (strictly greater than).
  */
 export function detectPriceChanges(
   patterns: PersistedRecurringPattern[],
   recentTxns: DetectionTransaction[],
+  today: Date,
 ): PriceChangeAlert[] {
   const index = indexChargesByMerchant(recentTxns);
+  const reversed = reversedAsOf(recentTxns, today.toISOString().slice(0, 10));
   const alerts: PriceChangeAlert[] = [];
 
   for (const pattern of patterns) {
     if (pattern.status !== "active") continue;
 
-    const observed = observedChargesFor(pattern, index);
+    const observed = seriesCharges(pattern.merchant, index, reversed);
     if (observed.length === 0) continue;
 
     const latestAmount = Math.abs(observed[observed.length - 1].chargedAmount);

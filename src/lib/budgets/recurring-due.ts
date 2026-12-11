@@ -11,13 +11,15 @@
 import { monthDateRange, outflowContribution, reversedPostingIds, toAgorot } from "@/lib/analytics";
 import {
   DEFAULT_HORIZON_DAYS,
+  indexChargesByMerchant,
   projectSeries,
+  reversedAsOf,
+  seriesCharges,
   type Cadence,
   type DetectionTransaction,
   type PersistedRecurringPattern,
 } from "@/lib/recurring-detection";
 import { dayAtUtcMidnight } from "@/lib/calendar";
-import { merchantKey, sameMerchant } from "@/lib/transaction-matching";
 import { countedRows, spendRowIds, type OutlookRow } from "./outlook-rows";
 import type { YearMonth } from "./pace";
 
@@ -188,17 +190,23 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
   const { from, to } = monthDateRange(month.year, month.month);
   const spendIds = spendRowIds(input.rows);
   const evidence = input.transactions.filter((t) => t.date <= to);
-  const keyed = evidence
-    .map((t) => ({ t, key: merchantKey(t.description) }))
-    .sort((a, b) => a.t.date.localeCompare(b.t.date));
-  const projections = projectSeries([...input.patterns], evidence, dayAtUtcMidnight(today));
+  const projections = projectSeries(input.patterns, evidence, dayAtUtcMidnight(today));
+  // The month's own postings go to `judgeRecurring` unjudged for reversal: it
+  // judges them as of the day its caller gives, and the outlook's projection
+  // must still see one reversed after its data day as an arrival (#373).
+  // Earlier postings, which set the band's reference, are judged as of today.
+  const reversedToday = reversedAsOf(evidence, today);
+  const reversedBeforeMonth = new Set(
+    evidence.filter((t) => t.date < from && reversedToday.has(t.id)).map((t) => t.id),
+  );
+  const index = indexChargesByMerchant(evidence);
   const series: SeriesMonth[] = [];
 
   input.patterns.forEach((pattern, i) => {
     const { isLive, evidence: seen } = projections[i];
     if (pattern.status !== "active" || !isLive || !seen) return;
 
-    const charges = keyed.filter(({ key }) => sameMerchant(key, pattern.merchant)).map((k) => k.t);
+    const charges = seriesCharges(pattern.merchant, index, reversedBeforeMonth);
     const inMonth = charges.filter((t) => t.date >= from);
     const latest = inMonth.at(-1);
     const lastCharge = isoOf(seen.lastObservedChargeDate);

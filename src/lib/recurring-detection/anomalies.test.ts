@@ -78,21 +78,21 @@ describe("detectPriceChanges", () => {
   describe("no alert cases", () => {
     it("does not alert when no recent transactions match the pattern merchant", () => {
       const txns = [makeTxn("t1", "spotify", -100, "2025-05-01")];
-      const alerts = detectPriceChanges([basePattern], txns);
+      const alerts = detectPriceChanges([basePattern], txns, TODAY);
       expect(alerts).toHaveLength(0);
     });
 
     it("does not alert when amount change is exactly 15% (boundary — no trigger)", () => {
       // expected=100, new=115 → diff=15/100=0.15 exactly — must NOT trigger
       const txns = [makeTxn("t1", "NETFLIX.COM", -115, "2025-05-01")];
-      const alerts = detectPriceChanges([basePattern], txns);
+      const alerts = detectPriceChanges([basePattern], txns, TODAY);
       expect(alerts).toHaveLength(0);
     });
 
     it("does not alert when amount change is just under 15% (14.99%)", () => {
       // expected=100, new=114.99 → diff=0.1499 < 0.15
       const txns = [makeTxn("t1", "NETFLIX.COM", -114.99, "2025-05-01")];
-      const alerts = detectPriceChanges([basePattern], txns);
+      const alerts = detectPriceChanges([basePattern], txns, TODAY);
       expect(alerts).toHaveLength(0);
     });
 
@@ -104,7 +104,7 @@ describe("detectPriceChanges", () => {
         status: "paused",
       });
       const txns = [makeTxn("t1", "NETFLIX.COM", -200, "2025-05-01")];
-      const alerts = detectPriceChanges([paused], txns);
+      const alerts = detectPriceChanges([paused], txns, TODAY);
       expect(alerts).toHaveLength(0);
     });
 
@@ -116,12 +116,16 @@ describe("detectPriceChanges", () => {
         status: "canceled",
       });
       const txns = [makeTxn("t1", "NETFLIX.COM", -200, "2025-05-01")];
-      const alerts = detectPriceChanges([canceled], txns);
+      const alerts = detectPriceChanges([canceled], txns, TODAY);
       expect(alerts).toHaveLength(0);
     });
 
     it("returns empty array for empty patterns", () => {
-      const alerts = detectPriceChanges([], [makeTxn("t1", "NETFLIX.COM", -100, "2025-05-01")]);
+      const alerts = detectPriceChanges(
+        [],
+        [makeTxn("t1", "NETFLIX.COM", -100, "2025-05-01")],
+        TODAY,
+      );
       expect(alerts).toHaveLength(0);
     });
   });
@@ -130,7 +134,7 @@ describe("detectPriceChanges", () => {
     it("alerts when amount change is just over 15% (15.01%)", () => {
       // expected=100, new=115.01 → diff=0.1501 > 0.15 — MUST trigger
       const txns = [makeTxn("t1", "NETFLIX.COM", -115.01, "2025-05-01")];
-      const alerts = detectPriceChanges([basePattern], txns);
+      const alerts = detectPriceChanges([basePattern], txns, TODAY);
       expect(alerts).toHaveLength(1);
       expect(alerts[0].type).toBe("price_change");
       expect(alerts[0].patternId).toBe("p1");
@@ -141,14 +145,14 @@ describe("detectPriceChanges", () => {
     it("alerts with correct positive pctChange when price rises", () => {
       // expected=100, new=150 → pctChange=0.5
       const txns = [makeTxn("t1", "NETFLIX.COM", -150, "2025-05-01")];
-      const [alert] = detectPriceChanges([basePattern], txns);
+      const [alert] = detectPriceChanges([basePattern], txns, TODAY);
       expect(alert.pctChange).toBeCloseTo(0.5, 5);
     });
 
     it("alerts with correct negative pctChange when price drops", () => {
       // expected=100, new=70 → diff=30% > 15% → trigger; pctChange=-0.3
       const txns = [makeTxn("t1", "NETFLIX.COM", -70, "2025-05-01")];
-      const [alert] = detectPriceChanges([basePattern], txns);
+      const [alert] = detectPriceChanges([basePattern], txns, TODAY);
       expect(alert.pctChange).toBeCloseTo(-0.3, 5);
     });
 
@@ -158,17 +162,15 @@ describe("detectPriceChanges", () => {
         makeTxn("t1", "NETFLIX.COM", -105, "2025-03-01"),
         makeTxn("t2", "NETFLIX.COM", -120, "2025-05-01"), // most recent
       ];
-      const alerts = detectPriceChanges([basePattern], txns);
+      const alerts = detectPriceChanges([basePattern], txns, TODAY);
       expect(alerts).toHaveLength(1);
       expect(alerts[0].newAmount).toBeCloseTo(120, 2);
     });
 
-    it("handles positive (income-style) chargedAmount via Math.abs", () => {
-      // Some banks represent debits as positive amounts
+    it("never prices a series off a credit: the evidence read carries credits only to mark reversals", () => {
       const txns = [makeTxn("t1", "NETFLIX.COM", 120, "2025-05-01")];
-      const alerts = detectPriceChanges([basePattern], txns);
-      expect(alerts).toHaveLength(1);
-      expect(alerts[0].newAmount).toBeCloseTo(120, 2);
+      const alerts = detectPriceChanges([basePattern], txns, TODAY);
+      expect(alerts).toHaveLength(0);
     });
   });
 });
@@ -529,6 +531,7 @@ describe("countAnomalyAlerts", () => {
     const netflixPriceChange = detectPriceChanges(
       [makePattern({ id: "p1", merchant: "netflix", expectedAmount: 100 })],
       [makeTxn("t1", "NETFLIX", -150, "2025-05-01")],
+      TODAY,
     );
     const missed = detectMissedPayments(
       [makePattern({ id: "p2", merchant: "acme-gym" })],
@@ -615,7 +618,7 @@ describe("anomaly detectors under descriptor drift (#237)", () => {
       makeTxn("t2", NEW_BRANCH, -290, "2026-05-17"),
     ];
 
-    const [alert] = detectPriceChanges([pattern], txns);
+    const [alert] = detectPriceChanges([pattern], txns, TODAY);
 
     expect(alert.newAmount).toBeCloseTo(290, 5);
     expect(alert.oldAmount).toBeCloseTo(215, 5);
