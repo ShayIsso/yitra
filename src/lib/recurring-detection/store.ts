@@ -1,5 +1,6 @@
 import { db } from "@/db";
 import type * as schema from "@/db/schema";
+import { evidenceSince } from "./evidence-window";
 import { transactions, recurringExpenses, categories } from "@/db/schema";
 import { and, or, eq, gt, gte, lt, ne, isNull, notInArray } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -15,10 +16,11 @@ import type {
 export interface RecurringStore {
   /**
    * Fetches the evidence rows (`readDetectionEvidence`): money-out rows, plus
-   * the expense-typed credits that mark reversed postings.
-   * Wide window: ≥18 months so quarterly/annual patterns reach 3 occurrences.
+   * the expense-typed credits that mark reversed postings, from 18 months
+   * before `asOf` on. A read that judges liveness anchors it with
+   * `evidenceAsOf` (#401); detection, which runs right after a sync, at now.
    */
-  getTransactionsForDetection(): Promise<DetectionTransaction[]>;
+  getTransactionsForDetection(asOf: Date): Promise<DetectionTransaction[]>;
 
   /**
    * Upserts a detected pattern keyed on patternFingerprint.
@@ -107,13 +109,8 @@ export async function readDetectionEvidence(
 }
 
 export const drizzleRecurringStore: RecurringStore = {
-  async getTransactionsForDetection(): Promise<DetectionTransaction[]> {
-    // Fetch 18 months of history so quarterly (needs 3× per 3 months = 9 months)
-    // and annual (needs 3× = 3 years, but we require ≥3 so we get what we can)
-    // can reach the 3-occurrence threshold.
-    const cutoff = new Date();
-    cutoff.setMonth(cutoff.getMonth() - 18);
-    return readDetectionEvidence(db, cutoff.toISOString().slice(0, 10));
+  async getTransactionsForDetection(asOf: Date): Promise<DetectionTransaction[]> {
+    return readDetectionEvidence(db, evidenceSince(asOf));
   },
 
   async upsertPattern(pattern: RecurringPattern): Promise<void> {

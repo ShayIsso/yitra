@@ -7,10 +7,12 @@
  */
 
 import { describe, it, expect } from "vitest";
+import { syncDayOf, type SyncDay } from "@/lib/calendar";
 import { projectSeries, projectUpcomingCharges } from "./project";
 import type { DetectionTransaction, PersistedRecurringPattern } from "./types";
 
 const TODAY = new Date("2026-06-01T00:00:00.000Z");
+const SYNCED_TODAY = syncDayOf(TODAY);
 
 function daysBefore(base: Date, days: number): string {
   const d = new Date(base.getTime());
@@ -58,7 +60,7 @@ describe("projectSeries — liveness evidence", () => {
       makeTxn("t2", "ACME-STREAM", -40, daysBefore(TODAY, 3)),
     ];
 
-    const [projection] = projectSeries([pattern], txns, TODAY);
+    const [projection] = projectSeries([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(projection.evidence?.lastObservedChargeDate.toISOString().slice(0, 10)).toBe(
       daysBefore(TODAY, 3),
@@ -71,7 +73,7 @@ describe("projectSeries — liveness evidence", () => {
     const pattern = makePattern({ id: "p1", cadence: "monthly" });
     const txns = [makeTxn("t1", "acme-stream", -40, daysBefore(TODAY, 44))];
 
-    const [projection] = projectSeries([pattern], txns, TODAY);
+    const [projection] = projectSeries([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(projection.evidence?.silenceDays).toBe(44);
     expect(projection.isLive).toBe(true);
@@ -81,7 +83,7 @@ describe("projectSeries — liveness evidence", () => {
     const pattern = makePattern({ id: "p1", cadence: "monthly" });
     const txns = [makeTxn("t1", "acme-stream", -40, daysBefore(TODAY, 45))];
 
-    const [projection] = projectSeries([pattern], txns, TODAY);
+    const [projection] = projectSeries([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(projection.isLive).toBe(false);
   });
@@ -91,7 +93,7 @@ describe("projectSeries — liveness evidence", () => {
     const quarterly = makePattern({ id: "q", merchant: "acme-gym", cadence: "quarterly" });
     const txns = [makeTxn("t1", "acme-gym", -100, daysBefore(TODAY, 136))];
 
-    const [m, q] = projectSeries([monthly, quarterly], txns, TODAY);
+    const [m, q] = projectSeries([monthly, quarterly], txns, TODAY, SYNCED_TODAY);
 
     expect(m.isLive).toBe(false);
     expect(q.isLive).toBe(true);
@@ -101,7 +103,7 @@ describe("projectSeries — liveness evidence", () => {
     const pattern = makePattern({ id: "p1", merchant: "acme-stream" });
     const txns = [makeTxn("t1", "other-shop", -40, daysBefore(TODAY, 2))];
 
-    const [projection] = projectSeries([pattern], txns, TODAY);
+    const [projection] = projectSeries([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(projection.evidence).toBeNull();
     expect(projection.isLive).toBe(false);
@@ -111,7 +113,7 @@ describe("projectSeries — liveness evidence", () => {
     const pattern = makePattern({ id: "p1", expectedAmount: 40 });
     const txns = [makeTxn("t1", "acme-stream", -400, daysBefore(TODAY, 4))];
 
-    const [projection] = projectSeries([pattern], txns, TODAY);
+    const [projection] = projectSeries([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(projection.isLive).toBe(true);
   });
@@ -124,7 +126,7 @@ describe("projectSeries — liveness evidence", () => {
     });
     const txns = [makeTxn("t1", "my streaming service", -40, daysBefore(TODAY, 2))];
 
-    const [projection] = projectSeries([pattern], txns, TODAY);
+    const [projection] = projectSeries([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(projection.isLive).toBe(false);
   });
@@ -135,7 +137,7 @@ describe("projectSeries — forecast from evidence", () => {
     const pattern = makePattern({ id: "p1", cadence: "monthly" });
     const txns = [makeTxn("t1", "acme-stream", -40, "2026-05-20")];
 
-    const [projection] = projectSeries([pattern], txns, TODAY);
+    const [projection] = projectSeries([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(projection.evidence?.projectedDate.toISOString().slice(0, 10)).toBe("2026-06-19");
   });
@@ -149,7 +151,7 @@ describe("projectSeries — forecast from evidence", () => {
       makeTxn("t4", "acme-stream", -60, daysBefore(TODAY, 30)),
     ];
 
-    const [projection] = projectSeries([pattern], txns, TODAY);
+    const [projection] = projectSeries([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(projection.evidence?.observedAmount).toBeCloseTo(60, 2);
   });
@@ -161,7 +163,7 @@ describe("projectSeries — forecast from evidence", () => {
       makeTxn("t2", "acme-stream", -70, daysBefore(TODAY, 2)),
     ];
 
-    const [projection] = projectSeries([pattern], txns, TODAY);
+    const [projection] = projectSeries([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(projection.evidence?.observedAmount).toBeCloseTo(60, 2);
   });
@@ -176,7 +178,7 @@ describe("projectUpcomingCharges", () => {
     });
     const txns = [makeTxn("t1", "ACME-STREAM", -40, daysBefore(TODAY, 5))];
 
-    const { upcoming, total } = projectUpcomingCharges([pattern], txns, TODAY);
+    const { upcoming, total } = projectUpcomingCharges([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(upcoming).toHaveLength(1);
     expect(upcoming[0].patternId).toBe("p1");
@@ -188,7 +190,7 @@ describe("projectUpcomingCharges", () => {
     const pattern = makePattern({ id: "p1", status: "active" });
     const txns = [makeTxn("t1", "acme-stream", -40, daysBefore(TODAY, 60))];
 
-    const { upcoming, total } = projectUpcomingCharges([pattern], txns, TODAY);
+    const { upcoming, total } = projectUpcomingCharges([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(upcoming).toHaveLength(0);
     expect(total).toBe(0);
@@ -197,7 +199,7 @@ describe("projectUpcomingCharges", () => {
   it("omits a series with no evidence at all", () => {
     const pattern = makePattern({ id: "p1", merchant: "acme-stream" });
 
-    const { upcoming } = projectUpcomingCharges([pattern], [], TODAY);
+    const { upcoming } = projectUpcomingCharges([pattern], [], TODAY, SYNCED_TODAY);
 
     expect(upcoming).toHaveLength(0);
   });
@@ -206,7 +208,7 @@ describe("projectUpcomingCharges", () => {
     const pattern = makePattern({ id: "p1", status: "paused" });
     const txns = [makeTxn("t1", "acme-stream", -40, daysBefore(TODAY, 2))];
 
-    const { upcoming } = projectUpcomingCharges([pattern], txns, TODAY);
+    const { upcoming } = projectUpcomingCharges([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(upcoming).toHaveLength(0);
   });
@@ -215,7 +217,7 @@ describe("projectUpcomingCharges", () => {
     const pattern = makePattern({ id: "p1", confirmedAt: null });
     const txns = [makeTxn("t1", "acme-stream", -40, daysBefore(TODAY, 2))];
 
-    const { upcoming } = projectUpcomingCharges([pattern], txns, TODAY);
+    const { upcoming } = projectUpcomingCharges([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(upcoming).toHaveLength(1);
   });
@@ -228,7 +230,7 @@ describe("projectUpcomingCharges", () => {
       makeTxn("t2", "acme-stream", -40, daysBefore(TODAY, 6)),
     ];
 
-    const { upcoming } = projectUpcomingCharges([late, onTime], txns, TODAY);
+    const { upcoming } = projectUpcomingCharges([late, onTime], txns, TODAY, SYNCED_TODAY);
 
     expect(upcoming.map((c) => c.patternId)).toEqual(["late", "on-time"]);
     expect(upcoming[0].projectedDate.getTime()).toBeLessThan(TODAY.getTime());
@@ -242,7 +244,7 @@ describe("projectUpcomingCharges", () => {
       makeTxn("t3", "acme-stream", -90, daysBefore(TODAY, 2)),
     ];
 
-    const { upcoming, total } = projectUpcomingCharges([pattern], txns, TODAY);
+    const { upcoming, total } = projectUpcomingCharges([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(upcoming[0].expectedAmount).toBeCloseTo(90, 2);
     expect(total).toBeCloseTo(90, 2);
@@ -257,7 +259,7 @@ describe("projectUpcomingCharges", () => {
     });
     const txns = [makeTxn("t1", "acme-stream", -40, daysBefore(TODAY, 70))];
 
-    const { upcoming } = projectUpcomingCharges([pattern], txns, TODAY);
+    const { upcoming } = projectUpcomingCharges([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(upcoming[0].merchant).toBe("acme-stream");
     expect(upcoming[0].displayName).toBe("my streaming service");
@@ -273,7 +275,12 @@ describe("projectUpcomingCharges", () => {
       makeTxn("t2", "acme-club", -100, daysBefore(TODAY, 59)),
     ];
 
-    const { upcoming } = projectUpcomingCharges([inHorizon, outOfHorizon], txns, TODAY);
+    const { upcoming } = projectUpcomingCharges(
+      [inHorizon, outOfHorizon],
+      txns,
+      TODAY,
+      SYNCED_TODAY,
+    );
 
     expect(upcoming.map((c) => c.patternId)).toEqual(["in"]);
   });
@@ -290,7 +297,7 @@ describe("projectUpcomingCharges", () => {
       makeTxn("t3", "acme-club", -40, daysBefore(TODAY, 44)),
     ];
 
-    const { upcoming } = projectUpcomingCharges(patterns, txns, TODAY);
+    const { upcoming } = projectUpcomingCharges(patterns, txns, TODAY, SYNCED_TODAY);
 
     expect(upcoming.map((c) => c.patternId)).toEqual(["stale", "mid", "fresh"]);
   });
@@ -299,8 +306,12 @@ describe("projectUpcomingCharges", () => {
     const pattern = makePattern({ id: "p1" });
     const txns = [makeTxn("t1", "acme-stream", -40, daysBefore(TODAY, 5))];
 
-    expect(projectUpcomingCharges([pattern], txns, TODAY, 7).upcoming).toHaveLength(0);
-    expect(projectUpcomingCharges([pattern], txns, TODAY, 25).upcoming).toHaveLength(1);
+    expect(projectUpcomingCharges([pattern], txns, TODAY, SYNCED_TODAY, 7).upcoming).toHaveLength(
+      0,
+    );
+    expect(projectUpcomingCharges([pattern], txns, TODAY, SYNCED_TODAY, 25).upcoming).toHaveLength(
+      1,
+    );
   });
 });
 
@@ -323,7 +334,7 @@ describe("projectSeries — descriptor drift (#237)", () => {
       makeTxn("t4", NEW_BRANCH, -225, daysBefore(TODAY, 5)),
     ];
 
-    const [projection] = projectSeries([pattern], txns, TODAY);
+    const [projection] = projectSeries([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(projection.isLive).toBe(true);
     expect(projection.evidence?.silenceDays).toBe(5);
@@ -341,7 +352,7 @@ describe("projectSeries — descriptor drift (#237)", () => {
       makeTxn("t2", NEW_BRANCH, -215, daysBefore(TODAY, 10)),
     ];
 
-    expect(projectSeries([pattern], txns, TODAY)[0].isLive).toBe(true);
+    expect(projectSeries([pattern], txns, TODAY, SYNCED_TODAY)[0].isLive).toBe(true);
   });
 
   it("counts a per-charge tokenized descriptor as evidence for the plain-form series", () => {
@@ -352,7 +363,7 @@ describe("projectSeries — descriptor drift (#237)", () => {
       makeTxn("t3", "ORBITSND K7Q2M9     NORTHPORT   SE", -23.9, daysBefore(TODAY, 2)),
     ];
 
-    const [projection] = projectSeries([pattern], txns, TODAY);
+    const [projection] = projectSeries([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(projection.isLive).toBe(true);
     expect(projection.evidence?.silenceDays).toBe(2);
@@ -366,7 +377,7 @@ describe("projectSeries — descriptor drift (#237)", () => {
       makeTxn("t3", NEW_BRANCH, -215, daysBefore(TODAY, 2)),
     ];
 
-    const [projection] = projectSeries([pattern], txns, TODAY);
+    const [projection] = projectSeries([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(projection.evidence?.observedAmount).toBeCloseTo((240 + 215 + 215) / 3, 5);
   });
@@ -375,7 +386,7 @@ describe("projectSeries — descriptor drift (#237)", () => {
     const pattern = makePattern({ id: "p1", merchant: "harbor fitness" });
     const txns = [makeTxn("t1", "ORBIT SOUND", -215, daysBefore(TODAY, 2))];
 
-    const [projection] = projectSeries([pattern], txns, TODAY);
+    const [projection] = projectSeries([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(projection.isLive).toBe(false);
     expect(projection.evidence).toBeNull();
@@ -388,11 +399,42 @@ describe("projectSeries — descriptor drift (#237)", () => {
       makeTxn("t2", NEW_BRANCH, -215, daysBefore(TODAY, 4)),
     ];
 
-    const { upcoming } = projectUpcomingCharges([pattern], txns, TODAY);
+    const { upcoming } = projectUpcomingCharges([pattern], txns, TODAY, SYNCED_TODAY);
 
     expect(upcoming).toHaveLength(1);
     expect(upcoming[0].lastObservedChargeDate.toISOString().slice(0, 10)).toBe(
       daysBefore(TODAY, 4),
     );
+  });
+});
+
+describe("the forecast on a stale sync (#401)", () => {
+  const OCT_2 = new Date("2026-10-02T00:00:00.000Z");
+  const AUG_22 = { israelDay: "2026-08-22" };
+  const club = makePattern({ id: "club", merchant: "acme-club" });
+  const clubTxns = [
+    makeTxn("t-jul", "acme-club", -90, "2026-07-18"),
+    makeTxn("t-aug", "acme-club", -90, "2026-08-17"),
+  ];
+
+  it("keeps a series whose silence passed the death threshold only in unread days, expected any day", () => {
+    const ids = (syncDay: SyncDay | null) =>
+      projectUpcomingCharges([club], clubTxns, OCT_2, syncDay).upcoming.map((c) => [
+        c.patternId,
+        c.projectedDate.toISOString().slice(0, 10),
+      ]);
+    expect(ids(AUG_22)).toEqual([["club", "2026-09-16"]]);
+    expect(ids(null)).toEqual([["club", "2026-09-16"]]);
+    expect(ids(syncDayOf(OCT_2))).toEqual([]);
+  });
+
+  it("counts the horizon from today, not from the sync day", () => {
+    // Projected for Oct 17: 15 days from Oct 2, 56 from the Aug 22 sync.
+    const water = makePattern({ id: "water", merchant: "acme-water", cadence: "quarterly" });
+    const txns = [makeTxn("t-water", "acme-water", -120, "2026-07-18")];
+    for (const syncDay of [AUG_22, syncDayOf(OCT_2), null]) {
+      expect(projectUpcomingCharges([water], txns, OCT_2, syncDay).upcoming).toHaveLength(1);
+    }
+    expect(projectUpcomingCharges([water], txns, OCT_2, AUG_22, 14).upcoming).toHaveLength(0);
   });
 });

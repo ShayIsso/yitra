@@ -6,7 +6,7 @@
  */
 import type { RecurringDueInput, SuccessfulSyncStore } from "@/lib/budgets";
 import type { OutlookRow, YearMonth } from "@/lib/budgets";
-import { israelCalendarDay } from "@/lib/calendar";
+import { syncDayOf, type SyncDay } from "@/lib/calendar";
 import type {
   Cadence,
   DetectionTransaction,
@@ -126,13 +126,17 @@ export function monthRows(world: RecurringWorld, month: YearMonth = world.month)
   return world.rows.filter((r) => r.date.startsWith(monthPrefix(month)));
 }
 
-/** The rule's input for the world; the oldest sync's day as the shared read would give it. */
+/** The world's oldest sync as the shared read would give its day. */
+export function syncDayOfWorld(world: RecurringWorld): SyncDay | null {
+  return syncDayOf(earliestSync(world));
+}
+
+/** The rule's input for the world. */
 export function inputOf(world: RecurringWorld): RecurringDueInput {
-  const oldest = earliestSync(world);
   return {
     month: world.month,
     today: world.today,
-    oldestSyncDay: oldest && israelCalendarDay(oldest),
+    syncDay: syncDayOfWorld(world),
     patterns: world.patterns,
     transactions: evidenceOf(world.rows),
     rows: monthRows(world),
@@ -359,12 +363,45 @@ export const decemberSyncedAfterMidnight: RecurringWorld = {
   ],
 };
 
+const OCTOBER = { year: 2026, month: 10 };
+
+/**
+ * #401, the ticket's example: a club last charged Aug 17, seen on Oct 2, the
+ * oldest sync on Aug 22. 46 days have passed, but only 5 of them were read.
+ */
+export const octoberStaleSinceAugust: RecurringWorld = {
+  month: OCTOBER,
+  today: "2026-10-02",
+  now: new Date("2026-10-02T09:00:00Z"),
+  syncs: [{ bank: "discount", finishedAt: new Date("2026-08-22T09:00:00Z") }],
+  patterns: [series("Invented Club", "monthly", { expectedAmount: 90 })],
+  rows: [debit("Invented Club", "2026-07-18", 90), debit("Invented Club", "2026-08-17", 90)],
+};
+
+/** The same after a sync on Sep 28 that found no September charge. */
+export const octoberSyncedWithoutSeptember: RecurringWorld = {
+  ...octoberStaleSinceAugust,
+  syncs: [{ bank: "discount", finishedAt: new Date("2026-09-28T09:00:00Z") }],
+};
+
+/** One bank synced on Oct 2, the other last on Aug 22: the oldest governs. */
+export const octoberOneBankSinceAugust: RecurringWorld = {
+  ...octoberStaleSinceAugust,
+  syncs: [
+    { bank: "discount", finishedAt: new Date("2026-10-02T08:00:00Z") },
+    { bank: "max", finishedAt: new Date("2026-08-22T09:00:00Z") },
+  ],
+};
+
 /** #400: worlds that move the oldest successful sync against today, each with one success at least. */
 export const SYNC_DAY_WORLDS = {
   decemberUnsynced,
   decemberSynced,
   decemberOneBankBehind,
   decemberSyncedAfterMidnight,
+  octoberStaleSinceAugust,
+  octoberSyncedWithoutSeptember,
+  octoberOneBankSinceAugust,
 };
 
 export const WORLDS = {

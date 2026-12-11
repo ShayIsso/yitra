@@ -25,7 +25,7 @@ import {
   toAgorot,
 } from "@/lib/analytics";
 import { isMonthHistoryComplete } from "@/lib/analytics/history-coverage";
-import { israelCalendarDay, monthFullySynced } from "@/lib/calendar";
+import { israelCalendarDay, monthFullySynced, syncDayOf } from "@/lib/calendar";
 import { isMonthClosed, monthElapsed, type YearMonth } from "./pace";
 import { countedRows, type OutlookRow } from "./outlook-rows";
 import {
@@ -255,7 +255,7 @@ function asOfDataDay(
  * `today` (a clock ahead of ours); null when it predates the month's first day.
  */
 function dataDayOf(month: YearMonth, today: string, syncedAt: Date): number | null {
-  const synced = israelCalendarDay(syncedAt);
+  const synced = syncDayOf(syncedAt).israelDay;
   const reached = synced < today ? synced : today;
   return reached < isoDay(month, 1) ? null : dayOf(reached);
 }
@@ -555,7 +555,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
     counted,
     monthEnd,
     today,
-    israelCalendarDay(asOf),
+    syncDayOf(asOf).israelDay,
   );
   const dueRecurring = recurringTotal(dueCharges);
 

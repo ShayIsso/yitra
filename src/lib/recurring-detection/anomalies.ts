@@ -1,3 +1,4 @@
+import type { SyncDay } from "@/lib/calendar";
 import {
   cadenceIntervalDays,
   indexChargesByMerchant,
@@ -84,25 +85,28 @@ export function detectPriceChanges(
  *
  * Judged from liveness evidence, never from the stored nextExpectedDate
  * (ADR-0012) — a series whose merchant keeps charging is never "missed",
- * however stale that column has grown.
+ * however stale that column has grown. Silence runs to `syncDay` (#401): the
+ * data must cover the cadence plus the grace, so with no successful sync
+ * nothing is missed.
  *
  * Pure function — pass `today` in as the `home calendar day` at UTC midnight
  * (`israelDayAtUtcMidnight`); never calls new Date() internally.
- * Boundary: exactly grace-days late is NOT missed; one more day is.
+ * Boundary: exactly grace-days overdue is NOT missed; one more day is.
  */
 export function detectMissedPayments(
   patterns: PersistedRecurringPattern[],
   recentTxns: DetectionTransaction[],
   today: Date,
+  syncDay: SyncDay | null,
 ): MissedPaymentAlert[] {
-  const projections = projectSeries(patterns, recentTxns, today);
+  const projections = projectSeries(patterns, recentTxns, today, syncDay);
   const alerts: MissedPaymentAlert[] = [];
 
   patterns.forEach((pattern, i) => {
     if (pattern.status !== "active") return;
 
     const { isLive, evidence } = projections[i];
-    if (!isLive || !evidence) return;
+    if (!isLive || evidence?.silenceDays == null) return;
 
     const daysOverdue = evidence.silenceDays - cadenceIntervalDays(pattern.cadence);
     if (daysOverdue > MISSED_PAYMENT_GRACE_DAYS) {
@@ -127,6 +131,8 @@ export function detectMissedPayments(
  *
  * Mutually exclusive with detectMissedPayments. Derived at read time — nothing
  * is persisted, so a series whose charges resume is live again on the next read.
+ * Silence runs to `syncDay` (#401), and with no successful sync no day has
+ * been read: nothing goes dormant, a series without evidence included.
  *
  * Pure function — pass `today` in as the `home calendar day` at UTC midnight
  * (`israelDayAtUtcMidnight`); never calls new Date() internally.
@@ -135,8 +141,10 @@ export function detectDormant(
   patterns: PersistedRecurringPattern[],
   recentTxns: DetectionTransaction[],
   today: Date,
+  syncDay: SyncDay | null,
 ): DormantAlert[] {
-  const projections = projectSeries(patterns, recentTxns, today);
+  if (syncDay === null) return [];
+  const projections = projectSeries(patterns, recentTxns, today, syncDay);
   const alerts: DormantAlert[] = [];
 
   patterns.forEach((pattern, i) => {

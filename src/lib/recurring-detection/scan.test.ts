@@ -6,6 +6,7 @@
  */
 
 import { describe, it, expect } from "vitest";
+import { syncDayOf } from "@/lib/calendar";
 import { countPendingAnomalies, persistDetectedPatterns, alignToPersistedSeries } from "./scan";
 import type { RecurringStore } from "./store";
 import type {
@@ -59,7 +60,11 @@ function makeTxn(merchant: string, date: string): DetectionTransaction {
 describe("countPendingAnomalies", () => {
   it("returns 0 when there are no patterns at all", async () => {
     const store = makeFakeStore([]);
-    const total = await countPendingAnomalies(store, new Date("2025-06-01T00:00:00.000Z"));
+    const total = await countPendingAnomalies(
+      store,
+      new Date("2025-06-01T00:00:00.000Z"),
+      syncDayOf(new Date("2025-06-01T00:00:00.000Z")),
+    );
     expect(total).toBe(0);
   });
 
@@ -67,7 +72,11 @@ describe("countPendingAnomalies", () => {
     const pattern = makePattern({ id: "p1", confirmedAt: null });
     // Charged a few days ago → live, so newly_detected is the only alert.
     const store = makeFakeStore([pattern], [makeTxn("acme-stream", "2025-05-29")]);
-    const total = await countPendingAnomalies(store, new Date("2025-06-01T00:00:00.000Z"));
+    const total = await countPendingAnomalies(
+      store,
+      new Date("2025-06-01T00:00:00.000Z"),
+      syncDayOf(new Date("2025-06-01T00:00:00.000Z")),
+    );
     expect(total).toBe(1);
   });
 
@@ -98,7 +107,7 @@ describe("countPendingAnomalies", () => {
       [priceChangePattern, missedPattern, dormantPattern, newPattern],
       recentTxns,
     );
-    const total = await countPendingAnomalies(store, today);
+    const total = await countPendingAnomalies(store, today, syncDayOf(today));
     expect(total).toBe(4);
   });
 
@@ -109,18 +118,21 @@ describe("countPendingAnomalies", () => {
     const store = makeFakeStore([pattern], [makeTxn("acme-gym", "2026-10-30")]);
 
     // 23:30 on Dec 6 in Israel.
-    expect(await countPendingAnomalies(store, new Date("2026-12-06T21:30:00Z"))).toBe(0);
+    expect(
+      await countPendingAnomalies(
+        store,
+        new Date("2026-12-06T21:30:00Z"),
+        syncDayOf(new Date("2026-12-06T21:30:00Z")),
+      ),
+    ).toBe(0);
     // 00:30 on Dec 7 in Israel, still Dec 6 in UTC.
-    expect(await countPendingAnomalies(store, new Date("2026-12-06T22:30:00Z"))).toBe(1);
-  });
-
-  it("defaults `now` to the current time when not supplied", async () => {
-    // Silent since 2000 — dormant regardless of when the test runs, so the
-    // default-now path is exercised without a fixed clock.
-    const dormantPattern = makePattern({ id: "p1", merchant: "acme-stream" });
-    const store = makeFakeStore([dormantPattern], [makeTxn("acme-stream", "2000-01-01")]);
-    const total = await countPendingAnomalies(store);
-    expect(total).toBe(1);
+    expect(
+      await countPendingAnomalies(
+        store,
+        new Date("2026-12-06T22:30:00Z"),
+        syncDayOf(new Date("2026-12-06T22:30:00Z")),
+      ),
+    ).toBe(1);
   });
 });
 

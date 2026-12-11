@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getRecurringDueThisMonth } from "@/lib/budgets";
+import { getOldestSuccessfulSyncDay, getRecurringDueThisMonth } from "@/lib/budgets";
 import { israelCalendarDay } from "@/lib/calendar";
 
 /**
@@ -12,6 +12,6 @@ import { israelCalendarDay } from "@/lib/calendar";
  */
 export async function GET() {
   const now = new Date();
-  const { due, later } = await getRecurringDueThisMonth(now);
+  const { due, later } = await getRecurringDueThisMonth(now, await getOldestSuccessfulSyncDay());
   return NextResponse.json({ today: israelCalendarDay(now), thisMonth: due, later });
 }

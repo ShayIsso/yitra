@@ -19,12 +19,17 @@ import {
   decemberUnsynced,
   evidenceOf,
   monthRows,
+  octoberOneBankSinceAugust,
+  octoberStaleSinceAugust,
+  octoberSyncedWithoutSeptember,
   series,
   successfulSyncStoreOf,
   type RecurringWorld,
 } from "@/lib/budgets/__tests__/recurring-world";
 
 let world: RecurringWorld;
+/** Every evidence window anchor a read asked for, in order (#401). */
+let evidenceAnchors: Date[] = [];
 
 vi.mock("@/lib/budgets/outlook-drizzle-store", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/budgets/outlook-drizzle-store")>();
@@ -64,11 +69,17 @@ vi.mock("@/lib/recurring-detection", async (importOriginal) => {
     ...original,
     drizzleRecurringStore: {
       getPersistedPatterns: vi.fn(async () => world.patterns),
-      getTransactionsForDetection: vi.fn(async () => evidenceOf(world.rows)),
+      getTransactionsForDetection: vi.fn(async (asOf: Date) => {
+        evidenceAnchors.push(asOf);
+        return evidenceOf(world.rows).filter((r) => r.date >= original.evidenceSince(asOf));
+      }),
     },
-    countPendingAnomalies: vi.fn(async () => 0),
   };
 });
+
+vi.mock("@/lib/categories", () => ({
+  getAssignableCategories: vi.fn(async () => []),
+}));
 
 vi.mock("@/lib/budgets", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/budgets")>();
@@ -88,10 +99,13 @@ vi.mock("@/lib/ai-categorization", () => ({
 }));
 
 import { getMonthOutlookWithStore, type MonthOutlookStore } from "@/lib/budgets";
+import { evidenceSince } from "@/lib/recurring-detection";
 import type { Insight } from "@/lib/analytics/insights";
 import { GET as getAttention } from "../attention-counts/route";
 import { GET as getInsights } from "../insights/route";
 import { GET as getUpcoming } from "../recurring-upcoming/route";
+import SubscriptionsPage from "@/app/(dashboard)/subscriptions/page";
+import type { AnomalyAlerts, SubscriptionRow } from "@/app/(dashboard)/subscriptions/rows";
 
 type Charge = { id: string; late: boolean };
 type Group = { charges: Charge[]; total: number };
@@ -117,8 +131,12 @@ function outlookStore(w: RecurringWorld): MonthOutlookStore {
     async expenseTarget() {
       return 20000;
     },
-    async recurring() {
-      return { patterns: w.patterns, transactions: evidenceOf(w.rows) };
+    async recurring(asOf) {
+      evidenceAnchors.push(asOf);
+      return {
+        patterns: w.patterns,
+        transactions: evidenceOf(w.rows).filter((r) => r.date >= evidenceSince(asOf)),
+      };
     },
     async lastRunPerBank() {
       return [];
@@ -139,12 +157,37 @@ async function sections(w: RecurringWorld) {
   ).json()) as { insights: Insight[] };
   const card = insights.find((i) => i.kind === "upcoming-recurring");
 
-  const { lateRecurring } = (await (await getAttention()).json()) as { lateRecurring: number };
+  const { lateRecurring, anomalies } = (await (await getAttention()).json()) as {
+    lateRecurring: number;
+    anomalies: number;
+  };
   return {
     insight: card ? figure(card.charges, card.total) : figure([], 0),
     thisMonth: figure(upcoming.thisMonth.charges, upcoming.thisMonth.total),
     later: ids(upcoming.later.charges),
     lateRecurring,
+    anomalies,
+  };
+}
+
+/** What the subscriptions page hands its view: the rows and the alerts it renders. */
+async function subscriptionsPage(w: RecurringWorld) {
+  world = w;
+  vi.setSystemTime(w.now);
+  const page = await SubscriptionsPage();
+  const view = page.props.children[1] as {
+    props: { subscriptions: SubscriptionRow[]; alerts: AnomalyAlerts };
+  };
+  const { alerts, subscriptions } = view.props;
+  return {
+    rows: subscriptions,
+    alertCount:
+      alerts.priceChanges.length +
+      alerts.missedPayments.length +
+      alerts.dormant.length +
+      alerts.newlyDetected.length,
+    missed: alerts.missedPayments.map((a) => a.patternId),
+    dormant: alerts.dormant.map((a) => a.patternId),
   };
 }
 
@@ -216,6 +259,183 @@ describe("recurring still due this month, across the home surfaces", () => {
     });
   });
 
+  describe("silence measured up to the data (#401)", () => {
+    const club = "series-Invented Club";
+
+    it("on Oct 2 with the oldest sync on Aug 22: still due, not late, no anomaly, and the row says it isn't synced", async () => {
+      const { outlook, insight, thisMonth, lateRecurring, anomalies } =
+        await surfaces(octoberStaleSinceAugust);
+      for (const figure of [outlook, insight, thisMonth]) {
+        expect(figure).toEqual({ ids: [club], count: 1, total: 90, late: [] });
+      }
+      expect(lateRecurring).toBe(0);
+      expect(anomalies).toBe(0);
+
+      const page = await subscriptionsPage(octoberStaleSinceAugust);
+      expect(page).toMatchObject({ alertCount: 0, missed: [], dormant: [] });
+      expect(page.rows[0].liveness).toEqual({
+        kind: "unsynced",
+        projectedDate: "2026-09-16",
+        syncDay: "2026-08-22",
+      });
+    });
+
+    it("after a sync on Sep 28 the data covers the cadence and the grace: late, and a missed payment", async () => {
+      const { outlook, lateRecurring, anomalies } = await surfaces(octoberSyncedWithoutSeptember);
+      expect(outlook).toEqual({ ids: [club], count: 1, total: 90, late: [club] });
+      expect(lateRecurring).toBe(1);
+      expect(anomalies).toBe(1);
+      expect(await subscriptionsPage(octoberSyncedWithoutSeptember)).toMatchObject({
+        alertCount: 1,
+        missed: [club],
+        dormant: [],
+      });
+    });
+
+    it("lets the oldest sync govern when one bank synced today and another on Aug 22", async () => {
+      const { outlook, anomalies } = await surfaces(octoberOneBankSinceAugust);
+      expect(outlook).toMatchObject({ ids: [club], late: [] });
+      expect(anomalies).toBe(0);
+    });
+
+    it("raises no missed payment and no dormant series with no successful sync", async () => {
+      // 46 days silent on Oct 2, and a pool with no charge at all: both dormant
+      // once anything has synced.
+      const neverSynced: RecurringWorld = {
+        ...octoberStaleSinceAugust,
+        syncs: [],
+        patterns: [
+          ...octoberStaleSinceAugust.patterns,
+          series("Invented Pool", "monthly", { expectedAmount: 50 }),
+        ],
+      };
+      expect((await sections(neverSynced)).anomalies).toBe(0);
+      expect(await subscriptionsPage(neverSynced)).toMatchObject({ missed: [], dormant: [] });
+
+      const synced = {
+        ...neverSynced,
+        syncs: [{ bank: "discount", finishedAt: neverSynced.now }],
+      };
+      expect(await subscriptionsPage(synced)).toMatchObject({
+        dormant: [club, "series-Invented Pool"],
+      });
+    });
+
+    describe("the evidence window ends where silence ends", () => {
+      /** What every surface says of the world's one series. */
+      async function verdict(w: RecurringWorld) {
+        const { outlook, insight, thisMonth, lateRecurring, anomalies } = await surfaces(w);
+        const page = await subscriptionsPage(w);
+        return {
+          due: outlook.ids,
+          late: outlook.late,
+          insight: insight.ids,
+          thisMonth: thisMonth.ids,
+          lateRecurring,
+          anomalies,
+          missed: page.missed,
+          dormant: page.dormant,
+          row: page.rows[0].liveness.kind,
+        };
+      }
+
+      it("keeps an annual series missed, due and late two weeks after a stale sync, not a series with no evidence", async () => {
+        const insurance = "series-Invented Insurance";
+        const onSyncDay: RecurringWorld = {
+          month: { year: 2026, month: 11 },
+          today: "2026-11-30",
+          now: new Date("2026-11-30T09:00:00Z"),
+          patterns: [series("Invented Insurance", "annual", { expectedAmount: 600 })],
+          rows: [
+            debit("Invented Insurance", "2024-06-01", 600),
+            debit("Invented Insurance", "2025-06-01", 600),
+          ],
+        };
+        const twoWeeksOn: RecurringWorld = {
+          ...onSyncDay,
+          month: { year: 2026, month: 12 },
+          today: "2026-12-14",
+          now: new Date("2026-12-14T09:00:00Z"),
+          syncs: [{ bank: "discount", finishedAt: onSyncDay.now }],
+        };
+        const synced = await verdict(onSyncDay);
+        expect(synced).toEqual({
+          due: [insurance],
+          late: [insurance],
+          insight: [insurance],
+          thisMonth: [insurance],
+          lateRecurring: 1,
+          anomalies: 1,
+          missed: [insurance],
+          dormant: [],
+          row: "passed",
+        });
+        expect(await verdict(twoWeeksOn)).toEqual(synced);
+      });
+
+      it("keeps a series last charged long before a stale sync live months later, with no alert", async () => {
+        const onSyncDay: RecurringWorld = {
+          month: { year: 2026, month: 1 },
+          today: "2026-01-09",
+          now: new Date("2026-01-09T09:00:00Z"),
+          patterns: [series("Invented Licence", "annual", { expectedAmount: 400 })],
+          rows: [debit("Invented Licence", "2025-03-09", 400)],
+        };
+        const monthsOn: RecurringWorld = {
+          ...onSyncDay,
+          month: { year: 2026, month: 9 },
+          today: "2026-09-16",
+          now: new Date("2026-09-16T09:00:00Z"),
+          syncs: [{ bank: "discount", finishedAt: onSyncDay.now }],
+        };
+        const alerts = ({ anomalies, missed, dormant }: Awaited<ReturnType<typeof verdict>>) => ({
+          anomalies,
+          missed,
+          dormant,
+        });
+        const synced = await verdict(onSyncDay);
+        const later = await verdict(monthsOn);
+        expect(alerts(synced)).toEqual({ anomalies: 0, missed: [], dormant: [] });
+        expect(alerts(later)).toEqual(alerts(synced));
+        expect(synced.row).toBe("upcoming");
+        expect(later).toMatchObject({
+          row: "unsynced",
+          due: ["series-Invented Licence"],
+          insight: ["series-Invented Licence"],
+          late: [],
+        });
+      });
+
+      it("reads every surface's evidence from now when synced today, as before", async () => {
+        evidenceAnchors = [];
+        await surfaces(decemberSynced);
+        await subscriptionsPage(decemberSynced);
+        expect(evidenceAnchors.length).toBeGreaterThan(0);
+        expect(evidenceAnchors.map((d) => d.getTime())).toEqual(
+          evidenceAnchors.map(() => decemberSynced.now.getTime()),
+        );
+      });
+
+      it("anchors every surface's evidence at the oldest sync's day when it is stale", async () => {
+        evidenceAnchors = [];
+        await surfaces(octoberStaleSinceAugust);
+        await subscriptionsPage(octoberStaleSinceAugust);
+        expect(evidenceAnchors.length).toBeGreaterThan(0);
+        expect(new Set(evidenceAnchors.map((d) => d.toISOString()))).toEqual(
+          new Set(["2026-08-22T00:00:00.000Z"]),
+        );
+      });
+    });
+
+    it.each(Object.entries({ ...WORLDS, ...SYNC_DAY_WORLDS, decemberNeverSynced }))(
+      "%s: the subscriptions page's alerts are the attention count",
+      async (_, w) => {
+        const { anomalies } = await sections(w);
+        expect((await subscriptionsPage(w)).alertCount).toBe(anomalies);
+      },
+    );
+  });
+
   it("lists an arrived charge's next cycle only under בהמשך, in no this-month figure", async () => {
     const { outlook, insight, thisMonth, later } = await surfaces(WORLDS.nextCycle);
     const arrived = "series-Invented Stream";
@@ -245,7 +465,12 @@ describe("recurring still due this month, across the home surfaces", () => {
     expect(may.thisMonth.charges).toMatchObject([
       { id: "series-Invented Stream", date: "2026-05-17", late: true },
     ]);
-    // 01:30 on June 1 in Israel, still May 31 in UTC: June, and the series is dead.
+    // 01:30 on June 1 in Israel, still May 31 in UTC, after a sync at 00:30:
+    // June, and the series is dead.
+    world = {
+      ...world,
+      syncs: [{ bank: "discount", finishedAt: new Date("2026-05-31T21:30:00Z") }],
+    };
     vi.setSystemTime(new Date("2026-05-31T22:30:00Z"));
     const june = await (await getUpcoming()).json();
     expect(june).toEqual({
@@ -253,5 +478,26 @@ describe("recurring still due this month, across the home surfaces", () => {
       thisMonth: { charges: [], total: 0 },
       later: { charges: [], total: 0 },
     });
+  });
+
+  it("keeps a series live while its silence reaches the death threshold only in days nobody has read (#401)", async () => {
+    // Last charged Apr 17, synced on May 31 (44 days), seen on June 1 (45): still
+    // due on May 17, late since the data covers that day.
+    world = {
+      month: { year: 2026, month: 6 },
+      today: "2026-06-01",
+      now: new Date("2026-06-01T09:00:00Z"),
+      syncs: [{ bank: "discount", finishedAt: new Date("2026-05-31T19:00:00Z") }],
+      patterns: [series("Invented Stream")],
+      rows: [
+        debit("Invented Stream", "2026-03-17", 40),
+        debit("Invented Stream", "2026-04-17", 40),
+      ],
+    };
+    vi.setSystemTime(world.now);
+    const june = await (await getUpcoming()).json();
+    expect(june.thisMonth.charges).toMatchObject([
+      { id: "series-Invented Stream", date: "2026-05-17", late: true },
+    ]);
   });
 });

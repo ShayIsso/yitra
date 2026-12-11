@@ -7,6 +7,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, it, expect } from "vitest";
+import { syncDayOf } from "@/lib/calendar";
 import { recurringDueThisMonth, type OutlookRow } from "@/lib/budgets";
 import {
   indexChargesByMerchant,
@@ -178,7 +179,7 @@ describe("one series-charge matcher (#381)", () => {
       }
 
       const today = new Date(`${world.today}T00:00:00Z`);
-      projectSeries(world.patterns, evidence, today).forEach((p) => {
+      projectSeries(world.patterns, evidence, today, syncDayOf(today)).forEach((p) => {
         const last = p.evidence?.lastObservedChargeDate.toISOString().slice(0, 10);
         expect(last === undefined || last.endsWith("-06"), `seed ${seed}`).toBe(true);
       });

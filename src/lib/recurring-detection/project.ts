@@ -1,7 +1,7 @@
 // Direct, as the file allows: it is dependency-free, and the analytics index
 // would load the DB client into this pure core.
 import { byDateThenId, reversedPostingIds } from "@/lib/analytics/reversed-posting";
-import { dayAtUtcMidnight } from "@/lib/calendar";
+import { dayAtUtcMidnight, type SyncDay } from "@/lib/calendar";
 import { merchantKey, sameMerchant } from "@/lib/transaction-matching";
 import type { Cadence, DetectionTransaction, PersistedRecurringPattern } from "./types";
 
@@ -147,8 +147,11 @@ export function seriesCharges(
 export type ChargeEvidence = {
   /** Most recent observed matching charge. */
   lastObservedChargeDate: Date;
-  /** Days elapsed since that charge — CONTEXT.md "silence". */
-  silenceDays: number;
+  /**
+   * Days from that charge to the sync day (never past today): CONTEXT.md
+   * "silence". Null with no successful sync: no day has been read.
+   */
+  silenceDays: number | null;
   /** That charge + the cadence interval. May be in the past. */
   projectedDate: Date;
   /** Mean of the last ≤3 series charges (absolute): the observed amount, CONTEXT.md `series charge`. */
@@ -158,7 +161,10 @@ export type ChargeEvidence = {
 /** Derived lifecycle verdict for one series. Never persisted (ADR-0012). */
 export type SeriesProjection = {
   patternId: string;
-  /** Silence under the death threshold. No evidence means no life. */
+  /**
+   * Silence under the death threshold. No evidence means no life; with no
+   * successful sync every series with evidence is live.
+   */
   isLive: boolean;
   /** null when the window holds no matching charge. */
   evidence: ChargeEvidence | null;
@@ -172,7 +178,7 @@ export type ProjectedCharge = {
   /** User-set name; the UI prefers it over `merchant`. */
   displayName: string | null;
   cadence: Cadence;
-  /** Last observed charge + cadence interval. In the past when the series is late but live. */
+  /** Last observed charge + cadence interval. In the past while the series is overdue but live. */
   projectedDate: Date;
   /** Mean of the last ≤3 series charges — the evidence's `observedAmount`. */
   expectedAmount: number;
@@ -193,12 +199,25 @@ export type UpcomingChargesForecast = {
 export const DEFAULT_HORIZON_DAYS = 31;
 
 /**
+ * The day silence runs to: the sync day, capped at today (a clock ahead of
+ * ours). Days after it nobody has read, so they can't make a series missed or
+ * dormant (#401). Null with no successful sync.
+ */
+function silenceEnd(today: Date, syncDay: SyncDay | null): Date | null {
+  if (syncDay === null) return null;
+  const synced = dayAtUtcMidnight(syncDay.israelDay);
+  return synced.getTime() < today.getTime() ? synced : today;
+}
+
+/**
  * Derives each series' liveness verdict and forecast from transaction evidence —
  * one entry per input pattern, in input order, so callers can zip the two lists.
  *
  * Evidence is the series' charges with postings reversed as of `today`: a
  * reversed posting never resets a series' silence, whichever side of a month's
- * boundary its credit falls (#381).
+ * boundary its credit falls (#381). Silence runs to `syncDay` instead (#401):
+ * a credit already in the data has reversed its debit whatever day the data
+ * reaches, but days after the sync are unknown, not silent.
  *
  * Comparison uses UTC integer day-floor arithmetic, mirroring the `datesWithin`
  * semantics in src/lib/transaction-matching/dates.ts. So `today` should be the
@@ -209,7 +228,9 @@ export function projectSeries(
   patterns: readonly PersistedRecurringPattern[],
   recentTxns: readonly DetectionTransaction[],
   today: Date,
+  syncDay: SyncDay | null,
 ): SeriesProjection[] {
+  const end = silenceEnd(today, syncDay);
   const index = indexChargesByMerchant(recentTxns);
   const reversed = reversedAsOf(recentTxns, today.toISOString().slice(0, 10));
 
@@ -221,9 +242,10 @@ export function projectSeries(
     }
 
     const lastObservedChargeDate = dayAtUtcMidnight(observed[observed.length - 1].date);
-    const silenceDays = Math.floor(
-      (today.getTime() - lastObservedChargeDate.getTime()) / MS_PER_DAY,
-    );
+    const silenceDays =
+      end === null
+        ? null
+        : Math.floor((end.getTime() - lastObservedChargeDate.getTime()) / MS_PER_DAY);
 
     const projectedDate = new Date(lastObservedChargeDate.getTime());
     projectedDate.setUTCDate(projectedDate.getUTCDate() + cadenceIntervalDays(pattern.cadence));
@@ -232,7 +254,7 @@ export function projectSeries(
 
     return {
       patternId: pattern.id,
-      isLive: silenceDays < dormancyThreshold(pattern.cadence),
+      isLive: silenceDays === null || silenceDays < dormancyThreshold(pattern.cadence),
       evidence: {
         lastObservedChargeDate,
         silenceDays,
@@ -245,8 +267,9 @@ export function projectSeries(
 
 /**
  * The upcoming-charges forecast: live, non-paused series whose projected charge
- * lands within `horizonDays`. A projection already in the past (the series is
- * late but not yet dead) is kept and sorts first — "expected any day".
+ * lands within `horizonDays` of today. A projection already in the past (the
+ * series is overdue but not yet dead) is kept and sorts first — "expected any
+ * day".
  *
  * Paused series are excluded here rather than treated as dead: pausing is a user
  * decision to stop forecasting, not evidence that the charges stopped.
@@ -255,16 +278,20 @@ export function projectUpcomingCharges(
   patterns: PersistedRecurringPattern[],
   recentTxns: DetectionTransaction[],
   today: Date,
+  syncDay: SyncDay | null,
   horizonDays: number = DEFAULT_HORIZON_DAYS,
 ): UpcomingChargesForecast {
-  const projections = projectSeries(patterns, recentTxns, today);
+  const projections = projectSeries(patterns, recentTxns, today, syncDay);
   const upcoming: ProjectedCharge[] = [];
 
   patterns.forEach((pattern, i) => {
     const { isLive, evidence } = projections[i];
     if (pattern.status !== "active" || !isLive || !evidence) return;
 
-    const daysUntilProjected = cadenceIntervalDays(pattern.cadence) - evidence.silenceDays;
+    // Counted from today, not from the sync day silence runs to.
+    const daysUntilProjected = Math.ceil(
+      (evidence.projectedDate.getTime() - today.getTime()) / MS_PER_DAY,
+    );
     if (daysUntilProjected > horizonDays) return;
 
     upcoming.push({

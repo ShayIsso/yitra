@@ -13,10 +13,14 @@ import {
 import {
   getBudgetStatuses,
   getMonthlyTargets,
-  getOldestSuccessfulSync,
+  getOldestSuccessfulSyncDay,
   recurringDueThisMonth,
 } from "@/lib/budgets";
-import { drizzleRecurringStore, projectUpcomingCharges } from "@/lib/recurring-detection";
+import {
+  drizzleRecurringStore,
+  evidenceAsOf,
+  projectUpcomingCharges,
+} from "@/lib/recurring-detection";
 import { getUncategorizedTransactionCount } from "@/lib/transactions";
 import { createReviewStore } from "@/lib/ai-categorization";
 import { formatZodError } from "@/lib/api-utils";
@@ -45,6 +49,7 @@ export async function GET(request: Request) {
     const previous = previousMonth({ year, month });
     const beforePrevious = previousMonth(previous);
     const margin = reversalMargin({ year, month });
+    const pendingSyncDay = getOldestSuccessfulSyncDay();
 
     const [
       monthRows,
@@ -59,7 +64,7 @@ export async function GET(request: Request) {
       recentTxns,
       uncategorized,
       needsReview,
-      oldestSync,
+      syncDay,
     ] = await Promise.all([
       getMonthTransactionDetails(year, month),
       getMonthTransactionDetails(previous.year, previous.month),
@@ -71,19 +76,26 @@ export async function GET(request: Request) {
       getBudgetStatuses(year, month, today),
       getMonthlyTargets(),
       drizzleRecurringStore.getPersistedPatterns(),
-      drizzleRecurringStore.getTransactionsForDetection(),
+      pendingSyncDay.then((syncDay) =>
+        drizzleRecurringStore.getTransactionsForDetection(evidenceAsOf(now, syncDay)),
+      ),
       getUncategorizedTransactionCount(),
       createReviewStore().getPendingSuggestionCount(),
-      getOldestSuccessfulSync(),
+      pendingSyncDay,
     ]);
 
-    // Liveness on the same day the facts are judged on, as the month outlook does.
-    const { upcoming } = projectUpcomingCharges(patterns, recentTxns, dayAtUtcMidnight(today));
+    // Liveness on the same two days the month outlook judges it on.
+    const { upcoming } = projectUpcomingCharges(
+      patterns,
+      recentTxns,
+      dayAtUtcMidnight(today),
+      syncDay,
+    );
     // The month outlook's own due set, so the card shows the hero's figure.
     const { due } = recurringDueThisMonth({
       month: { year, month },
       today,
-      oldestSyncDay: oldestSync && israelCalendarDay(oldestSync),
+      syncDay,
       patterns,
       transactions: recentTxns,
       rows: monthRows,

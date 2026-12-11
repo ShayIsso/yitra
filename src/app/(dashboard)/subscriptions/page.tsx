@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
-import { assessSeries, drizzleRecurringStore } from "@/lib/recurring-detection";
+import { getOldestSuccessfulSyncDay } from "@/lib/budgets";
+import { assessSeries, drizzleRecurringStore, evidenceAsOf } from "@/lib/recurring-detection";
 import { getAssignableCategories } from "@/lib/categories";
 import type { Category } from "@/lib/categories";
 import { SubscriptionsHeader } from "./header";
@@ -13,15 +14,21 @@ async function loadSubscriptions(): Promise<{
   alerts: AnomalyAlerts;
 }> {
   // One transaction read feeds every detector and the projection: the same
-  // liveness evidence the upcoming forecast uses, so the two pages agree.
-  const [patterns, recentTxns] = await Promise.all([
+  // liveness evidence, and the same sync day, the upcoming forecast uses, so
+  // the two pages agree.
+  const now = new Date();
+  const pendingSyncDay = getOldestSuccessfulSyncDay();
+  const [patterns, recentTxns, syncDay] = await Promise.all([
     drizzleRecurringStore.getPersistedPatterns(),
-    drizzleRecurringStore.getTransactionsForDetection(),
+    pendingSyncDay.then((day) =>
+      drizzleRecurringStore.getTransactionsForDetection(evidenceAsOf(now, day)),
+    ),
+    pendingSyncDay,
   ]);
 
   // The attention anomaly count folds this same assessment, so its number is
   // this page's alert list.
-  const assessment = assessSeries(patterns, recentTxns, new Date());
+  const assessment = assessSeries(patterns, recentTxns, now, syncDay);
   return {
     subscriptions: toSubscriptionRows(patterns, assessment),
     alerts: assessment.alerts,

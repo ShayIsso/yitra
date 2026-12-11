@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { syncDayOf } from "@/lib/calendar";
 import { getMonthOutlookWithStore, type MonthOutlookStore, type OutlookRow } from "@/lib/budgets";
 import { extractMerchant } from "@/lib/transaction-matching";
 import { assessSeries, type PersistedRecurringPattern } from "@/lib/recurring-detection";
@@ -199,7 +200,12 @@ describe("getMonthOutlookWithStore — which postings are the series' charge (#3
       const seen = rows.filter((r) => r.date <= today);
       const outlook = await getMonthOutlookWithStore(JUNE, { today, now }, store(seen, now));
       if (outlook.state !== "active") throw new Error("not active");
-      const { projections, alerts } = assessSeries([rentSeries], evidenceOf(seen), now);
+      const { projections, alerts } = assessSeries(
+        [rentSeries],
+        evidenceOf(seen),
+        now,
+        syncDayOf(now),
+      );
       return {
         live: projections[0].isLive,
         due: outlook.dueCharges.map((c) => c.id),
@@ -230,8 +236,9 @@ describe("getMonthOutlookWithStore — which postings are the series' charge (#3
         dormantClock,
         store(
           [
+            // Silent since Apr 5 as of the Jun 6 sync: dormant on the data itself (#401).
+            row("rent-03-05", "2026-03-05", -4000, "rent"),
             row("rent-04-05", "2026-04-05", -4000, "rent"),
-            row("rent-05-05", "2026-05-05", -4000, "rent"),
             food,
             ...pairRows,
           ],

@@ -19,7 +19,7 @@ import {
   type DetectionTransaction,
   type PersistedRecurringPattern,
 } from "@/lib/recurring-detection";
-import { dayAtUtcMidnight } from "@/lib/calendar";
+import { dayAtUtcMidnight, type SyncDay } from "@/lib/calendar";
 import { countedRows, spendRowIds, type OutlookRow } from "./outlook-rows";
 import type { YearMonth } from "./pace";
 
@@ -139,11 +139,11 @@ export type RecurringDueInput = {
   /** YYYY-MM-DD, the `home calendar day`. */
   today: string;
   /**
-   * YYYY-MM-DD, the Israel calendar day of the oldest of the connected
-   * institutions' latest successful syncs (`getOldestSuccessfulSync`, the
-   * month outlook's "as of"); null with none. Judges lateness only.
+   * How far the data reaches (`getOldestSuccessfulSyncDay`, the month
+   * outlook's "as of"); null with no successful sync. Lateness needs it, and
+   * liveness measures silence up to it (#400, #401).
    */
-  oldestSyncDay: string | null;
+  syncDay: SyncDay | null;
   patterns: readonly PersistedRecurringPattern[];
   /** The recurring store's evidence read (debits and reversing credits), any months. */
   transactions: readonly DetectionTransaction[];
@@ -187,7 +187,8 @@ type SeriesMonth = {
 
 /**
  * Each live, active series' charge for the month. Liveness is ADR-0012's
- * evidence verdict on the home calendar day. Evidence stops at the month's
+ * evidence verdict, silence measured up to the sync day (#401), reversals on
+ * the home calendar day. Evidence stops at the month's
  * end: rows the bank already lists for later months (installments) would
  * otherwise make a series' latest charge next month's and hide this month's.
  *
@@ -208,7 +209,12 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
   const { from, to } = monthDateRange(month.year, month.month);
   const spendIds = spendRowIds(input.rows);
   const evidence = input.transactions.filter((t) => t.date <= to);
-  const projections = projectSeries(input.patterns, evidence, dayAtUtcMidnight(today));
+  const projections = projectSeries(
+    input.patterns,
+    evidence,
+    dayAtUtcMidnight(today),
+    input.syncDay,
+  );
   const reversedToday = reversedAsOf(evidence, today);
   const index = indexChargesByMerchant(evidence);
   const series: SeriesMonth[] = [];
@@ -286,7 +292,7 @@ export function recurringDueThisMonth(
     countedRows(input.rows, month, today),
     monthEnd,
     today,
-    input.oldestSyncDay,
+    input.syncDay?.israelDay ?? null,
   );
   const dueById = new Map(due.map((c) => [c.id, c]));
 
