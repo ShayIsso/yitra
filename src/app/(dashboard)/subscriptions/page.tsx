@@ -17,13 +17,13 @@ async function loadSubscriptions(): Promise<{
   // liveness evidence, and the same sync day, the upcoming forecast uses, so
   // the two pages agree.
   const now = new Date();
-  const syncDayRead = getOldestSuccessfulSyncDay();
+  const pendingSyncDay = getOldestSuccessfulSyncDay();
   const [patterns, recentTxns, syncDay] = await Promise.all([
     drizzleRecurringStore.getPersistedPatterns(),
-    syncDayRead.then((day) =>
+    pendingSyncDay.then((day) =>
       drizzleRecurringStore.getTransactionsForDetection(evidenceAsOf(now, day)),
     ),
-    syncDayRead,
+    pendingSyncDay,
   ]);
 
   // The attention anomaly count folds this same assessment, so its number is

@@ -49,7 +49,7 @@ export async function GET(request: Request) {
     const previous = previousMonth({ year, month });
     const beforePrevious = previousMonth(previous);
     const margin = reversalMargin({ year, month });
-    const syncDayRead = getOldestSuccessfulSyncDay();
+    const pendingSyncDay = getOldestSuccessfulSyncDay();
 
     const [
       monthRows,
@@ -76,12 +76,12 @@ export async function GET(request: Request) {
       getBudgetStatuses(year, month, today),
       getMonthlyTargets(),
       drizzleRecurringStore.getPersistedPatterns(),
-      syncDayRead.then((syncDay) =>
+      pendingSyncDay.then((syncDay) =>
         drizzleRecurringStore.getTransactionsForDetection(evidenceAsOf(now, syncDay)),
       ),
       getUncategorizedTransactionCount(),
       createReviewStore().getPendingSuggestionCount(),
-      syncDayRead,
+      pendingSyncDay,
     ]);
 
     // Liveness on the same two days the month outlook judges it on.

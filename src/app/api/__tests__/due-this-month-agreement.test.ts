@@ -324,11 +324,12 @@ describe("recurring still due this month, across the home surfaces", () => {
     describe("the evidence window ends where silence ends", () => {
       /** What every surface says of the world's one series. */
       async function verdict(w: RecurringWorld) {
-        const { outlook, thisMonth, lateRecurring, anomalies } = await surfaces(w);
+        const { outlook, insight, thisMonth, lateRecurring, anomalies } = await surfaces(w);
         const page = await subscriptionsPage(w);
         return {
           due: outlook.ids,
           late: outlook.late,
+          insight: insight.ids,
           thisMonth: thisMonth.ids,
           lateRecurring,
           anomalies,
@@ -361,6 +362,7 @@ describe("recurring still due this month, across the home surfaces", () => {
         expect(synced).toEqual({
           due: [insurance],
           late: [insurance],
+          insight: [insurance],
           thisMonth: [insurance],
           lateRecurring: 1,
           anomalies: 1,
@@ -396,10 +398,10 @@ describe("recurring still due this month, across the home surfaces", () => {
         expect(alerts(synced)).toEqual({ anomalies: 0, missed: [], dormant: [] });
         expect(alerts(later)).toEqual(alerts(synced));
         expect(synced.row).toBe("upcoming");
-        // Still expected: its projected charge falls in days nobody has synced.
         expect(later).toMatchObject({
           row: "unsynced",
           due: ["series-Invented Licence"],
+          insight: ["series-Invented Licence"],
           late: [],
         });
       });

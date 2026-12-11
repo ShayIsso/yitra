@@ -80,16 +80,18 @@ export async function getMonthOutlookWithStore(
   store: MonthOutlookStore,
 ): Promise<MonthOutlook> {
   const priorMonths = Array.from({ length: HISTORY_MONTHS }, (_, i) => addMonths(month, -(i + 1)));
-  const syncedRead = readSuccessfulSyncs(store);
-  const [monthRows, priorRows, accountStarts, target, recurring, lastRuns, synced] =
+  const pendingSyncs = readSuccessfulSyncs(store);
+  const pendingSyncDay = pendingSyncs.then((s) => syncDayOf(s.oldest));
+  const [monthRows, priorRows, accountStarts, target, recurring, lastRuns, synced, syncDay] =
     await Promise.all([
       store.loadMonth(month),
       Promise.all(priorMonths.map((m) => store.loadMonth(m))),
       store.accountHistoryStarts(),
       store.expenseTarget(),
-      syncedRead.then((s) => store.recurring(evidenceAsOf(clock.now, syncDayOf(s.oldest)))),
+      pendingSyncDay.then((day) => store.recurring(evidenceAsOf(clock.now, day))),
       store.lastRunPerBank(),
-      syncedRead,
+      pendingSyncs,
+      pendingSyncDay,
     ]);
   const { connected, runningSince } = synced;
 
@@ -107,7 +109,7 @@ export async function getMonthOutlookWithStore(
     recurring: recurringDueThisMonth({
       month,
       today: clock.today,
-      syncDay: syncDayOf(synced.oldest),
+      syncDay,
       patterns: recurring.patterns,
       transactions: recurring.transactions,
       rows: monthRows,
