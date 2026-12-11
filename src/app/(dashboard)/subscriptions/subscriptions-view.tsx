@@ -298,7 +298,8 @@ export function SubscriptionsView({
       <p className="text-caption text-muted-foreground max-w-2xl">
         התשלום הבא הוא החיוב האחרון שזוהה בתוספת מחזור החיוב. חיוב שתאריכו עבר עדיין צפוי; אם שבוע
         אחרי התאריך הוא עדיין לא בנתונים, הוא מסומן כחיוב שלא הגיע, ואחרי שקט של מחזור וחצי המנוי
-        מסומן כלא פעיל. השקט נספר עד הסנכרון האחרון של כל החשבונות: ימים שעוד לא סונכרנו לא נחשבים.
+        מסומן כלא פעיל. השקט נספר עד הסנכרון האחרון של החשבון שסונכרן הכי מזמן: ימים שעוד לא סונכרנו
+        לא נחשבים.
       </p>
 
       <CancelDialog target={cancelTarget} onClose={() => setCancelTarget(null)} />
@@ -456,7 +457,8 @@ function SubscriptionItem({
               text={
                 rowAlerts.dormant.lastObservedChargeDate === null
                   ? "לא נמצא אף חיוב תואם בהיסטוריה. ייתכן שהמנוי הסתיים."
-                  : `לא זוהה חיוב מאז ${formatDate(rowAlerts.dormant.lastObservedChargeDate)} (${rowAlerts.dormant.silenceDays} ימים). ייתכן שהמנוי הסתיים.`
+                  : // No day count: silence runs to the sync day, so it would undercount the gap to today (#401).
+                    `לא זוהה חיוב מאז ${formatDate(rowAlerts.dormant.lastObservedChargeDate)}. ייתכן שהמנוי הסתיים.`
               }
             >
               <CancelButton disabled={locked} onClick={onRequestCancel} />

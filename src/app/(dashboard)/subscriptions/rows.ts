@@ -77,8 +77,9 @@ export function toSubscriptionRow(
     // A dead series gets no projected charge; projecting one is the #192 defect.
     liveness = { kind: "silent", lastChargeDate: isoDate(evidence.lastObservedChargeDate) };
   } else {
-    // The ceiling mirrors the projection's floored silence, so days left is
-    // always the cadence interval minus the silence (0 = due today).
+    // Counted from today, never the sync day (#401). The ceiling is the
+    // forecast horizon's own (`projectUpcomingCharges`), so the two agree on
+    // a `today` that isn't midnight-aligned (0 = due today).
     const daysUntil =
       Math.ceil((evidence.projectedDate.getTime() - today.getTime()) / MS_PER_DAY) || 0;
     const projectedDate = isoDate(evidence.projectedDate);
