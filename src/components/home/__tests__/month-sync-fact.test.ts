@@ -13,8 +13,13 @@ import {
   type OutlookOf,
   type OutlookResponse,
 } from "@/components/home/outlook-view";
-import { budgetTileView } from "@/components/home/sections/view";
-import { statTileView, type StatTilesData } from "@/components/home/trends/trends-view";
+import { budgetTileView, merchantsView } from "@/components/home/sections/view";
+import {
+  categoriesView,
+  statTileView,
+  yearChartView,
+  type StatTilesData,
+} from "@/components/home/trends/trends-view";
 
 /**
  * The shown month's sync fact (#375) through the outlook load's real reducer,
@@ -173,5 +178,46 @@ describe("monthSyncFact and sectionFigures (#375)", () => {
     expect(
       monthSyncFact(monthLoadView(run(...unsynced, request(2, "2026-12"), failure(2, "2026-12")))),
     ).toBe("unsynced");
+  });
+
+  describe("categories, top merchants and the 12-month chart (#392)", () => {
+    // December's reads answered before its outlook: an empty month, so the
+    // empty states are what would flash.
+    const categories = { categories: { total: 0, rows: [] }, quiet: [], selectedIndex: 0 };
+    const surfacesAfter = (...actions: MonthLoadAction<Load>[]) => {
+      const figures = figuresAfter(...actions);
+      const chart = yearChartView(figures, trends);
+      return {
+        categories: categoriesView(figures, categories).kind,
+        merchants: merchantsView(figures, []).kind,
+        slot: chart.kind === "show" ? chart.slots[0].kind : chart.kind,
+      };
+    };
+    const all = (kind: string, slot = kind) => ({ categories: kind, merchants: kind, slot });
+
+    it("waits as their skeletons until the month's outlook answers, then says the month isn't synced", () => {
+      expect(surfacesAfter(request(1, "2026-12"))).toEqual(all("wait"));
+      expect(surfacesAfter(request(1, "2026-12"), answer(1, "2026-12", thin()))).toEqual(
+        all("unsynced"),
+      );
+    });
+
+    it("draws them as before once the outlook says the month has synced", () => {
+      expect(surfacesAfter(request(1, "2026-12"), answer(1, "2026-12", synced))).toEqual(
+        all("list", "figures"),
+      );
+    });
+
+    it("holds them on a switch back to the running month, so no empty state flashes", () => {
+      const back = [
+        request(1, "2026-12"),
+        answer(1, "2026-12", thin()),
+        request(2, "2026-11"),
+        answer(2, "2026-11", november),
+        request(3, "2026-12"),
+      ];
+      expect(surfacesAfter(...back)).toEqual(all("wait"));
+      expect(surfacesAfter(...back, answer(3, "2026-12", thin()))).toEqual(all("unsynced"));
+    });
   });
 });

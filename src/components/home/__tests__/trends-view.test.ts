@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  categoriesView,
   categoryChangeView,
   changeView,
   chartColumns,
@@ -10,9 +11,15 @@ import {
   statsCaption,
   statTileView,
   STAT_TILE_KEYS,
+  yearChartView,
   type StatTilesData,
 } from "@/components/home/trends/trends-view";
-import type { HomeTrendPoint, HomeTrendTotals } from "@/lib/reports/home-trends";
+import type {
+  HomeCategoryTrend,
+  HomeTrendPoint,
+  HomeTrendTotals,
+  QuietCategory,
+} from "@/lib/reports/home-trends";
 
 const LRM = "‎";
 
@@ -296,6 +303,152 @@ describe("statTileView", () => {
         amount: 150,
       });
     });
+  });
+});
+
+describe("categoriesView", () => {
+  // All figures invented. The 5th of December; November is the month before.
+  const NOT_SYNCED = "עוד לא סונכרנו תנועות מדצמבר";
+  const row = (amount: number): HomeCategoryTrend => ({
+    categoryId: "cat-food",
+    name: "מזון לדוגמה",
+    color: "#888888",
+    icon: "basket",
+    amount,
+    share: 1,
+    series: [400, 400, amount],
+    change: null,
+    children: [],
+  });
+  const quiet: QuietCategory[] = [
+    {
+      categoryId: "cat-gym",
+      name: "חדר כושר לדוגמה",
+      color: "#888888",
+      icon: "barbell",
+      previous: 200,
+    },
+  ];
+
+  const SYNCED = { kind: "show", notSynced: null } as const;
+  const UNSYNCED = { kind: "show", notSynced: NOT_SYNCED } as const;
+  const empty = { categories: { total: 0, rows: [] }, quiet, selectedIndex: 2 };
+
+  it("waits as the skeleton while the sync fact is unknown or the read hasn't answered", () => {
+    expect(categoriesView({ kind: "wait" }, empty)).toEqual({ kind: "wait" });
+    expect(categoriesView(SYNCED, null)).toEqual({ kind: "wait" });
+    expect(categoriesView(UNSYNCED, null)).toEqual({ kind: "wait" });
+  });
+
+  it("is the ranked list and the quiet categories while synced", () => {
+    const rows = [row(250)];
+    expect(
+      categoriesView(SYNCED, { categories: { total: 250, rows }, quiet, selectedIndex: 2 }),
+    ).toEqual({
+      kind: "list",
+      total: 250,
+      rows,
+      quiet,
+      selectedIndex: 2,
+    });
+  });
+
+  it("keeps a synced month with no spend as the empty list, so its empty state shows", () => {
+    expect(categoriesView(SYNCED, empty)).toEqual({
+      kind: "list",
+      total: 0,
+      rows: [],
+      quiet,
+      selectedIndex: 2,
+    });
+  });
+
+  it("is the not-synced line alone while unsynced, the quiet categories hidden too", () => {
+    expect(categoriesView(UNSYNCED, empty)).toEqual({ kind: "unsynced", text: NOT_SYNCED });
+  });
+
+  it("hides rows a bank listed ahead too: the flag decides, not the figures", () => {
+    expect(
+      categoriesView(UNSYNCED, {
+        categories: { total: 250, rows: [row(250)] },
+        quiet: [],
+        selectedIndex: 2,
+      }),
+    ).toEqual({ kind: "unsynced", text: NOT_SYNCED });
+  });
+});
+
+describe("yearChartView", () => {
+  // All figures invented. December is the shown month, the window's last.
+  const NOT_SYNCED = "עוד לא סונכרנו תנועות מדצמבר";
+  const SYNCED = { kind: "show", notSynced: null } as const;
+  const UNSYNCED = { kind: "show", notSynced: NOT_SYNCED } as const;
+  const point = (month: number, income: number, expenses: number, hasData = true) => ({
+    year: 2026,
+    month,
+    income,
+    expenses,
+    netSavings: income - expenses,
+    investment: 0,
+    savingsRate: null,
+    hasData,
+  });
+  const months = [point(10, 16000, 8000), point(11, 8000, 4000), point(12, 0, 250)];
+
+  const slots = (figures: typeof SYNCED | typeof UNSYNCED, ms = months, selectedIndex = 2) => {
+    const view = yearChartView(figures, { months: ms, selectedIndex });
+    if (view.kind !== "show") throw new Error("expected show");
+    return view.slots;
+  };
+
+  it("waits as the skeleton while the sync fact is unknown or the read hasn't answered", () => {
+    expect(yearChartView({ kind: "wait" }, { months, selectedIndex: 2 })).toEqual({
+      kind: "wait",
+    });
+    expect(yearChartView(SYNCED, null)).toEqual({ kind: "wait" });
+    expect(yearChartView(UNSYNCED, null)).toEqual({ kind: "wait" });
+  });
+
+  it("draws every month's bars and figures while synced", () => {
+    expect(slots(SYNCED)).toEqual([
+      { kind: "figures", income: 16000, expenses: 8000, bars: { income: 1, expenses: 0.5 } },
+      { kind: "figures", income: 8000, expenses: 4000, bars: { income: 0.5, expenses: 0.25 } },
+      { kind: "figures", income: 0, expenses: 250, bars: chartColumns(months)[2] },
+    ]);
+  });
+
+  it("draws a synced month with no spend as its ₪0 figures", () => {
+    const empty = [months[0], months[1], point(12, 0, 0, false)];
+    expect(slots(SYNCED, empty)[2]).toEqual({
+      kind: "figures",
+      income: 0,
+      expenses: 0,
+      bars: { income: 0, expenses: 0 },
+    });
+  });
+
+  it("draws no bars in the unsynced month's slot and says why, rows listed ahead included", () => {
+    expect(slots(UNSYNCED)[2]).toEqual({ kind: "unsynced", text: NOT_SYNCED });
+  });
+
+  it("leaves every other month as it draws while synced", () => {
+    expect(slots(UNSYNCED).slice(0, 2)).toEqual(slots(SYNCED).slice(0, 2));
+  });
+
+  it("keeps the scale over all twelve, even where the hidden month holds the largest figure", () => {
+    const ahead = [months[0], months[1], point(12, 0, 28000)];
+    expect(slots(UNSYNCED, ahead).slice(0, 2)).toEqual(slots(SYNCED, ahead).slice(0, 2));
+    expect(slots(UNSYNCED, ahead)[0]).toMatchObject({
+      bars: { income: 16000 / 28000, expenses: 8000 / 28000 },
+    });
+  });
+
+  it("hides the shown month's slot wherever it sits in the window", () => {
+    expect(slots(UNSYNCED, months, 1).map((s) => s.kind)).toEqual([
+      "figures",
+      "unsynced",
+      "figures",
+    ]);
   });
 });
 
