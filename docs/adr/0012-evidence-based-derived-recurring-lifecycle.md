@@ -90,7 +90,7 @@ the series' previous up to 3 postings unreversed as of today (CONTEXT.md `series
 due rule also hands on the month's postings reversed as of today that are in band of that same
 reference, for the month outlook to judge as of its data day. The evidence read carries the
 expense-typed credits, so a debit reversed in the next month's first days is no evidence. The
-observed amount is the mean of the last 3 accepted postings; the subscriptions table still shows
+observed amount is the mean of the last 3 accepted postings; the subscriptions page still shows
 the stored `expectedAmount`.
 
 This amends the Consequences bullet "Liveness matching is amount-agnostic": a price change within

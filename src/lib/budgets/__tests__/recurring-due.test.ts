@@ -238,7 +238,7 @@ describe("recurringDueThisMonth", () => {
         patterns,
         rows,
       }) satisfies RecurringWorld;
-    const reversedRow = (description: string, date: string, amount: number, on: string) => [
+    const reversedPair = (description: string, date: string, amount: number, on: string) => [
       debit(description, date, amount),
       { ...debit(description, on, -amount), id: `${description}@${date} reversal` },
     ];
@@ -254,8 +254,8 @@ describe("recurringDueThisMonth", () => {
           debit("Invented Rent", "2026-03-06", 4000),
           debit("Invented Rent", "2026-04-06", 4000),
           debit("Invented Rent", "2026-05-06", 4000),
-          ...reversedRow("Invented Rent", "2026-06-01", 1500, "2026-06-02"),
-          ...reversedRow("Invented Rent", "2026-06-04", 1500, "2026-06-05"),
+          ...reversedPair("Invented Rent", "2026-06-01", 1500, "2026-06-02"),
+          ...reversedPair("Invented Rent", "2026-06-04", 1500, "2026-06-05"),
           debit("Invented Rent", "2026-06-09", 700),
         ],
       );
@@ -273,7 +273,7 @@ describe("recurringDueThisMonth", () => {
         [series("Invented Insurance", "annual")],
         [
           debit("Invented Insurance", "2025-06-06", 4000),
-          ...reversedRow("Invented Insurance", "2026-06-04", 1800, "2026-06-05"),
+          ...reversedPair("Invented Insurance", "2026-06-04", 1800, "2026-06-05"),
           debit("Invented Insurance", "2026-06-08", 1200),
         ],
       );
@@ -297,8 +297,8 @@ describe("recurringDueThisMonth", () => {
         [
           debit("Invented Rent", "2026-03-06", 4000),
           debit("Invented Rent", "2026-04-06", 4000),
-          ...reversedRow("Invented Rent", "2026-05-01", 1500, "2026-05-02"),
-          ...reversedRow("Invented Rent", "2026-05-04", 1500, "2026-05-05"),
+          ...reversedPair("Invented Rent", "2026-05-01", 1500, "2026-05-02"),
+          ...reversedPair("Invented Rent", "2026-05-04", 1500, "2026-05-05"),
           debit("Invented Rent", "2026-05-06", 4000),
           debit("Invented Rent", "2026-06-08", 700),
         ],

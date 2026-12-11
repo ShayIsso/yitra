@@ -126,6 +126,8 @@ describe("seriesCharges", () => {
     expect(charged(monthly([10.05, 4.01]))).toEqual([10.05]);
     expect(charged(monthly([10.01, 10.04, 25.06]))).toEqual([10.01, 10.04, 25.06]);
     expect(charged(monthly([10.01, 10.04, 25.07]))).toEqual([10.01, 10.04]);
+    expect(charged(monthly([10.02, 10.03, 4.01]))).toEqual([10.02, 10.03, 4.01]);
+    expect(charged(monthly([10.02, 10.03, 4]))).toEqual([10.02, 10.03]);
   });
 
   it("reads same-day postings in id order, whatever order the read gave them", () => {

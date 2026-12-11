@@ -1,6 +1,6 @@
 // Direct, as the file allows: it is dependency-free, and the analytics index
 // would load the DB client into this pure core.
-import { reversedPostingIds } from "@/lib/analytics/reversed-posting";
+import { byDateThenId, reversedPostingIds } from "@/lib/analytics/reversed-posting";
 import { dayAtUtcMidnight } from "@/lib/calendar";
 import { merchantKey, sameMerchant } from "@/lib/transaction-matching";
 import type { Cadence, DetectionTransaction, PersistedRecurringPattern } from "./types";
@@ -86,9 +86,6 @@ function median(amounts: readonly number[]): number {
  */
 const withinBand = (agorot: number, reference: number) =>
   agorot * SERIES_AMOUNT_BAND >= reference && agorot <= reference * SERIES_AMOUNT_BAND;
-
-const byDateThenId = (a: DetectionTransaction, b: DetectionTransaction) =>
-  a.date.localeCompare(b.date) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**
  * A series' postings as the matcher reads them, oldest first: `charges` are

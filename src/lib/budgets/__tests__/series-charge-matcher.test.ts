@@ -140,7 +140,7 @@ describe("one series-charge matcher (#381)", () => {
   it("lists as the month's postings liveness' charges and only the in-band postings reversed as of today, never a stray row", () => {
     let checked = 0;
     let reversedListed = 0;
-    let pollutedSeen = 0;
+    let strayAfterReversalsSeen = 0;
     for (let seed = 1; seed <= 500; seed++) {
       const { world, strays } = randomWorld(seed);
       const evidence = evidenceOf(world.rows);
@@ -171,7 +171,7 @@ describe("one series-charge matcher (#381)", () => {
           `seed ${seed}`,
         ).toBe(false);
         reversedListed += charge.postingIds?.filter((id) => reversedToday.has(id)).length ?? 0;
-        pollutedSeen += postings.filter(
+        strayAfterReversalsSeen += postings.filter(
           (t) => t.date === `${from.slice(0, 8)}14` && t.date <= world.today,
         ).length;
         checked += 1;
@@ -185,7 +185,7 @@ describe("one series-charge matcher (#381)", () => {
     }
     expect(checked).toBeGreaterThan(300);
     expect(reversedListed).toBeGreaterThan(20);
-    expect(pollutedSeen).toBeGreaterThan(20);
+    expect(strayAfterReversalsSeen).toBeGreaterThan(20);
   });
 
   it("leaves merchant matching of postings to the matcher: no budgets file reads merchant identity", () => {
