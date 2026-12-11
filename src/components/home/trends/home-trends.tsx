@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { ReportSection as Section } from "@/components/reports/parts";
-import { SectionError } from "../sections/parts";
+import { SectionError, SectionNotSynced } from "../sections/parts";
 import { monthKey, reportsMonthHref } from "@/components/reports/format";
 import type { HomeTrends as HomeTrendsData } from "@/lib/reports/home-trends";
 import { useMonthLoad } from "../month-load";
@@ -11,7 +11,7 @@ import { monthName, sameMonth, shiftMonth, type HomeMonth, type MonthRange } fro
 import { CategoryList, CategoryListSkeleton } from "./category-list";
 import { StatTiles, StatTilesSkeleton } from "./stat-tiles";
 import { sectionFigures, type MonthSyncFact } from "../outlook-view";
-import { comparisonLabel, statsCaption } from "./trends-view";
+import { categoriesView, comparisonLabel, statsCaption, yearChartView } from "./trends-view";
 import { YearChart, YearChartSkeleton } from "./year-chart";
 
 async function readTrends(month: HomeMonth, signal: AbortSignal): Promise<HomeTrendsData> {
@@ -41,7 +41,11 @@ export const HomeTrends = React.memo(function HomeTrends({
   range: MonthRange;
   refreshKey: string;
   visible: boolean;
-  /** This month's sync fact: the stat tiles wait while it is unknown, and show no figures unsynced. */
+  /**
+   * This month's sync fact: the stat tiles, categories and chart wait while it
+   * is unknown; unsynced, the tiles and the month's chart slot show no
+   * figures, and the categories no list.
+   */
   syncFact: MonthSyncFact;
   onSelect: (month: HomeMonth) => void;
 }) {
@@ -66,6 +70,8 @@ export const HomeTrends = React.memo(function HomeTrends({
   const notSynced = figures.kind === "show" ? figures.notSynced : null;
   // Held as the skeleton while the sync fact is unknown, so a month's ₪0 never flashes.
   const tiles = figures.kind === "show" ? data : null;
+  const categories = categoriesView(figures, data);
+  const chart = yearChartView(figures, data);
 
   return (
     <>
@@ -99,11 +105,15 @@ export const HomeTrends = React.memo(function HomeTrends({
         >
           {failed ? (
             <SectionError what="ההוצאות לפי קטגוריה" onRetry={retry} retrying={retrying} />
-          ) : data ? (
+          ) : categories.kind === "wait" || data === null ? (
+            <CategoryListSkeleton />
+          ) : categories.kind === "unsynced" ? (
+            <SectionNotSynced text={categories.text} />
+          ) : (
             <CategoryList
-              total={data.categories.total}
-              rows={data.categories.rows}
-              quiet={data.quiet}
+              total={categories.total}
+              rows={categories.rows}
+              quiet={categories.quiet}
               quietLabel={
                 running
                   ? `ב${monthName(previous)} היו הוצאות גם על אלה, החודש עוד לא:`
@@ -112,8 +122,6 @@ export const HomeTrends = React.memo(function HomeTrends({
               selectedIndex={data.selectedIndex}
               comparedTo={comparedTo}
             />
-          ) : (
-            <CategoryListSkeleton />
           )}
         </Section>
 
@@ -124,10 +132,16 @@ export const HomeTrends = React.memo(function HomeTrends({
         >
           {failed ? (
             <SectionError what="שנים־עשר החודשים" onRetry={retry} retrying={retrying} />
-          ) : data ? (
-            <YearChart months={data.months} selected={month} range={range} onSelect={onSelect} />
-          ) : (
+          ) : chart.kind === "wait" || data === null ? (
             <YearChartSkeleton />
+          ) : (
+            <YearChart
+              months={data.months}
+              slots={chart.slots}
+              selected={month}
+              range={range}
+              onSelect={onSelect}
+            />
           )}
         </Section>
       </div>

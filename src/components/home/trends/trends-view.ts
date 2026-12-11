@@ -1,9 +1,11 @@
 import type { MonthChange } from "@/lib/analytics/month-metrics";
 import type {
   CategoryChange,
+  HomeCategoryTrend,
   HomeTrendComparison,
   HomeTrendTotals,
   HomeTrends,
+  QuietCategory,
 } from "@/lib/reports/home-trends";
 import { toAgorot } from "@/lib/analytics/agorot";
 import {
@@ -12,6 +14,7 @@ import {
   formatSignedPercent,
 } from "@/components/reports/format";
 import { monthName } from "../month";
+import type { SectionFigures } from "../outlook-view";
 import type { DeltaView } from "@/components/reports/parts";
 
 /**
@@ -225,4 +228,59 @@ export function chartColumns(
   const max = Math.max(0, ...months.flatMap((m) => [m.income, m.expenses]));
   const scale = (v: number) => (max > 0 ? Math.max(0, v) / max : 0);
   return months.map((m) => ({ income: scale(m.income), expenses: scale(m.expenses) }));
+}
+
+export type CategoriesView =
+  | { kind: "wait" }
+  | { kind: "unsynced"; text: string }
+  | { kind: "list"; total: number; rows: HomeCategoryTrend[]; quiet: QuietCategory[] };
+
+/**
+ * Where the month's money went: held while its read or its sync fact is
+ * pending; while nothing of the month has synced, the not-synced line in
+ * place of the list, its empty state and the quiet categories (#392). Decided
+ * by the flag, never by the rows, since a bank lists installments ahead.
+ */
+export function categoriesView(
+  figures: SectionFigures,
+  data: Pick<HomeTrends, "categories" | "quiet"> | null,
+): CategoriesView {
+  if (figures.kind === "wait" || data === null) return { kind: "wait" };
+  if (figures.notSynced !== null) return { kind: "unsynced", text: figures.notSynced };
+  return { kind: "list", ...data.categories, quiet: data.quiet };
+}
+
+export type YearSlot =
+  | {
+      kind: "figures";
+      income: number;
+      expenses: number;
+      /** Bar lengths, by {@link chartColumns}. */
+      bars: { income: number; expenses: number };
+    }
+  | { kind: "unsynced"; text: string };
+
+export type YearChartView = { kind: "wait" } | { kind: "show"; slots: YearSlot[] };
+
+/**
+ * The twelve-month chart's slots, aligned to `months`. While nothing of the
+ * shown month has synced, its slot has no bars and its only words are the
+ * line saying so (#392). The scale still spans all twelve months, so every
+ * other month draws exactly as it does synced.
+ */
+export function yearChartView(
+  figures: SectionFigures,
+  data: Pick<HomeTrends, "months" | "selectedIndex"> | null,
+): YearChartView {
+  if (figures.kind === "wait" || data === null) return { kind: "wait" };
+  const { notSynced } = figures;
+  const columns = chartColumns(data.months);
+  return {
+    kind: "show",
+    slots: data.months.map((m, i) =>
+      notSynced !== null && i === data.selectedIndex
+        ? { kind: "unsynced", text: notSynced }
+        : { kind: "figures", income: m.income, expenses: m.expenses, bars: columns[i] },
+    ),
+  };
 }

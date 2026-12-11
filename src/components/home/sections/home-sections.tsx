@@ -53,7 +53,10 @@ export const HomeSections = React.memo(function HomeSections({
   month: HomeMonth;
   refreshKey: string;
   visible: boolean;
-  /** This month's sync fact: the budgets wait while it is unknown, and show no pace unsynced. */
+  /**
+   * This month's sync fact: the budgets and top merchants wait while it is
+   * unknown; unsynced, the budgets show no pace and the merchants no list.
+   */
   syncFact: MonthSyncFact;
   /** Last run per current institution; [] when that read failed (unknown, not "none"). */
   lastSyncRuns: SyncRunSummary[];
@@ -114,17 +117,14 @@ export const HomeSections = React.memo(function HomeSections({
   const day = today ?? israelCalendarDay(new Date());
   // The next re-read tries a failed balances read again.
   const balances = onboardingBalances(accounts.data, accounts.failed);
+  const figures = sectionFigures(syncFact, month);
   return (
     <div className="flex flex-col gap-6">
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-6">
-          <BudgetsSection
-            load={budgets}
-            categoriesById={categoriesById}
-            figures={sectionFigures(syncFact, month)}
-          />
+          <BudgetsSection load={budgets} categoriesById={categoriesById} figures={figures} />
           <GoalsSection load={goals} />
-          <MerchantsSection load={merchants} />
+          <MerchantsSection load={merchants} figures={figures} />
         </div>
         <div className="flex min-w-0 flex-col gap-6">
           <AttentionSection

@@ -17,7 +17,7 @@ import { budgetTileView, merchantsView } from "@/components/home/sections/view";
 import {
   categoriesView,
   statTileView,
-  yearSlots,
+  yearChartView,
   type StatTilesData,
 } from "@/components/home/trends/trends-view";
 
@@ -181,34 +181,31 @@ describe("monthSyncFact and sectionFigures (#375)", () => {
   });
 
   describe("categories, top merchants and the 12-month chart (#392)", () => {
-    // A row a bank listed ahead, so only the flag can tell the month apart.
+    // December's reads answered before its outlook: an empty month, so the
+    // empty states are what would flash.
     const categories = { categories: { total: 0, rows: [] }, quiet: [] };
-    const merchants = [{ merchant: "חשמל לדוגמה", amount: 250 }];
-    const surfaces = (notSynced: string | null) => ({
-      categories: categoriesView(categories, notSynced).kind,
-      merchants: merchantsView(merchants, notSynced).kind,
-      slot: yearSlots(trends.months, trends.selectedIndex, notSynced)[0].kind,
-    });
+    const surfacesAfter = (...actions: MonthLoadAction<Load>[]) => {
+      const figures = figuresAfter(...actions);
+      const chart = yearChartView(figures, trends);
+      return {
+        categories: categoriesView(figures, categories).kind,
+        merchants: merchantsView(figures, []).kind,
+        slot: chart.kind === "show" ? chart.slots[0].kind : chart.kind,
+      };
+    };
+    const all = (kind: string, slot = kind) => ({ categories: kind, merchants: kind, slot });
 
     it("waits as their skeletons until the month's outlook answers, then says the month isn't synced", () => {
-      expect(figuresAfter(request(1, "2026-12"))).toEqual({ kind: "wait" });
-      const figures = figuresAfter(request(1, "2026-12"), answer(1, "2026-12", thin()));
-      if (figures.kind !== "show") throw new Error("expected show");
-      expect(surfaces(figures.notSynced)).toEqual({
-        categories: "unsynced",
-        merchants: "unsynced",
-        slot: "unsynced",
-      });
+      expect(surfacesAfter(request(1, "2026-12"))).toEqual(all("wait"));
+      expect(surfacesAfter(request(1, "2026-12"), answer(1, "2026-12", thin()))).toEqual(
+        all("unsynced"),
+      );
     });
 
     it("draws them as before once the outlook says the month has synced", () => {
-      const figures = figuresAfter(request(1, "2026-12"), answer(1, "2026-12", synced));
-      if (figures.kind !== "show") throw new Error("expected show");
-      expect(surfaces(figures.notSynced)).toEqual({
-        categories: "list",
-        merchants: "list",
-        slot: "figures",
-      });
+      expect(surfacesAfter(request(1, "2026-12"), answer(1, "2026-12", synced))).toEqual(
+        all("list", "figures"),
+      );
     });
 
     it("holds them on a switch back to the running month, so no empty state flashes", () => {
@@ -219,7 +216,8 @@ describe("monthSyncFact and sectionFigures (#375)", () => {
         answer(2, "2026-11", november),
         request(3, "2026-12"),
       ];
-      expect(figuresAfter(...back)).toEqual({ kind: "wait" });
+      expect(surfacesAfter(...back)).toEqual(all("wait"));
+      expect(surfacesAfter(...back, answer(3, "2026-12", thin()))).toEqual(all("unsynced"));
     });
   });
 });
