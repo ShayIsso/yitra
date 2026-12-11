@@ -64,11 +64,26 @@ export function debit(
   };
 }
 
-/** Money-out evidence, as the recurring store reads it: debits only, uncategorized kept. */
+/**
+ * The evidence as the recurring store reads it (`readDetectionEvidence`): debits
+ * that aren't internal flows, uncategorized kept, and expense-typed credits.
+ */
 export function evidenceOf(rows: readonly OutlookRow[]): DetectionTransaction[] {
+  const internal = ["transfer", "ignore", "investment"];
   return rows
-    .filter((r) => r.chargedAmount < 0)
-    .map(({ id, description, date, chargedAmount }) => ({ id, description, date, chargedAmount }));
+    .filter((r) =>
+      r.chargedAmount < 0
+        ? !internal.includes(r.categoryType ?? "")
+        : r.chargedAmount > 0 && r.categoryType === "expense",
+    )
+    .map(({ id, description, date, chargedAmount, categoryId, categoryType }) => ({
+      id,
+      description,
+      date,
+      chargedAmount,
+      categoryId,
+      categoryType,
+    }));
 }
 
 const monthPrefix = ({ year, month }: YearMonth) => `${year}-${String(month).padStart(2, "0")}-`;

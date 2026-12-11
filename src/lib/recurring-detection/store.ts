@@ -1,6 +1,8 @@
 import { db } from "@/db";
+import type * as schema from "@/db/schema";
 import { transactions, recurringExpenses, categories } from "@/db/schema";
-import { and, or, eq, gte, lt, ne, isNull, notInArray } from "drizzle-orm";
+import { and, or, eq, gt, gte, lt, ne, isNull, notInArray } from "drizzle-orm";
+import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type {
   DetectionTransaction,
   RecurringPattern,
@@ -12,7 +14,8 @@ import type {
 
 export interface RecurringStore {
   /**
-   * Fetches transactions for the detection scan.
+   * Fetches the evidence rows (`readDetectionEvidence`): money-out rows, plus
+   * the expense-typed credits that mark reversed postings.
    * Wide window: ≥18 months so quarterly/annual patterns reach 3 occurrences.
    */
   getTransactionsForDetection(): Promise<DetectionTransaction[]>;
@@ -49,6 +52,60 @@ export interface RecurringStore {
 
 // ── Drizzle implementation ────────────────────────────────────────────────────
 
+/**
+ * The evidence rows dated `since` (YYYY-MM-DD) or later, with their category:
+ *  - money-OUT, non-internal rows: chargedAmount < 0 and the category type is
+ *    NOT transfer/ignore/investment. Uncategorized rows are KEPT, since most
+ *    subscriptions are uncategorized before rules exist. Detection and the
+ *    series' charges read only these.
+ *  - expense-typed credits, which only mark a debit a `reversed posting`
+ *    (#381): one reversed in the next month's first days is no evidence.
+ */
+export async function readDetectionEvidence(
+  database: PostgresJsDatabase<typeof schema>,
+  since: string,
+): Promise<DetectionTransaction[]> {
+  const rows = await database
+    .select({
+      id: transactions.id,
+      description: transactions.description,
+      chargedAmount: transactions.chargedAmount,
+      date: transactions.date,
+      categoryId: transactions.categoryId,
+      categoryType: categories.type,
+    })
+    .from(transactions)
+    .leftJoin(categories, eq(transactions.categoryId, categories.id))
+    .where(
+      and(
+        gte(transactions.date, since),
+        or(
+          and(
+            lt(transactions.chargedAmount, "0"),
+            or(
+              isNull(categories.type),
+              notInArray(categories.type, ["transfer", "ignore", "investment"]),
+            ),
+          ),
+          and(gt(transactions.chargedAmount, "0"), eq(categories.type, "expense")),
+        ),
+      ),
+    )
+    // Detection is order-sensitive at the margins (greedy clustering, and the
+    // first-match-wins amount buckets), so an unordered scan could shift a
+    // verdict between syncs over identical data.
+    .orderBy(transactions.date, transactions.id);
+
+  return rows.map((row) => ({
+    id: row.id,
+    description: row.description,
+    chargedAmount: Number(row.chargedAmount),
+    date: row.date,
+    categoryId: row.categoryId,
+    categoryType: row.categoryType,
+  }));
+}
+
 export const drizzleRecurringStore: RecurringStore = {
   async getTransactionsForDetection(): Promise<DetectionTransaction[]> {
     // Fetch 18 months of history so quarterly (needs 3× per 3 months = 9 months)
@@ -56,43 +113,7 @@ export const drizzleRecurringStore: RecurringStore = {
     // can reach the 3-occurrence threshold.
     const cutoff = new Date();
     cutoff.setMonth(cutoff.getMonth() - 18);
-    const cutoffStr = cutoff.toISOString().slice(0, 10);
-
-    // Detection only considers money-OUT, non-internal transactions:
-    //  - chargedAmount < 0  → expenses are negative; income/refunds are positive.
-    //  - category type is NOT transfer/ignore/investment (internal/non-spend flows).
-    //    Uncategorized rows (categoryId IS NULL → category.type IS NULL) are KEPT,
-    //    since most subscriptions are uncategorized before rules exist.
-    const rows = await db
-      .select({
-        id: transactions.id,
-        description: transactions.description,
-        chargedAmount: transactions.chargedAmount,
-        date: transactions.date,
-      })
-      .from(transactions)
-      .leftJoin(categories, eq(transactions.categoryId, categories.id))
-      .where(
-        and(
-          gte(transactions.date, cutoffStr),
-          lt(transactions.chargedAmount, "0"),
-          or(
-            isNull(categories.type),
-            notInArray(categories.type, ["transfer", "ignore", "investment"]),
-          ),
-        ),
-      )
-      // Detection is order-sensitive at the margins (greedy clustering, and the
-      // first-match-wins amount buckets), so an unordered scan could shift a
-      // verdict between syncs over identical data.
-      .orderBy(transactions.date, transactions.id);
-
-    return rows.map((row) => ({
-      id: row.id,
-      description: row.description,
-      chargedAmount: Number(row.chargedAmount),
-      date: row.date,
-    }));
+    return readDetectionEvidence(db, cutoff.toISOString().slice(0, 10));
   },
 
   async upsertPattern(pattern: RecurringPattern): Promise<void> {
