@@ -52,7 +52,7 @@ export function detectPriceChanges(
   for (const pattern of patterns) {
     if (pattern.status !== "active") continue;
 
-    const observed = seriesCharges(pattern.merchant, index, reversed);
+    const observed = seriesCharges(pattern.merchant, index, reversed).charges;
     if (observed.length === 0) continue;
 
     const latestAmount = Math.abs(observed[observed.length - 1].chargedAmount);

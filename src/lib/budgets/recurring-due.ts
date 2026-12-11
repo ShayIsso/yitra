@@ -208,14 +208,7 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
   const spendIds = spendRowIds(input.rows);
   const evidence = input.transactions.filter((t) => t.date <= to);
   const projections = projectSeries(input.patterns, evidence, dayAtUtcMidnight(today));
-  // The month's own postings go to `judgeRecurring` unjudged for reversal: it
-  // judges them as of the day its caller gives, and the outlook's projection
-  // must still see one reversed after its data day as an arrival (#373).
-  // Earlier postings, which set the band's reference, are judged as of today.
   const reversedToday = reversedAsOf(evidence, today);
-  const reversedBeforeMonth = new Set(
-    evidence.filter((t) => t.date < from && reversedToday.has(t.id)).map((t) => t.id),
-  );
   const index = indexChargesByMerchant(evidence);
   const series: SeriesMonth[] = [];
 
@@ -223,8 +216,12 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
     const { isLive, evidence: seen } = projections[i];
     if (pattern.status !== "active" || !isLive || !seen) return;
 
-    const charges = seriesCharges(pattern.merchant, index, reversedBeforeMonth);
-    const inMonth = charges.filter((t) => t.date >= from);
+    // The month's postings reversed as of today go on beside its charges:
+    // `judgeRecurring` judges reversal as of the day its caller gives, and the
+    // outlook's projection must still see one reversed after its data day as
+    // an arrival (#373).
+    const { withReversed } = seriesCharges(pattern.merchant, index, reversedToday);
+    const inMonth = withReversed.filter((t) => t.date >= from);
     const latest = inMonth.at(-1);
     const lastCharge = isoOf(seen.lastObservedChargeDate);
     const calendarNext = addCalendarMonths(lastCharge, CADENCE_MONTHS[pattern.cadence]);

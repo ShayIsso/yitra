@@ -13,6 +13,7 @@ import {
   projectSeries,
   reversedAsOf,
   seriesCharges,
+  type DetectionTransaction,
 } from "@/lib/recurring-detection";
 import {
   debit,
@@ -35,13 +36,40 @@ function rng(seed: number) {
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
+
+const byDateThenId = (a: DetectionTransaction, b: DetectionTransaction) =>
+  a.date.localeCompare(b.date) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** The band, worked out apart from the matcher: within 2.5× of the median of the previous ≤3 unreversed postings. */
+function inBandAt(
+  postings: readonly DetectionTransaction[],
+  i: number,
+  reversed: ReadonlySet<string>,
+): boolean {
+  const previous = postings
+    .slice(0, i)
+    .filter((t) => !reversed.has(t.id))
+    .slice(-3)
+    .map((t) => Math.round(-t.chargedAmount * 100))
+    .sort((a, b) => a - b);
+  if (previous.length === 0) return true;
+  const mid = Math.floor(previous.length / 2);
+  const reference =
+    previous.length % 2 === 1 ? previous[mid] : (previous[mid - 1] + previous[mid]) / 2;
+  const agorot = Math.round(-postings[i].chargedAmount * 100);
+  return agorot * 2.5 >= reference && agorot <= reference * 2.5;
+}
+
 const NAMES = ["Invented Gym", "Invented Phone"];
 
 /**
  * Monthly series charged on the 6th, January to July, at up to ±20% of their
  * amount, some postings reversed within the week; and stray same-merchant rows
  * on the 20th at a tenth or ten times the amount, each after at least three
- * unreversed postings, so no reference is pulled outside the band.
+ * unreversed postings, so no reference is pulled outside the band. In the
+ * world's own month, seen from the 9th on, a series may also post two rows at 0.3× on the 7th and 8th,
+ * each reversed the next day, then a 0.2× row on the 14th: a stray against the
+ * series' reference, but in band of one the reversed rows had entered.
  */
 function randomWorld(seed: number): { world: RecurringWorld; strays: Set<string> } {
   const random = rng(seed);
@@ -77,6 +105,23 @@ function randomWorld(seed: number): { world: RecurringWorld; strays: Set<string>
         strays.add(stray.id);
         unreversedSinceStray = 0;
       }
+      if (m === month && todayDay >= 9 && unreversedSinceStray >= 3 && random() < 0.5) {
+        for (const day of [7, 8]) {
+          const reversedRow = debit(
+            name,
+            `2026-${pad(m)}-${pad(day)}`,
+            Math.round(agorot * 0.3) / 100,
+          );
+          rows.push(reversedRow, {
+            ...debit(name, `2026-${pad(m)}-${pad(day + 1)}`, reversedRow.chargedAmount),
+            id: `${reversedRow.id} reversal`,
+          });
+          strays.add(reversedRow.id);
+        }
+        const stray = debit(name, `2026-${pad(m)}-14`, Math.round(agorot * 0.2) / 100);
+        rows.push(stray);
+        strays.add(stray.id);
+      }
     }
   }
   return {
@@ -92,28 +137,43 @@ function randomWorld(seed: number): { world: RecurringWorld; strays: Set<string>
 }
 
 describe("one series-charge matcher (#381)", () => {
-  it("lists as the month's postings exactly the matcher's charges, never a stray row", () => {
+  it("lists as the month's postings liveness' charges and only the in-band postings reversed as of today, never a stray row", () => {
     let checked = 0;
+    let reversedListed = 0;
+    let pollutedSeen = 0;
     for (let seed = 1; seed <= 500; seed++) {
       const { world, strays } = randomWorld(seed);
       const evidence = evidenceOf(world.rows);
       const from = `${world.today.slice(0, 8)}01`;
       const reversedToday = reversedAsOf(evidence, world.today);
-      const beforeMonth = new Set([...reversedToday].filter((id) => id.split("@")[1] < from));
       const spend = new Set(monthRows(world).map((r) => r.id));
       const index = indexChargesByMerchant(evidence);
 
       const { charges } = recurringDueThisMonth(inputOf(world));
       for (const charge of charges) {
         const pattern = world.patterns.find((p) => p.id === charge.id)!;
-        const expected = seriesCharges(pattern.merchant, index, beforeMonth)
-          .filter((t) => t.date >= from && t.date <= world.today && spend.has(t.id))
+        const name = pattern.id.replace("series-", "");
+        const postings = evidence
+          .filter((t) => t.description === name && t.chargedAmount < 0)
+          .sort(byDateThenId);
+        const reversedInBand = postings.filter(
+          (t, i) =>
+            t.date >= from && reversedToday.has(t.id) && inBandAt(postings, i, reversedToday),
+        );
+        const liveness = seriesCharges(pattern.merchant, index, reversedToday).charges;
+        const expected = [...liveness.filter((t) => t.date >= from), ...reversedInBand]
+          .sort(byDateThenId)
+          .filter((t) => t.date <= world.today && spend.has(t.id))
           .map((t) => t.id);
         expect(charge.postingIds, `seed ${seed}`).toEqual(expected);
         expect(
           charge.postingIds?.some((id) => strays.has(id)),
           `seed ${seed}`,
         ).toBe(false);
+        reversedListed += charge.postingIds?.filter((id) => reversedToday.has(id)).length ?? 0;
+        pollutedSeen += postings.filter(
+          (t) => t.date === `${from.slice(0, 8)}14` && t.date <= world.today,
+        ).length;
         checked += 1;
       }
 
@@ -124,6 +184,8 @@ describe("one series-charge matcher (#381)", () => {
       });
     }
     expect(checked).toBeGreaterThan(300);
+    expect(reversedListed).toBeGreaterThan(20);
+    expect(pollutedSeen).toBeGreaterThan(20);
   });
 
   it("leaves merchant matching of postings to the matcher: no budgets file reads merchant identity", () => {

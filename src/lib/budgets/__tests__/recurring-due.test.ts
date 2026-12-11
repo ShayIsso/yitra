@@ -229,6 +229,86 @@ describe("recurringDueThisMonth", () => {
         { patternId: "series-Invented Stream", daysOverdue: 11 },
       ]);
     });
+
+    const juneOn14 = (patterns: RecurringWorld["patterns"], rows: RecurringWorld["rows"]) =>
+      ({
+        month: { year: 2026, month: 6 },
+        today: "2026-06-14",
+        now: new Date("2026-06-14T09:00:00Z"),
+        patterns,
+        rows,
+      }) satisfies RecurringWorld;
+    const reversedRow = (description: string, date: string, amount: number, on: string) => [
+      debit(description, date, amount),
+      { ...debit(description, on, -amount), id: `${description}@${date} reversal` },
+    ];
+    const lastChargeOf = (world: RecurringWorld) =>
+      assessSeries(world.patterns, evidenceOf(world.rows), world.now)
+        .projections[0].evidence?.lastObservedChargeDate.toISOString()
+        .slice(0, 10);
+
+    it("keeps postings reversed this month out of the reference, so a small row after them is no arrival", () => {
+      const world = juneOn14(
+        [series("Invented Rent")],
+        [
+          debit("Invented Rent", "2026-03-06", 4000),
+          debit("Invented Rent", "2026-04-06", 4000),
+          debit("Invented Rent", "2026-05-06", 4000),
+          ...reversedRow("Invented Rent", "2026-06-01", 1500, "2026-06-02"),
+          ...reversedRow("Invented Rent", "2026-06-04", 1500, "2026-06-05"),
+          debit("Invented Rent", "2026-06-09", 700),
+        ],
+      );
+      const { due, charges } = ruleOf(world);
+      expect(listed(due)).toEqual([
+        { id: "series-Invented Rent", date: "2026-06-06", late: true, awaitingCategory: false },
+      ]);
+      expect(due.total).toBe(4000);
+      expect(charges.map((c) => c.postingIds)).toEqual([[]]);
+      expect(lastChargeOf(world)).toBe("2026-05-06");
+    });
+
+    it("keeps an annual series due when this year's charge was reversed and a smaller row followed", () => {
+      const world = juneOn14(
+        [series("Invented Insurance", "annual")],
+        [
+          debit("Invented Insurance", "2025-06-06", 4000),
+          ...reversedRow("Invented Insurance", "2026-06-04", 1800, "2026-06-05"),
+          debit("Invented Insurance", "2026-06-08", 1200),
+        ],
+      );
+      const { due, charges } = ruleOf(world);
+      expect(listed(due)).toEqual([
+        {
+          id: "series-Invented Insurance",
+          date: "2026-06-04",
+          late: true,
+          awaitingCategory: false,
+        },
+      ]);
+      expect(due.total).toBe(4000);
+      expect(charges.map((c) => c.postingIds)).toEqual([["Invented Insurance@2026-06-04"]]);
+      expect(lastChargeOf(world)).toBe("2025-06-06");
+    });
+
+    it("keeps postings reversed before the month out of the due rule's reference", () => {
+      const world = juneOn14(
+        [series("Invented Rent")],
+        [
+          debit("Invented Rent", "2026-03-06", 4000),
+          debit("Invented Rent", "2026-04-06", 4000),
+          ...reversedRow("Invented Rent", "2026-05-01", 1500, "2026-05-02"),
+          ...reversedRow("Invented Rent", "2026-05-04", 1500, "2026-05-05"),
+          debit("Invented Rent", "2026-05-06", 4000),
+          debit("Invented Rent", "2026-06-08", 700),
+        ],
+      );
+      const { due, charges } = ruleOf(world);
+      expect(listed(due)).toEqual([
+        { id: "series-Invented Rent", date: "2026-06-06", late: true, awaitingCategory: false },
+      ]);
+      expect(charges.map((c) => c.postingIds)).toEqual([[]]);
+    });
   });
 
   it("rounds each expected amount to the agora and totals the rounded amounts", () => {

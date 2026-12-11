@@ -48,7 +48,9 @@ const monthly = (amounts: number[]): DetectionTransaction[] =>
   });
 
 const charged = (txns: DetectionTransaction[], reversed: ReadonlySet<string> = new Set()) =>
-  seriesCharges(STREAM, indexChargesByMerchant(txns), reversed).map((t) => -t.chargedAmount);
+  seriesCharges(STREAM, indexChargesByMerchant(txns), reversed).charges.map(
+    (t) => -t.chargedAmount,
+  );
 
 const AFTER_ALL = new Date("2026-12-31T00:00:00.000Z");
 
@@ -115,6 +117,36 @@ describe("seriesCharges", () => {
   it("never counts a credit as a charge", () => {
     const refund = { ...monthly([40])[0], id: "refund", chargedAmount: 40, date: "2026-02-08" };
     expect(charged([...monthly([40]), refund])).toEqual([40]);
+  });
+
+  it("holds both bounds to the agora, a midpoint reference included", () => {
+    expect(charged(monthly([10.02, 25.05]))).toEqual([10.02, 25.05]);
+    expect(charged(monthly([10.02, 25.06]))).toEqual([10.02]);
+    expect(charged(monthly([10.05, 4.02]))).toEqual([10.05, 4.02]);
+    expect(charged(monthly([10.05, 4.01]))).toEqual([10.05]);
+    expect(charged(monthly([10.01, 10.04, 25.06]))).toEqual([10.01, 10.04, 25.06]);
+    expect(charged(monthly([10.01, 10.04, 25.07]))).toEqual([10.01, 10.04]);
+  });
+
+  it("reads same-day postings in id order, whatever order the read gave them", () => {
+    const history = monthly([100, 100, 60]);
+    const sameDay = (id: string, amount: number) => ({
+      ...monthly([amount])[0],
+      id,
+      date: "2026-04-06",
+    });
+    const low = sameDay("posting-a", 40);
+    const high = sameDay("posting-b", 160);
+    expect(charged([...history, low, high])).toEqual([100, 100, 60, 40]);
+    expect(charged([...history, high, low])).toEqual([100, 100, 60, 40]);
+  });
+
+  it("yields beside the charges the reversed postings that would have been charges, kept out of the reference", () => {
+    const txns = monthly([4000, 4000, 1500, 4000, 2000]);
+    const reversed = new Set([txns[2].id, txns[4].id]);
+    const { charges, withReversed } = seriesCharges(STREAM, indexChargesByMerchant(txns), reversed);
+    expect(charges.map((t) => -t.chargedAmount)).toEqual([4000, 4000, 4000]);
+    expect(withReversed.map((t) => -t.chargedAmount)).toEqual([4000, 4000, 4000, 2000]);
   });
 });
 

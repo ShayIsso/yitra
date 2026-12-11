@@ -80,12 +80,30 @@ function median(amounts: readonly number[]): number {
   return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-const withinBand = (amount: number, reference: number) =>
-  amount * SERIES_AMOUNT_BAND >= reference && amount <= reference * SERIES_AMOUNT_BAND;
+/**
+ * Inclusive at both bounds. Amounts are whole agorot and a reference at worst a
+ * half agora, so ×2.5 is exact here where shekel floats would miss the bound.
+ */
+const withinBand = (agorot: number, reference: number) =>
+  agorot * SERIES_AMOUNT_BAND >= reference && agorot <= reference * SERIES_AMOUNT_BAND;
+
+const byDateThenId = (a: DetectionTransaction, b: DetectionTransaction) =>
+  a.date.localeCompare(b.date) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**
- * A series' charges, oldest first: the one owner of CONTEXT.md `series charge`
- * (#381). `reversed` is the caller's reversal view.
+ * A series' postings as the matcher reads them, oldest first: `charges` are
+ * its series charges; `withReversed` adds, in order, the postings `reversed`
+ * names that would have been charges at their place (no reference yet, or in
+ * band of it).
+ */
+export type SeriesPostings = {
+  charges: DetectionTransaction[];
+  withReversed: DetectionTransaction[];
+};
+
+/**
+ * The one owner of CONTEXT.md `series charge` (#381). `reversed` is the
+ * reversal view; a reversed posting never enters the reference.
  *
  * Matching is on `merchant` — the immutable match key — never `displayName`,
  * through the predicate that clustered the series at detection time (#237).
@@ -95,29 +113,37 @@ const withinBand = (amount: number, reference: number) =>
  * The reference follows every unreversed posting, not the stored
  * `expectedAmount` (it can be stale) nor a mean of accepted postings (it drifts
  * and can lock a series out after one outlier); following the out-of-band ones
- * too is what lets it catch up with a price change beyond the band.
+ * too is what lets it catch up with a price change beyond the band. Same-day
+ * postings are read in id order, so the result never depends on the read's.
  */
 export function seriesCharges(
   merchant: string,
   index: MerchantChargeIndex,
   reversed: ReadonlySet<string>,
-): DetectionTransaction[] {
+): SeriesPostings {
   const postings: DetectionTransaction[] = [];
   for (const [candidateKey, charges] of index) {
     if (sameMerchant(candidateKey, merchant)) postings.push(...charges);
   }
-  postings.sort((a, b) => a.date.localeCompare(b.date));
+  postings.sort(byDateThenId);
 
   const previous: number[] = [];
-  const accepted: DetectionTransaction[] = [];
+  const result: SeriesPostings = { charges: [], withReversed: [] };
   for (const posting of postings) {
-    if (reversed.has(posting.id)) continue;
-    const amount = -posting.chargedAmount;
-    if (previous.length === 0 || withinBand(amount, median(previous))) accepted.push(posting);
-    previous.push(amount);
+    const agorot = Math.round(-posting.chargedAmount * 100);
+    const inBand = previous.length === 0 || withinBand(agorot, median(previous));
+    if (reversed.has(posting.id)) {
+      if (inBand) result.withReversed.push(posting);
+      continue;
+    }
+    if (inBand) {
+      result.charges.push(posting);
+      result.withReversed.push(posting);
+    }
+    previous.push(agorot);
     if (previous.length > REFERENCE_POSTINGS) previous.shift();
   }
-  return accepted;
+  return result;
 }
 
 /** What the window's matching charges say about one series. All-or-nothing. */
@@ -191,7 +217,7 @@ export function projectSeries(
   const reversed = reversedAsOf(recentTxns, today.toISOString().slice(0, 10));
 
   return patterns.map((pattern) => {
-    const observed = seriesCharges(pattern.merchant, index, reversed);
+    const observed = seriesCharges(pattern.merchant, index, reversed).charges;
 
     if (observed.length === 0) {
       return { patternId: pattern.id, isLive: false, evidence: null };
