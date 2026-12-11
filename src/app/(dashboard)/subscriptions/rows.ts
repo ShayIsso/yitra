@@ -4,6 +4,7 @@ import type {
   NewlyDetectedAlert,
   PersistedRecurringPattern,
   PriceChangeAlert,
+  SeriesAssessment,
   SeriesProjection,
 } from "@/lib/recurring-detection";
 
@@ -50,8 +51,9 @@ const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 
 /**
  * One table row from a persisted pattern and its projection. `today` is the
- * same instant the projection was computed at, so the day counts here agree
- * with the projection's own UTC day-floor silence arithmetic.
+ * one the projection was computed on: the `home calendar day` at UTC midnight
+ * (`israelDayAtUtcMidnight`), so the days counted here agree with the
+ * projection's own silence.
  */
 export function toSubscriptionRow(
   pattern: PersistedRecurringPattern,
@@ -70,8 +72,8 @@ export function toSubscriptionRow(
       silenceDays: evidence.silenceDays,
     };
   } else {
-    // Projections sit on UTC midnight and `today` is a full instant, so the
-    // ceiling counts calendar days left (0 = due today).
+    // The ceiling mirrors the projection's floored silence, so days left is
+    // always the cadence interval minus the silence (0 = due today).
     const daysUntil =
       Math.ceil((evidence.projectedDate.getTime() - today.getTime()) / MS_PER_DAY) || 0;
     const projectedDate = isoDate(evidence.projectedDate);
@@ -94,6 +96,18 @@ export function toSubscriptionRow(
     status: pattern.status,
     confirmedAt: pattern.confirmedAt,
   };
+}
+
+/**
+ * The page's table rows: each pattern with its projection, counted from the
+ * day the assessment was judged on, so the page never holds a day of its own
+ * to get wrong (#376).
+ */
+export function toSubscriptionRows(
+  patterns: PersistedRecurringPattern[],
+  { projections, today }: SeriesAssessment,
+): SubscriptionRow[] {
+  return patterns.map((pattern, i) => toSubscriptionRow(pattern, projections[i], today));
 }
 
 export type SortKey = "expectedAmount" | "projectedDate";

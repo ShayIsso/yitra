@@ -6,6 +6,7 @@
  */
 
 import { describe, it, expect } from "vitest";
+import { israelDayAtUtcMidnight } from "@/lib/calendar";
 import {
   detectPriceChanges,
   detectMissedPayments,
@@ -466,6 +467,31 @@ describe("missed / dormant mutual exclusivity (monthly: grace 37, threshold 45)"
   it("no evidence → dormant only", () => {
     expect(detectMissedPayments([monthly], [], TODAY)).toHaveLength(0);
     expect(detectDormant([monthly], [], TODAY)).toHaveLength(1);
+  });
+});
+
+describe("missed and dormant on the Israel calendar day (#376)", () => {
+  const monthly = makePattern({ id: "x1", merchant: "acme-gym", cadence: "monthly" });
+  // 23:30 on Jul 7 and 00:30 on Jul 8 in Israel (summer offset); UTC is on Jul 7 for both.
+  const lateEvening = israelDayAtUtcMidnight(new Date("2026-07-07T20:30:00Z"));
+  const pastMidnight = israelDayAtUtcMidnight(new Date("2026-07-07T21:30:00Z"));
+
+  it("reads a series missed at 00:30 once the new Israel day puts it one day past grace", () => {
+    // Last charged May 31: 37 days of silence on Jul 7, 38 on Jul 8.
+    const txns = [makeTxn("t1", "acme-gym", -100, "2026-05-31")];
+    expect(detectMissedPayments([monthly], txns, lateEvening)).toHaveLength(0);
+    expect(detectMissedPayments([monthly], txns, pastMidnight)).toMatchObject([
+      { patternId: "x1", daysOverdue: 8, projectedDate: new Date("2026-06-30T00:00:00.000Z") },
+    ]);
+  });
+
+  it("reads a series dormant at 00:30 once the new Israel day reaches the death threshold", () => {
+    // Last charged May 24: 44 days of silence on Jul 7, 45 on Jul 8.
+    const txns = [makeTxn("t1", "acme-gym", -100, "2026-05-24")];
+    expect(detectDormant([monthly], txns, lateEvening)).toHaveLength(0);
+    expect(detectDormant([monthly], txns, pastMidnight)).toMatchObject([
+      { patternId: "x1", silenceDays: 45 },
+    ]);
   });
 });
 

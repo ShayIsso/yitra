@@ -278,7 +278,7 @@ _Avoid_: upcoming total (names neither group; the old single total mixed this mo
 
 ### `home calendar day`
 
-"Today" for the home screen's aggregates — the month outlook, the insights, the upcoming charges and the goal ladder's pace month — is the calendar day in **Israel** (`israelCalendarDay`, `src/lib/calendar`), not the UTC day: for the first two or three hours of each local day the UTC date is still yesterday, which on the 1st would show the new month as not yet started. Budget pace's own default is still the UTC day; a home aggregate that reads it passes the Israel day explicitly.
+"Today" for the home screen's aggregates — the month outlook, the insights, the upcoming charges and the goal ladder's pace month — is the calendar day in **Israel** (`israelCalendarDay`, `src/lib/calendar`), not the UTC day: for the first two or three hours of each local day the UTC date is still yesterday, which on the 1st would show the new month as not yet started. Budget pace's own default is still the UTC day; a home aggregate that reads it passes the Israel day explicitly. The subscriptions page and the missed-payment and dormant detectors (on that page and in home's anomaly count) judge on the same day, given to their day arithmetic as `israelDayAtUtcMidnight` (#376).
 
 ---
 

@@ -1,3 +1,4 @@
+import { dayAtUtcMidnight } from "@/lib/calendar";
 import { merchantKey, sameMerchant } from "@/lib/transaction-matching";
 import type { Cadence, DetectionTransaction, PersistedRecurringPattern } from "./types";
 
@@ -117,16 +118,14 @@ export type UpcomingChargesForecast = {
  */
 export const DEFAULT_HORIZON_DAYS = 31;
 
-function toUtcMidnight(isoDate: string): Date {
-  return new Date(`${isoDate}T00:00:00.000Z`);
-}
-
 /**
  * Derives each series' liveness verdict and forecast from transaction evidence —
  * one entry per input pattern, in input order, so callers can zip the two lists.
  *
  * Comparison uses UTC integer day-floor arithmetic, mirroring the `datesWithin`
- * semantics in src/lib/transaction-matching/dates.ts.
+ * semantics in src/lib/transaction-matching/dates.ts. So `today` should be the
+ * `home calendar day` at UTC midnight (`israelDayAtUtcMidnight`): a raw instant
+ * floors onto its UTC day, a day behind for the first hours of each Israel day.
  */
 export function projectSeries(
   patterns: PersistedRecurringPattern[],
@@ -142,7 +141,7 @@ export function projectSeries(
       return { patternId: pattern.id, isLive: false, evidence: null };
     }
 
-    const lastObservedChargeDate = toUtcMidnight(observed[observed.length - 1].date);
+    const lastObservedChargeDate = dayAtUtcMidnight(observed[observed.length - 1].date);
     const silenceDays = Math.floor(
       (today.getTime() - lastObservedChargeDate.getTime()) / MS_PER_DAY,
     );

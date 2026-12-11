@@ -24,6 +24,8 @@ export {
   countAnomalyAlerts,
 } from "./anomalies";
 export type { AnomalyAlertLists } from "./anomalies";
+export { assessSeries } from "./assess";
+export type { SeriesAssessment } from "./assess";
 export { projectSeries, projectUpcomingCharges, DEFAULT_HORIZON_DAYS } from "./project";
 export type {
   ChargeEvidence,
