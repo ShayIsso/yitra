@@ -28,7 +28,7 @@ export type MonthOutlookStore = SuccessfulSyncStore & {
   /** Each bank account's earliest stored transaction (YYYY-MM-DD), with its credential. */
   accountHistoryStarts(): Promise<AccountHistoryStart[]>;
   expenseTarget(): Promise<number | null>;
-  /** Non-canceled series and the money-out evidence that judges their liveness (ADR-0012). */
+  /** Non-canceled series and the evidence that judges their liveness (ADR-0012, `readDetectionEvidence`). */
   recurring(): Promise<{
     patterns: PersistedRecurringPattern[];
     transactions: DetectionTransaction[];

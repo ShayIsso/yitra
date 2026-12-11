@@ -11,13 +11,15 @@
 import { monthDateRange, outflowContribution, reversedPostingIds, toAgorot } from "@/lib/analytics";
 import {
   DEFAULT_HORIZON_DAYS,
+  indexChargesByMerchant,
   projectSeries,
+  reversedAsOf,
+  seriesCharges,
   type Cadence,
   type DetectionTransaction,
   type PersistedRecurringPattern,
 } from "@/lib/recurring-detection";
 import { dayAtUtcMidnight } from "@/lib/calendar";
-import { merchantKey, sameMerchant } from "@/lib/transaction-matching";
 import { countedRows, spendRowIds, type OutlookRow } from "./outlook-rows";
 import type { YearMonth } from "./pace";
 
@@ -60,8 +62,8 @@ const MS_PER_DAY = 86_400_000;
  * `isoDate` plus whole calendar months, the day clamped to the target month's
  * length. A month's last day goes to the target month's last day: it may
  * itself be a clamped day (Jan 31 → Feb 28), and carrying the 28 forward would
- * read a month-end biller late on Mar 29 (#383). Only the date given is read;
- * recovering the anchor day from earlier charges is #381's question.
+ * read a month-end biller late on Mar 29 (#383). Only the date given is read,
+ * never an anchor day from earlier charges: #381 chose this narrow form.
  */
 function addCalendarMonths(isoDate: string, months: number): string {
   const [y, m, d] = isoDate.split("-").map(Number);
@@ -143,7 +145,7 @@ export type RecurringDueInput = {
    */
   oldestSyncDay: string | null;
   patterns: readonly PersistedRecurringPattern[];
-  /** Money-out evidence (the recurring store's detection read), any months. */
+  /** The recurring store's evidence read (debits and reversing credits), any months. */
   transactions: readonly DetectionTransaction[];
   /** Every stored row dated inside `month`. */
   rows: readonly OutlookRow[];
@@ -191,9 +193,10 @@ type SeriesMonth = {
  *
  * A series' latest charge this month decides it: dated after today, the bank
  * lists it ahead and it is due that day; up to today, it has arrived when it
- * counts as spend and is otherwise awaiting a category. Every spend row it
- * posted this month through today goes along as its postings, so the verdict
- * can tell a `reversed posting` from an arrival. With no charge this month it
+ * counts as spend and is otherwise awaiting a category. Its spend rows this
+ * month through today, as the matcher hands them on (CONTEXT.md `series
+ * charge`), go along as its postings, so the verdict can tell a `reversed
+ * posting` from an arrival. With no charge this month it
  * is due on its calendar due date (CONTEXT.md, `addCalendarMonths`): the last
  * charge plus the cadence in calendar months. ADR-0012's
  * day-interval projection drifts across month ends (a charge on Jan 31
@@ -205,18 +208,21 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
   const { from, to } = monthDateRange(month.year, month.month);
   const spendIds = spendRowIds(input.rows);
   const evidence = input.transactions.filter((t) => t.date <= to);
-  const keyed = evidence
-    .map((t) => ({ t, key: merchantKey(t.description) }))
-    .sort((a, b) => a.t.date.localeCompare(b.t.date));
-  const projections = projectSeries([...input.patterns], evidence, dayAtUtcMidnight(today));
+  const projections = projectSeries(input.patterns, evidence, dayAtUtcMidnight(today));
+  const reversedToday = reversedAsOf(evidence, today);
+  const index = indexChargesByMerchant(evidence);
   const series: SeriesMonth[] = [];
 
   input.patterns.forEach((pattern, i) => {
     const { isLive, evidence: seen } = projections[i];
     if (pattern.status !== "active" || !isLive || !seen) return;
 
-    const charges = keyed.filter(({ key }) => sameMerchant(key, pattern.merchant)).map((k) => k.t);
-    const inMonth = charges.filter((t) => t.date >= from);
+    // The month's postings reversed as of today go on beside its charges:
+    // `judgeRecurring` judges reversal as of the day its caller gives, and the
+    // outlook's projection must still see one reversed after its data day as
+    // an arrival (#373).
+    const { withReversed } = seriesCharges(pattern.merchant, index, reversedToday);
+    const inMonth = withReversed.filter((t) => t.date >= from);
     const latest = inMonth.at(-1);
     const lastCharge = isoOf(seen.lastObservedChargeDate);
     const calendarNext = addCalendarMonths(lastCharge, CADENCE_MONTHS[pattern.cadence]);

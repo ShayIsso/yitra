@@ -27,12 +27,18 @@ export type RecurringPattern = {
   nextExpectedDate: Date;
 };
 
-/** Minimal transaction shape needed by the detection algorithm. */
+/**
+ * Minimal transaction shape needed by the detection algorithm: a money-out row,
+ * or an expense-typed credit that can mark one a `reversed posting`.
+ */
 export type DetectionTransaction = {
   id: string;
   description: string;
   chargedAmount: number;
   date: string; // ISO date string "YYYY-MM-DD"
+  /** Pairs a reversed posting with its credit. Absent: uncategorized, never reversed. */
+  categoryId?: string | null;
+  categoryType?: string | null;
 };
 
 /**

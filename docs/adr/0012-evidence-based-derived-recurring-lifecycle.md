@@ -77,3 +77,50 @@ cadence in calendar months, the day clamped). The projection dates only charges 
 current month, in the home upcoming section's "בהמשך" group; a projection that would land inside
 the month takes the calendar due date instead. Liveness for those surfaces is judged on the home
 calendar day.
+
+## Note 2026-12-11: evidence is amount- and reversal-aware (#381)
+
+Two definitions of "which postings are this series' charges" had grown apart: the evidence
+matcher behind liveness, the forecast and the anomaly detectors, and the due rule's own
+merchant filter. Neither knew reversals, and both took any same-merchant row: a ₪50 row beside a
+reversed ₪4,000 charge read as the charge's arrival. There is now one pure function,
+`seriesCharges`, and every consumer reads it: same `merchant identity`, then not a `reversed
+posting` as of today, then within a factor of 2.5 either way, bounds included, of the median of
+the series' previous up to 3 postings unreversed as of today (CONTEXT.md `series charge`). The
+due rule also hands on the month's postings reversed as of today that are in band of that same
+reference, for the month outlook to judge as of its data day. The evidence read carries the
+expense-typed credits, so a debit reversed in the next month's first days is no evidence. The
+observed amount is the mean of the last 3 accepted postings; the subscriptions page still shows
+the stored `expectedAmount`.
+
+This amends the Consequences bullet "Liveness matching is amount-agnostic": a price change within
+the band (a doubling included) still never kills a series, far outside the 15% price-change alert,
+but a posting outside it is not evidence. The reference is the postings' own median, not the
+stored `expectedAmount` (which can be stale) nor a mean of accepted postings (which drifts and can
+lock a series out after one outlier).
+
+Accepted consequences (the rulings:
+[#381 decision](https://github.com/ShayIsso/yitra/issues/381#issuecomment-7631839481) and its
+[correction](https://github.com/ShayIsso/yitra/issues/381#issuecomment-7632663764)):
+
+- A same-merchant stray within the band still counts as an arrival. No band can tell a one-off at
+  a similar price from the real charge.
+- A price change beyond 2.5× reads as not arrived for the first two postings at the new price,
+  then the reference catches up; a monthly series can read dormant in between, and detection then
+  sees a new price regime.
+- A reversed charge has the lifecycle of a charge that never arrived: due, then late, then a
+  missed payment once the grace days pass, then dormant at the death threshold, and a dormant
+  series leaves the due rule and the forecast.
+- Once the series is dormant, the reversed debit and its credit are ordinary rows in the month
+  outlook's stale-data-day projection, under the existing rule for a purchase refunded after the
+  data day. Today's liveness wins over the data-day view.
+- Two amounts at one merchant more than 2.5× apart: until #242 changes the fingerprint grain, the
+  reference follows whichever is more frequent among the last three postings. When they strictly
+  alternate neither is followed and the series reads dormant. A stray more frequent than the charge
+  is followed, so a small same-merchant row is kept from counting as the arrival only while such
+  rows are rarer than the charge. Either way the stored amount can raise a price-change alert.
+- The reversal pairing has no merchant condition: another merchant's refund of an equal amount in
+  the same category can mark a series' charge reversed, and that charge then also stops counting
+  as liveness evidence.
+- With exactly two previous postings the reference is their midpoint, so a young series can lose a
+  real month.

@@ -107,7 +107,7 @@ describe("projectSeries — liveness evidence", () => {
     expect(projection.isLive).toBe(false);
   });
 
-  it("stays live through a price change — matching is amount-agnostic", () => {
+  it("stays live through a price change — amounts are judged against earlier postings, never the stored amount", () => {
     const pattern = makePattern({ id: "p1", expectedAmount: 40 });
     const txns = [makeTxn("t1", "acme-stream", -400, daysBefore(TODAY, 4))];
 
