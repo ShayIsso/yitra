@@ -102,6 +102,27 @@ describe("getMonthOutlookWithStore — reversed postings", () => {
     });
   });
 
+  it("keeps a series due when only a small same-merchant row stands beside its reversed charge (#381)", async () => {
+    const outlook = await getMonthOutlookWithStore(
+      JUNE,
+      { today: "2026-06-13", now: SYNCED },
+      store([
+        ...priorRent,
+        groceries,
+        row("rent-small-9", "2026-06-09", -50, "rent"),
+        rentDebit,
+        rentReversal,
+      ]),
+    );
+    expect(outlook).toMatchObject({
+      state: "active",
+      spent: 650,
+      dueRecurring: 4000,
+      remaining: 15350,
+      dueCharges: [{ id: "series-rent", expectedDate: "2026-06-10", late: true }],
+    });
+  });
+
   it("arrives through the real posting after the reversal", async () => {
     const outlook = await getMonthOutlookWithStore(
       JUNE,

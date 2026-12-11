@@ -216,6 +216,33 @@ export const reversedPosting: RecurringWorld = june(
   ],
 );
 
+/** #381: this month's charge was reversed; only a small same-merchant row stands beside it. */
+export const smallRowBesideReversal: RecurringWorld = june(
+  "2026-06-17",
+  [series("Invented Rent")],
+  [
+    debit("Invented Rent", "2026-04-06", 4000),
+    debit("Invented Rent", "2026-05-06", 4000),
+    debit("Invented Rent", "2026-06-06", 4000),
+    { ...debit("Invented Rent", "2026-06-08", -4000), id: "Invented Rent reversal" },
+    debit("Invented Rent", "2026-06-09", 50),
+  ],
+);
+
+/** #381: last month's charge on the 28th was reversed on the 2nd of this month. */
+export const reversedAcrossMonths: RecurringWorld = {
+  month: { year: 2026, month: 7 },
+  today: "2026-07-08",
+  now: new Date("2026-07-08T09:00:00Z"),
+  patterns: [series("Invented Stream")],
+  rows: [
+    debit("Invented Stream", "2026-04-28", 40),
+    debit("Invented Stream", "2026-05-28", 40),
+    debit("Invented Stream", "2026-06-28", 40),
+    { ...debit("Invented Stream", "2026-07-02", -40), id: "Invented Stream reversal" },
+  ],
+};
+
 /** Rolling averages that don't end at the agora, so every surface must share one rounding. */
 export const unevenAmounts: RecurringWorld = june(
   "2026-06-15",
@@ -236,5 +263,7 @@ export const WORLDS = {
   late,
   longCadences,
   reversedPosting,
+  smallRowBesideReversal,
+  reversedAcrossMonths,
   unevenAmounts,
 };

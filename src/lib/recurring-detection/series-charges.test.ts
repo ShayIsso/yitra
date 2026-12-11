@@ -1,0 +1,143 @@
+/**
+ * The one series-charge matcher (#381): which postings are a series' charges —
+ * same merchant identity, unreversed in the view given, and within a factor of
+ * 2.5 of the median of the previous up to 3 unreversed postings. All names and
+ * figures invented.
+ */
+import { describe, it, expect } from "vitest";
+import {
+  assessSeries,
+  indexChargesByMerchant,
+  reversedAsOf,
+  seriesCharges,
+  type DetectionTransaction,
+  type PersistedRecurringPattern,
+} from "@/lib/recurring-detection";
+
+const STREAM = "invented stream";
+
+function pattern(over: Partial<PersistedRecurringPattern> = {}): PersistedRecurringPattern {
+  return {
+    id: "series-stream",
+    merchant: STREAM,
+    displayName: null,
+    expectedAmount: 40,
+    cadence: "monthly",
+    occurrenceDates: [],
+    lastMatchedTxnId: "",
+    patternFingerprint: `${STREAM}::monthly`,
+    nextExpectedDate: new Date("2026-01-01T00:00:00.000Z"),
+    status: "active",
+    confirmedAt: new Date("2026-01-01T00:00:00.000Z"),
+    ...over,
+  };
+}
+
+/** Monthly debits on the 6th from January, one per amount, categorized as an expense. */
+const monthly = (amounts: number[]): DetectionTransaction[] =>
+  amounts.map((amount, i) => {
+    const date = `2026-${String(i + 1).padStart(2, "0")}-06`;
+    return {
+      id: `stream@${date}`,
+      description: STREAM,
+      chargedAmount: -amount,
+      date,
+      categoryId: "cat-stream",
+      categoryType: "expense",
+    };
+  });
+
+const charged = (txns: DetectionTransaction[], reversed: ReadonlySet<string> = new Set()) =>
+  seriesCharges(STREAM, indexChargesByMerchant(txns), reversed).map((t) => -t.chargedAmount);
+
+const AFTER_ALL = new Date("2026-12-31T00:00:00.000Z");
+
+describe("seriesCharges", () => {
+  it("keeps a price that doubles: a ₪40 series at ₪80 still arrives and stays live", () => {
+    const txns = monthly([40, 40, 40, 80, 80]);
+    expect(charged(txns)).toEqual([40, 40, 40, 80, 80]);
+
+    const { projections } = assessSeries([pattern()], txns, new Date("2026-05-16T09:00:00Z"));
+    expect(projections[0]).toMatchObject({ isLive: true });
+    expect(projections[0].evidence?.lastObservedChargeDate.toISOString().slice(0, 10)).toBe(
+      "2026-05-06",
+    );
+  });
+
+  it("leaves out a ₪300 one-off at a ₪12 subscription's merchant, in the amount and price check too", () => {
+    const txns = [
+      ...monthly([12, 12, 12]),
+      { ...monthly([300])[0], id: "one-off", date: "2026-03-20" },
+    ];
+    expect(charged(txns)).toEqual([12, 12, 12]);
+
+    const { projections, alerts } = assessSeries(
+      [pattern({ expectedAmount: 12 })],
+      txns,
+      new Date("2026-03-24T09:00:00Z"),
+    );
+    expect(projections[0].evidence).toMatchObject({ observedAmount: 12 });
+    expect(projections[0].evidence?.lastObservedChargeDate.toISOString().slice(0, 10)).toBe(
+      "2026-03-06",
+    );
+    expect(alerts.priceChanges).toEqual([]);
+  });
+
+  it("leaves out a small row against a large series", () => {
+    expect(charged(monthly([4000, 4000, 50, 4000]))).toEqual([4000, 4000, 4000]);
+  });
+
+  it("accepts the series' first posting, which has no reference", () => {
+    expect(charged(monthly([300]))).toEqual([300]);
+  });
+
+  it("holds the band's edges: 0.4× and 2.5× of the reference are in, a step beyond is out", () => {
+    expect(charged(monthly([100, 40]))).toEqual([100, 40]);
+    expect(charged(monthly([100, 39.99]))).toEqual([100]);
+    expect(charged(monthly([100, 250]))).toEqual([100, 250]);
+    expect(charged(monthly([100, 250.01]))).toEqual([100]);
+  });
+
+  it("catches up with a price change beyond the band after two postings at the new price", () => {
+    expect(charged(monthly([40, 40, 40, 120, 120, 120]))).toEqual([40, 40, 40, 120]);
+  });
+
+  it("takes the plain median of two previous postings: an outlier second posting rejects the third", () => {
+    // Reference for the third posting: (12 + 300) / 2 = 156; for the fourth: median(12, 300, 12) = 12.
+    expect(charged(monthly([12, 300, 12, 12]))).toEqual([12, 12]);
+  });
+
+  it("never counts a reversed posting, and leaves it out of the reference", () => {
+    const txns = monthly([40, 200, 40]);
+    expect(charged(txns, new Set([txns[1].id]))).toEqual([40, 40]);
+  });
+
+  it("never counts a credit as a charge", () => {
+    const refund = { ...monthly([40])[0], id: "refund", chargedAmount: 40, date: "2026-02-08" };
+    expect(charged([...monthly([40]), refund])).toEqual([40]);
+  });
+});
+
+describe("reversedAsOf", () => {
+  const debit = monthly([40])[0];
+  const credit = { ...debit, id: "credit", chargedAmount: 40, date: "2026-01-08" };
+
+  it("pairs a debit with an expense credit in its category dated by the given day", () => {
+    expect(reversedAsOf([debit, credit], "2026-01-08")).toEqual(new Set([debit.id]));
+    expect(reversedAsOf([debit, credit], "2026-01-07")).toEqual(new Set());
+  });
+
+  it("pairs nothing without categories, as the old money-out read carried none", () => {
+    const bare = (t: DetectionTransaction) => ({
+      ...t,
+      categoryId: undefined,
+      categoryType: undefined,
+    });
+    expect(reversedAsOf([bare(debit), bare(credit)], "2026-12-31")).toEqual(new Set());
+  });
+
+  it("is the view liveness judges on", () => {
+    const { projections } = assessSeries([pattern()], [debit, credit], AFTER_ALL);
+    expect(projections[0]).toMatchObject({ isLive: false, evidence: null });
+  });
+});

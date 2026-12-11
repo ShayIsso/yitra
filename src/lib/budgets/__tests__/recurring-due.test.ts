@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { recurringDueThisMonth, type RecurringGroup } from "@/lib/budgets";
+import { assessSeries } from "@/lib/recurring-detection";
 import {
   awaitingCategory,
   debit,
+  evidenceOf,
   firstOfLongMonth,
   inputOf,
   lastDayOfMonth,
@@ -10,8 +12,10 @@ import {
   listedAhead,
   longCadences,
   nextCycle,
+  reversedAcrossMonths,
   reversedPosting,
   series,
+  smallRowBesideReversal,
   unevenAmounts,
   type RecurringWorld,
 } from "./recurring-world";
@@ -188,30 +192,37 @@ describe("recurringDueThisMonth", () => {
   });
 
   describe("which postings are the series' charge (#381)", () => {
-    const rent = series("Invented Rent");
-    const priorRent = [
-      debit("Invented Rent", "2026-04-06", 4000),
-      debit("Invented Rent", "2026-05-06", 4000),
-    ];
-
     it("keeps a series due when its charge was reversed and only a small same-merchant row stands", () => {
-      const world: RecurringWorld = {
-        month: { year: 2026, month: 6 },
-        today: "2026-06-17",
-        now: new Date("2026-06-17T09:00:00Z"),
-        patterns: [rent],
-        rows: [
-          ...priorRent,
-          debit("Invented Rent", "2026-06-06", 4000),
-          { ...debit("Invented Rent", "2026-06-08", -4000), id: "Invented Rent reversal" },
-          debit("Invented Rent", "2026-06-09", 50),
-        ],
-      };
-      const { due } = ruleOf(world);
+      const { due } = ruleOf(smallRowBesideReversal);
       expect(listed(due)).toEqual([
         { id: "series-Invented Rent", date: "2026-06-06", late: true, awaitingCategory: false },
       ]);
       expect(due.total).toBe(4000);
+    });
+
+    it("lists no small same-merchant row as a posting", () => {
+      const { charges } = ruleOf(smallRowBesideReversal);
+      expect(charges.map((c) => c.postingIds)).toEqual([["Invented Rent@2026-06-06"]]);
+    });
+
+    it("reads a charge reversed early the next month as never charged, as missed payments do", () => {
+      const world = reversedAcrossMonths;
+      const { due } = ruleOf(world);
+      expect(listed(due)).toEqual([
+        { id: "series-Invented Stream", date: "2026-06-28", late: true, awaitingCategory: false },
+      ]);
+
+      const { projections, alerts } = assessSeries(
+        world.patterns,
+        evidenceOf(world.rows),
+        world.now,
+      );
+      expect(projections[0].evidence?.lastObservedChargeDate.toISOString().slice(0, 10)).toBe(
+        "2026-05-28",
+      );
+      expect(alerts.missedPayments).toMatchObject([
+        { patternId: "series-Invented Stream", daysOverdue: 11 },
+      ]);
     });
   });
 
