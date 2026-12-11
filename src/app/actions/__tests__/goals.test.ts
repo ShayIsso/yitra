@@ -307,6 +307,13 @@ describe("a goal's target must be above its opening", () => {
     expect(updateGoal).not.toHaveBeenCalled();
   });
 
+  it("leaves a non-positive target to its own message", async () => {
+    const result = await createGoalAction({ ...COVERED_INPUT, targetAmount: 0 });
+
+    expect(result.fieldErrors).toEqual({ targetAmount: "סכום היעד חייב להיות חיובי" });
+    expect(result.error).not.toContain(MESSAGE);
+  });
+
   it("refuses a per-month entry with a malformed month by its format alone", async () => {
     const result = await createGoalAction({
       mode: "monthly",

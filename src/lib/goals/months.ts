@@ -8,7 +8,8 @@
 /** A calendar month. Day is deliberately absent — goals reason in whole months. */
 export type YearMonth = { year: number; month: number };
 
-const YEAR_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+/** "YYYY-MM", the storage format of a goal's months. */
+export const YEAR_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** Parses "YYYY-MM" (the storage format) into a {@link YearMonth}. */
 export function parseYearMonth(value: string): YearMonth {

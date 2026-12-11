@@ -1,8 +1,13 @@
 import { z } from "zod";
-import { cumulativeTargetFromMonthly, monthsBetween, parseYearMonth } from "./months";
+import {
+  YEAR_MONTH_PATTERN,
+  cumulativeTargetFromMonthly,
+  monthsBetween,
+  parseYearMonth,
+} from "./months";
 
 const YEAR_MONTH_MESSAGE = "פורמט חודש לא תקין (חודש/שנה)";
-const yearMonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, YEAR_MONTH_MESSAGE);
+const yearMonthSchema = z.string().regex(YEAR_MONTH_PATTERN, YEAR_MONTH_MESSAGE);
 
 const TARGET_NOT_ABOVE_OPENING_MESSAGE = "סכום היעד חייב להיות גבוה מסכום הפתיחה";
 const MONTHLY_NOT_ABOVE_OPENING_MESSAGE = "הסכום לחודש חייב להעלות את היעד מעל סכום הפתיחה";
@@ -55,27 +60,32 @@ export function storedTargetAmount(entry: GoalEntry): number {
   );
 }
 
-const isYearMonth = (value: string) => yearMonthSchema.safeParse(value).success;
+/** Where each entry mode's refusal shows: beside the amount the user typed. */
+const NOT_ABOVE_OPENING = {
+  cumulative: { field: "targetAmount", message: TARGET_NOT_ABOVE_OPENING_MESSAGE },
+  monthly: { field: "monthlyAmount", message: MONTHLY_NOT_ABOVE_OPENING_MESSAGE },
+} as const;
 
 /**
  * The target a goal stores must be above its opening (CONTEXT.md "savings
- * goal", #402). A per-month entry derives no target from a malformed month
- * (Zod still runs this check after a format issue, which names the cause), nor
- * from a target month before its start: the store's target-month refusal names
- * that cause, so this check leaves both alone.
+ * goal", #402). Zod still runs this check after a field's own continuable
+ * issue (a malformed month, a non-positive amount); that issue names the
+ * cause, so a field this check reads that has already failed leaves it alone.
+ * So does a per-month entry whose target month is before its start: it derives
+ * no span, and the store's target-month refusal names that cause.
  */
 function refuseTargetNotAboveOpening(entry: GoalEntry, ctx: z.RefinementCtx): void {
-  if (entry.mode === "monthly") {
-    if (!isYearMonth(entry.startMonth) || !isYearMonth(entry.targetMonth)) return;
-    const span = monthsBetween(parseYearMonth(entry.startMonth), parseYearMonth(entry.targetMonth));
-    if (span < 0) return;
+  const { field, message } = NOT_ABOVE_OPENING[entry.mode];
+  const read = new Set<PropertyKey>([field, "openingAmount", "startMonth", "targetMonth"]);
+  if (ctx.issues.some((issue) => read.has(issue.path?.[0] ?? ""))) return;
+  if (
+    entry.mode === "monthly" &&
+    monthsBetween(parseYearMonth(entry.startMonth), parseYearMonth(entry.targetMonth)) < 0
+  ) {
+    return;
   }
   if (storedTargetAmount(entry) > entry.openingAmount) return;
-  ctx.addIssue(
-    entry.mode === "cumulative"
-      ? { code: "custom", path: ["targetAmount"], message: TARGET_NOT_ABOVE_OPENING_MESSAGE }
-      : { code: "custom", path: ["monthlyAmount"], message: MONTHLY_NOT_ABOVE_OPENING_MESSAGE },
-  );
+  ctx.addIssue({ code: "custom", path: [field], message });
 }
 
 export const createGoalFormSchema = z
