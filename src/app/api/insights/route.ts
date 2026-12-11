@@ -10,7 +10,12 @@ import {
   reversalMargin,
   selectInsights,
 } from "@/lib/analytics";
-import { getBudgetStatuses, getMonthlyTargets, recurringDueThisMonth } from "@/lib/budgets";
+import {
+  getBudgetStatuses,
+  getMonthlyTargets,
+  getOldestSuccessfulSync,
+  recurringDueThisMonth,
+} from "@/lib/budgets";
 import { drizzleRecurringStore, projectUpcomingCharges } from "@/lib/recurring-detection";
 import { getUncategorizedTransactionCount } from "@/lib/transactions";
 import { createReviewStore } from "@/lib/ai-categorization";
@@ -54,6 +59,7 @@ export async function GET(request: Request) {
       recentTxns,
       uncategorized,
       needsReview,
+      oldestSync,
     ] = await Promise.all([
       getMonthTransactionDetails(year, month),
       getMonthTransactionDetails(previous.year, previous.month),
@@ -68,6 +74,7 @@ export async function GET(request: Request) {
       drizzleRecurringStore.getTransactionsForDetection(),
       getUncategorizedTransactionCount(),
       createReviewStore().getPendingSuggestionCount(),
+      getOldestSuccessfulSync(),
     ]);
 
     // Liveness on the same day the facts are judged on, as the month outlook does.
@@ -76,6 +83,7 @@ export async function GET(request: Request) {
     const { due } = recurringDueThisMonth({
       month: { year, month },
       today,
+      oldestSyncDay: oldestSync && israelCalendarDay(oldestSync),
       patterns,
       transactions: recentTxns,
       rows: monthRows,

@@ -3,6 +3,11 @@ import { recurringDueThisMonth, type RecurringGroup } from "@/lib/budgets";
 import {
   awaitingCategory,
   debit,
+  decemberNeverSynced,
+  decemberOneBankBehind,
+  decemberSynced,
+  decemberSyncedAfterMidnight,
+  decemberUnsynced,
   firstOfLongMonth,
   inputOf,
   lastDayOfMonth,
@@ -309,6 +314,68 @@ describe("recurringDueThisMonth", () => {
           "2026-03-30",
         ),
       ).toEqual(dueOn("2026-03-31"));
+    });
+  });
+
+  describe("late only once the data covers the due date (#400)", () => {
+    const lateIds = (world: RecurringWorld, oldestSyncDay?: string | null) => {
+      const input = inputOf(world);
+      const { due } = recurringDueThisMonth(
+        oldestSyncDay === undefined ? input : { ...input, oldestSyncDay },
+      );
+      return due.charges.filter((c) => c.late).map((c) => c.id);
+    };
+
+    it("marks none late on Dec 5 when the oldest sync was Nov 28, and keeps all four due at the same subtotal", () => {
+      const unsynced = ruleOf(decemberUnsynced);
+      const synced = ruleOf(decemberSynced);
+      expect(unsynced.due.charges.map((c) => [c.id, c.date, c.late])).toEqual([
+        ["series-Invented Rent", "2026-12-01", false],
+        ["series-Invented Phone", "2026-12-02", false],
+        ["series-Invented Gym", "2026-12-04", false],
+        ["series-Invented Stream", "2026-12-04", false],
+      ]);
+      expect(unsynced.due.total).toBe(3310);
+      expect(unsynced.charges).toEqual(synced.charges);
+      expect(unsynced.later).toEqual(synced.later);
+      expect({ ...unsynced.due, charges: unsynced.due.charges.map((c) => c.id) }).toEqual({
+        ...synced.due,
+        charges: synced.due.charges.map((c) => c.id),
+      });
+    });
+
+    it("marks the ones due before Dec 5 late after a sync on Dec 5 that didn't find them", () => {
+      expect(lateIds(decemberSynced)).toEqual([
+        "series-Invented Rent",
+        "series-Invented Phone",
+        "series-Invented Gym",
+        "series-Invented Stream",
+      ]);
+    });
+
+    it("with the oldest sync on Dec 6 and today Dec 8, marks Dec 5 late and neither Dec 6 nor Dec 7", () => {
+      expect(lateIds(decemberSyncedAfterMidnight, "2026-12-06")).toEqual(["series-Invented Water"]);
+      expect(ruleOf(decemberSyncedAfterMidnight).due.charges.map((c) => c.date)).toEqual([
+        "2026-12-05",
+        "2026-12-06",
+        "2026-12-07",
+      ]);
+    });
+
+    it("marks nothing late when the oldest sync predates the due dates, though one bank synced today", () => {
+      expect(lateIds(decemberOneBankBehind)).toEqual([]);
+    });
+
+    it("marks nothing late with no successful sync", () => {
+      expect(lateIds(decemberNeverSynced)).toEqual([]);
+      expect(lateIds(decemberSynced, null)).toEqual([]);
+    });
+
+    it("still needs the due date before today when the sync day is later", () => {
+      expect(lateIds({ ...decemberUnsynced, today: "2026-12-04" }, "2026-12-05")).toEqual([
+        "series-Invented Rent",
+        "series-Invented Phone",
+      ]);
     });
   });
 
