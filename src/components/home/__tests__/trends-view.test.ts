@@ -393,7 +393,7 @@ describe("yearChartView", () => {
     savingsRate: null,
     hasData,
   });
-  const months = [point(10, 14000, 7000), point(11, 7000, 3500), point(12, 0, 250)];
+  const months = [point(10, 16000, 8000), point(11, 8000, 4000), point(12, 0, 250)];
 
   const slots = (figures: typeof SYNCED | typeof UNSYNCED, ms = months, selectedIndex = 2) => {
     const view = yearChartView(figures, { months: ms, selectedIndex });
@@ -411,8 +411,8 @@ describe("yearChartView", () => {
 
   it("draws every month's bars and figures while synced", () => {
     expect(slots(SYNCED)).toEqual([
-      { kind: "figures", income: 14000, expenses: 7000, bars: { income: 1, expenses: 0.5 } },
-      { kind: "figures", income: 7000, expenses: 3500, bars: { income: 0.5, expenses: 0.25 } },
+      { kind: "figures", income: 16000, expenses: 8000, bars: { income: 1, expenses: 0.5 } },
+      { kind: "figures", income: 8000, expenses: 4000, bars: { income: 0.5, expenses: 0.25 } },
       { kind: "figures", income: 0, expenses: 250, bars: chartColumns(months)[2] },
     ]);
   });
@@ -438,7 +438,9 @@ describe("yearChartView", () => {
   it("keeps the scale over all twelve, even where the hidden month holds the largest figure", () => {
     const ahead = [months[0], months[1], point(12, 0, 28000)];
     expect(slots(UNSYNCED, ahead).slice(0, 2)).toEqual(slots(SYNCED, ahead).slice(0, 2));
-    expect(slots(UNSYNCED, ahead)[0]).toMatchObject({ bars: { income: 0.5, expenses: 0.25 } });
+    expect(slots(UNSYNCED, ahead)[0]).toMatchObject({
+      bars: { income: 16000 / 28000, expenses: 8000 / 28000 },
+    });
   });
 
   it("hides the shown month's slot wherever it sits in the window", () => {
