@@ -363,12 +363,43 @@ export const decemberSyncedAfterMidnight: RecurringWorld = {
   ],
 };
 
+/**
+ * #401, the ticket's example: a club last charged Oct 20, seen on Dec 5, the
+ * oldest sync on Oct 25. 46 days have passed, but only 5 of them were read.
+ */
+export const decemberStaleSinceOctober: RecurringWorld = {
+  month: DECEMBER,
+  today: "2026-12-05",
+  now: new Date("2026-12-05T09:00:00Z"),
+  syncs: [{ bank: "discount", finishedAt: new Date("2026-10-25T09:00:00Z") }],
+  patterns: [series("Invented Club", "monthly", { expectedAmount: 90 })],
+  rows: [debit("Invented Club", "2026-09-20", 90), debit("Invented Club", "2026-10-20", 90)],
+};
+
+/** The same after a sync on Dec 1 that found no November charge. */
+export const decemberSyncedWithoutNovember: RecurringWorld = {
+  ...decemberStaleSinceOctober,
+  syncs: [{ bank: "discount", finishedAt: new Date("2026-12-01T09:00:00Z") }],
+};
+
+/** One bank synced on Dec 5, the other last on Oct 25: the oldest governs. */
+export const decemberOneBankSinceOctober: RecurringWorld = {
+  ...decemberStaleSinceOctober,
+  syncs: [
+    { bank: "discount", finishedAt: new Date("2026-12-05T08:00:00Z") },
+    { bank: "max", finishedAt: new Date("2026-10-25T09:00:00Z") },
+  ],
+};
+
 /** #400: worlds that move the oldest successful sync against today, each with one success at least. */
 export const SYNC_DAY_WORLDS = {
   decemberUnsynced,
   decemberSynced,
   decemberOneBankBehind,
   decemberSyncedAfterMidnight,
+  decemberStaleSinceOctober,
+  decemberSyncedWithoutNovember,
+  decemberOneBankSinceOctober,
 };
 
 export const WORLDS = {

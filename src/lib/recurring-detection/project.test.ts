@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { syncDayOf } from "@/lib/calendar";
+import { syncDayOf, type SyncDay } from "@/lib/calendar";
 import { projectSeries, projectUpcomingCharges } from "./project";
 import type { DetectionTransaction, PersistedRecurringPattern } from "./types";
 
@@ -405,5 +405,36 @@ describe("projectSeries — descriptor drift (#237)", () => {
     expect(upcoming[0].lastObservedChargeDate.toISOString().slice(0, 10)).toBe(
       daysBefore(TODAY, 4),
     );
+  });
+});
+
+describe("the forecast on a stale sync (#401)", () => {
+  const DEC_5 = new Date("2026-12-05T00:00:00.000Z");
+  const OCT_25 = { israelDay: "2026-10-25" };
+  const club = makePattern({ id: "club", merchant: "acme-club" });
+  const clubTxns = [
+    makeTxn("t-sep", "acme-club", -90, "2026-09-20"),
+    makeTxn("t-oct", "acme-club", -90, "2026-10-20"),
+  ];
+
+  it("keeps a series whose silence passed the death threshold only in unread days, expected any day", () => {
+    const ids = (syncDay: SyncDay | null) =>
+      projectUpcomingCharges([club], clubTxns, DEC_5, syncDay).upcoming.map((c) => [
+        c.patternId,
+        c.projectedDate.toISOString().slice(0, 10),
+      ]);
+    expect(ids(OCT_25)).toEqual([["club", "2026-11-19"]]);
+    expect(ids(null)).toEqual([["club", "2026-11-19"]]);
+    expect(ids(syncDayOf(DEC_5))).toEqual([]);
+  });
+
+  it("counts the horizon from today, not from the sync day", () => {
+    // Projected for Dec 20: 15 days from Dec 5, 56 from the Oct 25 sync.
+    const water = makePattern({ id: "water", merchant: "acme-water", cadence: "quarterly" });
+    const txns = [makeTxn("t-water", "acme-water", -120, "2026-09-20")];
+    for (const syncDay of [OCT_25, syncDayOf(DEC_5), null]) {
+      expect(projectUpcomingCharges([water], txns, DEC_5, syncDay).upcoming).toHaveLength(1);
+    }
+    expect(projectUpcomingCharges([water], txns, DEC_5, OCT_25, 14).upcoming).toHaveLength(0);
   });
 });

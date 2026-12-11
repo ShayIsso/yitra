@@ -124,3 +124,31 @@ Accepted consequences (the rulings:
   as liveness evidence.
 - With exactly two previous postings the reference is their midpoint, so a young series can lose a
   real month.
+
+## Note 2026-12-11: silence is measured up to the data (#401)
+
+The decision above measures a series' silence "of today". Silence is evidence only on days the
+data covers, so it now runs from the last series charge to the Israel calendar day of the oldest
+of the connected institutions' latest successful syncs (the month outlook's "as of", one read:
+`getOldestSuccessfulSyncDay`), capped at today. Days after that sync are unknown, not silent, the
+same reading #400 gave "late". A gap between syncs can't make a series a missed payment or dormant,
+so it can't drop the series from the due rule, the upcoming section or the forecast; with no
+successful sync at all nothing is either. Synced today, every result is what it was.
+
+Two days, never mixed, and distinct types (`SyncDay` in `src/lib/calendar` is not a day string):
+
+- **The sync day** for silence: liveness, `detectMissedPayments`, `detectDormant` and, through
+  them, the subscriptions page, the attention anomaly count, the due rule's liveness check and the
+  recurring forecast. The pure functions take it as an input; their callers read it.
+- **Today** (the home calendar day) for the reversal view (a credit already in the data has
+  reversed its debit whatever day the data reaches, #381), the forecast's 31-day horizon, the
+  subscriptions page's "next charge in N days", and the due rule's calendar.
+
+A reversed charge keeps the lifecycle of a charge that never arrived (#381), now measured up to
+the sync day like any other silence.
+
+On the subscriptions page a projected charge before today is either in the synced data ("היה
+צפוי ב-…", neutral) or after the sync day ("לא סונכרן מאז …", muted, no alert, not in the
+attention count). The page no longer says "late" for its projection: "late" is the due rule's
+calendar verdict, and near a month end the day-interval projection and the calendar disagree
+about the same series.

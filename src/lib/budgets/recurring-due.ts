@@ -187,7 +187,8 @@ type SeriesMonth = {
 
 /**
  * Each live, active series' charge for the month. Liveness is ADR-0012's
- * evidence verdict on the home calendar day. Evidence stops at the month's
+ * evidence verdict, silence measured up to the sync day (#401), reversals on
+ * the home calendar day. Evidence stops at the month's
  * end: rows the bank already lists for later months (installments) would
  * otherwise make a series' latest charge next month's and hide this month's.
  *

@@ -236,8 +236,9 @@ describe("getMonthOutlookWithStore — which postings are the series' charge (#3
         dormantClock,
         store(
           [
+            // Silent since Apr 5 as of the Jun 6 sync: dormant on the data itself (#401).
+            row("rent-03-05", "2026-03-05", -4000, "rent"),
             row("rent-04-05", "2026-04-05", -4000, "rent"),
-            row("rent-05-05", "2026-05-05", -4000, "rent"),
             food,
             ...pairRows,
           ],

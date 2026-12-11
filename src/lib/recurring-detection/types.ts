@@ -83,14 +83,14 @@ export type PriceChangeAlert = {
   pctChange: number;
 };
 
-/** Alert raised when a live series is more than 7 days late for its projected charge. */
+/** Alert raised when the synced data shows a live series more than 7 days past its projected charge. */
 export type MissedPaymentAlert = {
   type: "missed_payment";
   patternId: string;
   merchant: string;
   /** Projected charge date derived from evidence: last observed charge + cadence interval. */
   projectedDate: Date;
-  /** Whole days between the projected date and today. */
+  /** Whole days between the projected date and the sync day silence runs to. */
   daysOverdue: number;
 };
 
@@ -105,7 +105,7 @@ export type DormantAlert = {
   merchant: string;
   /** Last observed matching charge; null when the window holds no evidence at all. */
   lastObservedChargeDate: Date | null;
-  /** Days since that charge; null without evidence. */
+  /** Days from that charge to the sync day (CONTEXT.md "silence"); null without evidence. */
   silenceDays: number | null;
   /** The series' cadence — drives the death threshold. */
   cadence: Cadence;

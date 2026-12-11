@@ -1,3 +1,4 @@
+import type { SyncDay } from "@/lib/calendar";
 import type {
   DormantAlert,
   MissedPaymentAlert,
@@ -14,15 +15,22 @@ import type {
  * the stored `next_expected_date` is never displayed.
  *
  * - `upcoming`: live, projected charge today or later.
- * - `late`: live, projected charge already passed: still expected any day.
+ * - `passed`: live, projected charge before the sync day and not in the data
+ *   yet: still expected any day. Never "late": that word is the `recurring
+ *   due this month` rule's calendar verdict, and near a month's end the
+ *   day-interval projection disagrees with it (#401).
+ * - `unsynced`: live, projected charge on or after the sync day and before
+ *   today: nobody has read whether it came. `syncDay` is null with no
+ *   successful sync.
  * - `silent`: dead by evidence (silence past the death threshold): no
  *   projected charge, only how long it has been quiet.
  * - `no-evidence`: no matching charge in the window at all.
  */
 export type SubscriptionLiveness =
   | { kind: "upcoming"; projectedDate: string; lastChargeDate: string; daysUntil: number }
-  | { kind: "late"; projectedDate: string; lastChargeDate: string; daysLate: number }
-  | { kind: "silent"; lastChargeDate: string; silenceDays: number }
+  | { kind: "passed"; projectedDate: string; lastChargeDate: string }
+  | { kind: "unsynced"; projectedDate: string; syncDay: string | null }
+  | { kind: "silent"; lastChargeDate: string }
   | { kind: "no-evidence" };
 
 export type SubscriptionRow = {
@@ -50,15 +58,16 @@ const MS_PER_DAY = 86_400_000;
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 
 /**
- * One table row from a persisted pattern and its projection. `today` is the
- * one the projection was computed on: the `home calendar day` at UTC midnight
- * (`israelDayAtUtcMidnight`), so the days counted here agree with the
- * projection's own silence.
+ * One table row from a persisted pattern and its projection, on the two days
+ * the projection was judged on: `today`, the `home calendar day` at UTC
+ * midnight (`israelDayAtUtcMidnight`), counts the days to the next charge;
+ * `syncDay` says whether a passed one is in data anyone has read.
  */
 export function toSubscriptionRow(
   pattern: PersistedRecurringPattern,
   projection: SeriesProjection,
   today: Date,
+  syncDay: SyncDay | null,
 ): SubscriptionRow {
   const { isLive, evidence } = projection;
   let liveness: SubscriptionLiveness;
@@ -66,11 +75,7 @@ export function toSubscriptionRow(
     liveness = { kind: "no-evidence" };
   } else if (!isLive) {
     // A dead series gets no projected charge; projecting one is the #192 defect.
-    liveness = {
-      kind: "silent",
-      lastChargeDate: isoDate(evidence.lastObservedChargeDate),
-      silenceDays: evidence.silenceDays,
-    };
+    liveness = { kind: "silent", lastChargeDate: isoDate(evidence.lastObservedChargeDate) };
   } else {
     // The ceiling mirrors the projection's floored silence, so days left is
     // always the cadence interval minus the silence (0 = due today).
@@ -78,10 +83,15 @@ export function toSubscriptionRow(
       Math.ceil((evidence.projectedDate.getTime() - today.getTime()) / MS_PER_DAY) || 0;
     const projectedDate = isoDate(evidence.projectedDate);
     const lastChargeDate = isoDate(evidence.lastObservedChargeDate);
-    liveness =
-      daysUntil >= 0
-        ? { kind: "upcoming", projectedDate, lastChargeDate, daysUntil }
-        : { kind: "late", projectedDate, lastChargeDate, daysLate: -daysUntil };
+    if (daysUntil >= 0) {
+      liveness = { kind: "upcoming", projectedDate, lastChargeDate, daysUntil };
+    } else if (syncDay === null || projectedDate >= syncDay.israelDay) {
+      // The same cut #400 makes for "late": a charge due on the sync day may
+      // post after the sync ran.
+      liveness = { kind: "unsynced", projectedDate, syncDay: syncDay?.israelDay ?? null };
+    } else {
+      liveness = { kind: "passed", projectedDate, lastChargeDate };
+    }
   }
 
   return {
@@ -90,8 +100,7 @@ export function toSubscriptionRow(
     displayName: pattern.displayName,
     expectedAmount: pattern.expectedAmount,
     cadence: pattern.cadence,
-    projectedDate:
-      liveness.kind === "upcoming" || liveness.kind === "late" ? liveness.projectedDate : null,
+    projectedDate: "projectedDate" in liveness ? liveness.projectedDate : null,
     liveness,
     status: pattern.status,
     confirmedAt: pattern.confirmedAt,
@@ -99,15 +108,15 @@ export function toSubscriptionRow(
 }
 
 /**
- * The page's table rows: each pattern with its projection, counted from the
- * day the assessment was judged on, so the page never holds a day of its own
- * to get wrong (#376).
+ * The page's table rows: each pattern with its projection, on the two days
+ * the assessment was judged on, so the page never holds a day of its own to
+ * get wrong (#376, #401).
  */
 export function toSubscriptionRows(
   patterns: PersistedRecurringPattern[],
-  { projections, today }: SeriesAssessment,
+  { projections, today, syncDay }: SeriesAssessment,
 ): SubscriptionRow[] {
-  return patterns.map((pattern, i) => toSubscriptionRow(pattern, projections[i], today));
+  return patterns.map((pattern, i) => toSubscriptionRow(pattern, projections[i], today, syncDay));
 }
 
 export type SortKey = "expectedAmount" | "projectedDate";

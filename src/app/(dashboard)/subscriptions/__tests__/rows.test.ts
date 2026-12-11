@@ -54,7 +54,12 @@ function projection(
 
 describe("toSubscriptionRow liveness", () => {
   it("projects a live series' next charge ahead of today with the days left", () => {
-    const row = toSubscriptionRow(pattern(), projection("2026-03-01", "2026-03-31", 14), TODAY);
+    const row = toSubscriptionRow(
+      pattern(),
+      projection("2026-03-01", "2026-03-31", 14),
+      TODAY,
+      syncDayOf(TODAY),
+    );
     expect(row.projectedDate).toBe("2026-03-31");
     expect(row.liveness).toEqual({
       kind: "upcoming",
@@ -65,18 +70,74 @@ describe("toSubscriptionRow liveness", () => {
   });
 
   it("reads a projection that lands today as due today, not late", () => {
-    const row = toSubscriptionRow(pattern(), projection("2026-02-13", "2026-03-15", 30), TODAY);
+    const row = toSubscriptionRow(
+      pattern(),
+      projection("2026-02-13", "2026-03-15", 30),
+      TODAY,
+      syncDayOf(TODAY),
+    );
     expect(row.liveness).toMatchObject({ kind: "upcoming", daysUntil: 0 });
   });
 
-  it("keeps a live series whose projected date has passed as late, still expected", () => {
-    const row = toSubscriptionRow(pattern(), projection("2026-02-08", "2026-03-10", 35), TODAY);
+  it("keeps a live series whose projected date has passed in the synced data as expected, never late", () => {
+    const row = toSubscriptionRow(
+      pattern(),
+      projection("2026-02-08", "2026-03-10", 35),
+      TODAY,
+      syncDayOf(TODAY),
+    );
     expect(row.projectedDate).toBe("2026-03-10");
     expect(row.liveness).toEqual({
-      kind: "late",
+      kind: "passed",
       projectedDate: "2026-03-10",
       lastChargeDate: "2026-02-08",
-      daysLate: 5,
+    });
+  });
+
+  describe("a projected charge in days nobody has read (#401)", () => {
+    // Last charged Oct 20, so projected for Nov 19; seen on Dec 5.
+    const DEC_5 = new Date("2026-12-05T00:00:00.000Z");
+    const live = projection("2026-10-20", "2026-11-19", 5);
+    const rowSyncedOn = (syncDay: string | null) =>
+      toSubscriptionRow(pattern(), live, DEC_5, syncDay === null ? null : { israelDay: syncDay });
+
+    it("is unsynced, with the sync day, when the last sync predates the projected charge", () => {
+      const row = rowSyncedOn("2026-10-25");
+      expect(row.projectedDate).toBe("2026-11-19");
+      expect(row.liveness).toEqual({
+        kind: "unsynced",
+        projectedDate: "2026-11-19",
+        syncDay: "2026-10-25",
+      });
+    });
+
+    it("is unsynced when the sync ran on the projected day itself: the charge may post after it", () => {
+      expect(rowSyncedOn("2026-11-19").liveness).toMatchObject({ kind: "unsynced" });
+    });
+
+    it("is passed once the data covers the projected day", () => {
+      expect(rowSyncedOn("2026-11-20").liveness).toMatchObject({ kind: "passed" });
+      expect(rowSyncedOn("2026-12-01").liveness).toMatchObject({ kind: "passed" });
+    });
+
+    it("is unsynced, with no day, when nothing has ever synced", () => {
+      expect(rowSyncedOn(null).liveness).toEqual({
+        kind: "unsynced",
+        projectedDate: "2026-11-19",
+        syncDay: null,
+      });
+    });
+
+    it("keeps a next charge still ahead of today upcoming, counted from today, whatever the sync day", () => {
+      const ahead = projection("2026-11-20", "2026-12-20", 5);
+      for (const syncDay of [null, { israelDay: "2026-10-25" }, { israelDay: "2026-12-05" }]) {
+        expect(toSubscriptionRow(pattern(), ahead, DEC_5, syncDay).liveness).toEqual({
+          kind: "upcoming",
+          projectedDate: "2026-12-20",
+          lastChargeDate: "2026-11-20",
+          daysUntil: 15,
+        });
+      }
     });
   });
 
@@ -85,9 +146,10 @@ describe("toSubscriptionRow liveness", () => {
       pattern(),
       projection("2026-01-10", "2026-02-09", 64, false),
       TODAY,
+      syncDayOf(TODAY),
     );
     expect(row.projectedDate).toBeNull();
-    expect(row.liveness).toEqual({ kind: "silent", lastChargeDate: "2026-01-10", silenceDays: 64 });
+    expect(row.liveness).toEqual({ kind: "silent", lastChargeDate: "2026-01-10" });
   });
 
   it("says so when the window holds no matching charge at all", () => {
@@ -95,6 +157,7 @@ describe("toSubscriptionRow liveness", () => {
       pattern(),
       { patternId: "p1", isLive: false, evidence: null },
       TODAY,
+      syncDayOf(TODAY),
     );
     expect(row.projectedDate).toBeNull();
     expect(row.liveness).toEqual({ kind: "no-evidence" });
@@ -123,12 +186,11 @@ describe("toSubscriptionRow liveness", () => {
       });
     });
 
-    it("reads a charge projected for the Israel day before as a day late, not due today", () => {
+    it("reads a charge projected for the Israel day before as passed, not due today", () => {
       expect(rowAfterLastCharge("2026-11-06").liveness).toEqual({
-        kind: "late",
+        kind: "passed",
         projectedDate: "2026-12-06",
         lastChargeDate: "2026-11-06",
-        daysLate: 1,
       });
     });
   });
@@ -138,6 +200,7 @@ describe("toSubscriptionRow liveness", () => {
       pattern({ displayName: "Streambox", status: "paused", cadence: "annual" }),
       projection("2026-03-01", "2027-03-01", 14),
       TODAY,
+      syncDayOf(TODAY),
     );
     expect(row).toMatchObject({
       id: "p1",
@@ -147,6 +210,55 @@ describe("toSubscriptionRow liveness", () => {
       cadence: "annual",
       status: "paused",
     });
+  });
+});
+
+describe("rows and alerts on any sync day (#401)", () => {
+  function rng(seed: number) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const DAY = 86_400_000;
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+  it("never raises a missed payment or a dormant series on a row whose charge is in unread days", () => {
+    const now = new Date("2026-12-05T09:00:00Z");
+    const today = Date.UTC(2026, 11, 5);
+    const cadences = ["monthly", "quarterly", "annual"] as const;
+    const seen = { unsynced: 0, passed: 0, missed: 0, dormant: 0 };
+    for (let seed = 1; seed <= 400; seed += 1) {
+      const next = rng(seed);
+      const p = pattern({ cadence: cadences[Math.floor(next() * 3)] });
+      const lastCharge = iso(today - Math.floor(next() * 600) * DAY);
+      const txns = [{ id: "t1", description: "STREAMBOX", chargedAmount: -39.9, date: lastCharge }];
+      const roll = next();
+      const syncDay =
+        roll < 0.1
+          ? null
+          : { israelDay: iso(roll < 0.2 ? today : today - Math.floor(next() * 120) * DAY) };
+      const assessment = assessSeries([p], txns, now, syncDay);
+      const [r] = toSubscriptionRows([p], assessment);
+      const verdicts = {
+        missed: assessment.alerts.missedPayments.length > 0,
+        dormant: assessment.alerts.dormant.length > 0,
+      };
+      const where = `seed ${seed}`;
+      if (r.liveness.kind === "unsynced" || syncDay === null) {
+        expect(verdicts, where).toEqual({ missed: false, dormant: false });
+      }
+      if (verdicts.missed) expect(r.liveness.kind, where).toBe("passed");
+      if (r.liveness.kind === "unsynced" || r.liveness.kind === "passed")
+        seen[r.liveness.kind] += 1;
+      if (verdicts.missed) seen.missed += 1;
+      if (verdicts.dormant) seen.dormant += 1;
+    }
+    for (const count of Object.values(seen)) expect(count).toBeGreaterThan(10);
   });
 });
 

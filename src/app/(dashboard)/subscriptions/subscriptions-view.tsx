@@ -95,10 +95,14 @@ function inDays(n: number): string {
   return `בעוד ${n} ימים`;
 }
 
-function lateBy(n: number): string {
-  if (n === 1) return "באיחור של יום";
-  if (n === 2) return "באיחור של יומיים";
-  return `באיחור של ${n} ימים`;
+// "איחור" is the due-this-month rule's calendar verdict; a row's day-interval
+// projection says only when the charge was expected (#401).
+function expectedOn(iso: string): string {
+  return `היה צפוי ב-${formatDate(iso)}`;
+}
+
+function notSyncedSince(syncDay: string | null): string {
+  return syncDay === null ? "עוד לא סונכרן" : `לא סונכרן מאז ${formatDayMonth(syncDay)}`;
 }
 
 // ── page ──────────────────────────────────────────────────────────────────────
@@ -292,8 +296,9 @@ export function SubscriptionsView({
       </Card>
 
       <p className="text-caption text-muted-foreground max-w-2xl">
-        התשלום הבא הוא החיוב האחרון שזוהה בתוספת מחזור החיוב. חיוב שמאחר עדיין צפוי; אחרי שבוע
-        באיחור הוא מסומן כחיוב שלא הגיע, ואחרי שקט של מחזור וחצי המנוי מסומן כלא פעיל.
+        התשלום הבא הוא החיוב האחרון שזוהה בתוספת מחזור החיוב. חיוב שתאריכו עבר עדיין צפוי; אם שבוע
+        אחרי התאריך הוא עדיין לא בנתונים, הוא מסומן כחיוב שלא הגיע, ואחרי שקט של מחזור וחצי המנוי
+        מסומן כלא פעיל. השקט נספר עד הסנכרון האחרון של כל החשבונות: ימים שעוד לא סונכרנו לא נחשבים.
       </p>
 
       <CancelDialog target={cancelTarget} onClose={() => setCancelTarget(null)} />
@@ -550,13 +555,21 @@ function LivenessText({ liveness }: { liveness: SubscriptionLiveness }) {
           </span>
         </p>
       );
-    case "late":
+    case "passed":
       return (
         <p className="text-body">
-          <span className="tabular-nums">{formatDate(liveness.projectedDate)}</span>
-          <span className="text-caption text-muted-foreground flex items-center gap-1">
-            <ClockIcon weight="fill" className="size-3.5 shrink-0" />
-            {lateBy(liveness.daysLate)}, עדיין צפוי
+          <span className="tabular-nums">{expectedOn(liveness.projectedDate)}</span>
+          <span className="text-caption text-muted-foreground block">
+            חויב לאחרונה {formatDayMonth(liveness.lastChargeDate)}
+          </span>
+        </p>
+      );
+    case "unsynced":
+      return (
+        <p className="text-body">
+          <span className="tabular-nums">{expectedOn(liveness.projectedDate)}</span>
+          <span className="text-caption text-muted-foreground block">
+            {notSyncedSince(liveness.syncDay)}
           </span>
         </p>
       );
