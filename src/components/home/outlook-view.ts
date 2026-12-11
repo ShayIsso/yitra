@@ -108,6 +108,22 @@ export function spentSoFar(
     : { kind: "spent", amount: o.spent };
 }
 
+export type ActiveHeadline =
+  | { kind: "over"; overBy: number }
+  | { kind: "remaining"; amount: number }
+  | { kind: "unsynced" };
+
+/**
+ * No figure while the month is unsynced (CONTEXT.md "unsynced", #391) unless
+ * it is over target: the overage is the news either way. The pace line under
+ * it says why there is none.
+ */
+export function activeHeadline(o: ActiveOutlook): ActiveHeadline {
+  if (o.overBy !== null) return { kind: "over", overBy: o.overBy };
+  if (isMonthUnsynced(o)) return { kind: "unsynced" };
+  return { kind: "remaining", amount: o.remaining };
+}
+
 export type PaceLine =
   | { kind: "over" }
   | { kind: "unsynced"; text: string }
@@ -133,20 +149,25 @@ export function paceLine(o: ActiveOutlook, month: HomeMonth): PaceLine {
 
 export type EquationTerm =
   | { term: "target" | "spent" | "remaining"; amount: number }
+  | { term: "spent" | "remaining"; unsynced: true }
   | { term: "due"; amount: number; count: number; late: number };
 
-/** יעד − יצא − קבועים = נשאר, exactly as the outlook computed it. */
+/**
+ * יעד − יצא − קבועים = נשאר, exactly as the outlook computed it. Spent and
+ * remaining have no figure when the headline has none.
+ */
 export function equationTerms(o: ActiveOutlook): EquationTerm[] {
+  const unsynced = activeHeadline(o).kind === "unsynced";
   return [
     { term: "target", amount: o.target },
-    { term: "spent", amount: o.spent },
+    unsynced ? { term: "spent", unsynced: true } : { term: "spent", amount: o.spent },
     {
       term: "due",
       amount: o.dueRecurring,
       count: o.dueCharges.length,
       late: o.dueCharges.filter((c) => c.late).length,
     },
-    { term: "remaining", amount: o.remaining },
+    unsynced ? { term: "remaining", unsynced: true } : { term: "remaining", amount: o.remaining },
   ];
 }
 
