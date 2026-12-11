@@ -30,13 +30,11 @@ export {
   projectSeries,
   projectUpcomingCharges,
   DEFAULT_HORIZON_DAYS,
-  SERIES_AMOUNT_BAND,
   indexChargesByMerchant,
   reversedAsOf,
   seriesCharges,
 } from "./project";
 export type {
-  MerchantChargeIndex,
   ChargeEvidence,
   SeriesProjection,
   ProjectedCharge,

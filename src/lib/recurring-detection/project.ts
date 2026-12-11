@@ -31,14 +31,8 @@ export function dormancyThreshold(cadence: Cadence): number {
   return Math.round(CADENCE_INTERVAL_DAYS[cadence] * DEATH_THRESHOLD_MULTIPLIER);
 }
 
-/**
- * A posting is a series' charge only within this factor of its reference
- * amount, either way (0.4× to 2.5×; CONTEXT.md `series charge`, #381). Well
- * outside the price-change alert's 15%, so a price that doubles still arrives,
- * while a small row against a large series, or a large one-off against a small
- * subscription, does not.
- */
-export const SERIES_AMOUNT_BAND = 2.5;
+/** CONTEXT.md `series charge` (#381): well outside the price-change alert's 15%. */
+const SERIES_AMOUNT_BAND = 2.5;
 
 /** A posting's reference is the median of up to this many previous unreversed postings. */
 const REFERENCE_POSTINGS = 3;
@@ -90,28 +84,18 @@ const withinBand = (amount: number, reference: number) =>
   amount * SERIES_AMOUNT_BAND >= reference && amount <= reference * SERIES_AMOUNT_BAND;
 
 /**
- * The one answer to "which postings are this series' charges" (CONTEXT.md
- * `series charge`), oldest first: the same `merchant identity` as `merchant`,
- * not in `reversed`, and within `SERIES_AMOUNT_BAND` of its reference. Liveness
- * evidence, the series amount and the due rule's arrivals all read it; none
- * matches postings on its own (#381).
+ * A series' charges, oldest first: the one owner of CONTEXT.md `series charge`
+ * (#381). `reversed` is the caller's reversal view.
  *
  * Matching is on `merchant` — the immutable match key — never `displayName`,
- * through the same predicate that clustered these charges into the series at
- * detection time (#237). `merchantKey` is idempotent, so a PERSISTED `merchant`
- * re-keys into the same bucket as a raw description. The index's keys are
- * scanned rather than looked up: a drifted charge sits under a different key by
- * definition.
+ * through the predicate that clustered the series at detection time (#237).
+ * The index's keys are scanned rather than looked up: a drifted charge sits
+ * under a different key by definition.
  *
- * `reversed` is the caller's reversal view: which postings count as taken back
- * depends on the day the caller judges on.
- *
- * A posting's reference is the median of the up to 3 unreversed postings before
- * it, out-of-band ones included: not the stored `expectedAmount`, which can be
- * stale, and not a mean of accepted postings, which drifts and can lock a series
- * out after one outlier. Following every posting is what lets the reference
- * catch up with a price change beyond the band after two postings. The first
- * posting has no reference and is accepted.
+ * The reference follows every unreversed posting, not the stored
+ * `expectedAmount` (it can be stale) nor a mean of accepted postings (it drifts
+ * and can lock a series out after one outlier); following the out-of-band ones
+ * too is what lets it catch up with a price change beyond the band.
  */
 export function seriesCharges(
   merchant: string,
@@ -144,7 +128,7 @@ export type ChargeEvidence = {
   silenceDays: number;
   /** That charge + the cadence interval. May be in the past. */
   projectedDate: Date;
-  /** Mean of the last ≤3 series charges (absolute) — CONTEXT.md "observed amount". */
+  /** Mean of the last ≤3 series charges (absolute): the observed amount, CONTEXT.md `series charge`. */
   observedAmount: number;
 };
 
