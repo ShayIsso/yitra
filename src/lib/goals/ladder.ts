@@ -44,7 +44,8 @@ export type LadderRung = {
   expected: number | null;
   /**
    * This rung's ended-months value (the same fold over the pool at last
-   * month's end) against `expected`; `withheld` while that pool is unknown.
+   * month's end) against `expected`; `withheld` while that pool is unknown;
+   * `reached` when the opening alone covers the target.
    */
   paceVerdict: GoalPaceVerdict;
 };
@@ -98,6 +99,10 @@ const displayValue = (g: LadderGoal, fill: number) => Math.min(g.target, g.openi
  * last days may be missing, so a deadline rung with an ended month to judge is
  * `withheld`. A rung none of whose months has ended is judged against its
  * opening, which no pool moves, so it keeps #382's verdict.
+ *
+ * A rung with no need (target at or below its opening) is `reached` whatever
+ * the months or the syncs (#402): no pool can change it. Keyed on the need,
+ * never on the fill, so a rung the pool filled keeps its pace verdict.
  */
 export function distributeLadder(
   pool: number,
@@ -128,9 +133,12 @@ export function distributeLadder(
       current: displayValue(g, fills[i]),
       target: g.target,
       expected,
-      paceVerdict: withheld
-        ? "withheld"
-        : computeGoalPaceVerdict(displayValue(g, endedFills[i]), expected),
+      paceVerdict:
+        need(g) === 0
+          ? "reached"
+          : withheld
+            ? "withheld"
+            : computeGoalPaceVerdict(displayValue(g, endedFills[i]), expected),
     };
   });
 

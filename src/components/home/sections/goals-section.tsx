@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { PiggyBankIcon, WarningCircleIcon } from "@/components/icons";
+import { CheckCircleIcon, PiggyBankIcon, WarningCircleIcon } from "@/components/icons";
 import { settingsSectionHref } from "@/components/settings/sections";
 import { Amount } from "@/components/ui/amount";
 import type { GoalPaceVerdict, YearMonth } from "@/lib/goals";
@@ -31,6 +31,14 @@ const GOAL_ROW = "flex flex-col gap-2 px-4 py-3";
 
 function GoalPace({ pace }: { pace: GoalPaceView }) {
   if (pace.kind === "withheld") return <span className="text-muted-foreground">{pace.line}</span>;
+  if (pace.kind === "reached") {
+    return (
+      <span className="text-muted-foreground inline-flex items-center gap-1 font-medium">
+        <CheckCircleIcon weight="fill" className="size-3.5" />
+        {pace.label}
+      </span>
+    );
+  }
   return (
     <span
       className={cn(
