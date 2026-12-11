@@ -14,14 +14,14 @@ import {
   debit,
   decemberNeverSynced,
   decemberOneBankBehind,
-  decemberOneBankSinceOctober,
-  decemberStaleSinceOctober,
   decemberSynced,
   decemberSyncedAfterMidnight,
-  decemberSyncedWithoutNovember,
   decemberUnsynced,
   evidenceOf,
   monthRows,
+  octoberOneBankSinceAugust,
+  octoberStaleSinceAugust,
+  octoberSyncedWithoutSeptember,
   series,
   successfulSyncStoreOf,
   type RecurringWorld,
@@ -252,57 +252,60 @@ describe("recurring still due this month, across the home surfaces", () => {
   describe("silence measured up to the data (#401)", () => {
     const club = "series-Invented Club";
 
-    it("on Dec 5 with the oldest sync on Oct 25: still due, not late, no anomaly, and the row says it isn't synced", async () => {
+    it("on Oct 4 with the oldest sync on Aug 24: still due, not late, no anomaly, and the row says it isn't synced", async () => {
       const { outlook, insight, thisMonth, lateRecurring, anomalies } =
-        await surfaces(decemberStaleSinceOctober);
+        await surfaces(octoberStaleSinceAugust);
       for (const figure of [outlook, insight, thisMonth]) {
         expect(figure).toEqual({ ids: [club], count: 1, total: 90, late: [] });
       }
       expect(lateRecurring).toBe(0);
       expect(anomalies).toBe(0);
 
-      const page = await subscriptionsPage(decemberStaleSinceOctober);
+      const page = await subscriptionsPage(octoberStaleSinceAugust);
       expect(page).toMatchObject({ alertCount: 0, missed: [], dormant: [] });
       expect(page.rows[0].liveness).toEqual({
         kind: "unsynced",
-        projectedDate: "2026-11-19",
-        syncDay: "2026-10-25",
+        projectedDate: "2026-09-18",
+        syncDay: "2026-08-24",
       });
     });
 
-    it("after a sync on Dec 1 the data covers the cadence and the grace: late, and a missed payment", async () => {
-      const { outlook, lateRecurring, anomalies } = await surfaces(decemberSyncedWithoutNovember);
+    it("after a sync on Sep 30 the data covers the cadence and the grace: late, and a missed payment", async () => {
+      const { outlook, lateRecurring, anomalies } = await surfaces(octoberSyncedWithoutSeptember);
       expect(outlook).toEqual({ ids: [club], count: 1, total: 90, late: [club] });
       expect(lateRecurring).toBe(1);
       expect(anomalies).toBe(1);
-      expect(await subscriptionsPage(decemberSyncedWithoutNovember)).toMatchObject({
+      expect(await subscriptionsPage(octoberSyncedWithoutSeptember)).toMatchObject({
         alertCount: 1,
         missed: [club],
         dormant: [],
       });
     });
 
-    it("lets the oldest sync govern when one bank synced today and another on Oct 25", async () => {
-      const { outlook, anomalies } = await surfaces(decemberOneBankSinceOctober);
+    it("lets the oldest sync govern when one bank synced today and another on Aug 24", async () => {
+      const { outlook, anomalies } = await surfaces(octoberOneBankSinceAugust);
       expect(outlook).toMatchObject({ ids: [club], late: [] });
       expect(anomalies).toBe(0);
     });
 
     it("raises no missed payment and no dormant series with no successful sync", async () => {
-      // 46 days silent on Dec 5, and a pool with no charge at all: both dormant
+      // 46 days silent on Oct 4, and a pool with no charge at all: both dormant
       // once anything has synced.
       const neverSynced: RecurringWorld = {
-        ...decemberStaleSinceOctober,
+        ...octoberStaleSinceAugust,
         syncs: [],
         patterns: [
-          ...decemberStaleSinceOctober.patterns,
+          ...octoberStaleSinceAugust.patterns,
           series("Invented Pool", "monthly", { expectedAmount: 50 }),
         ],
       };
       expect((await sections(neverSynced)).anomalies).toBe(0);
       expect(await subscriptionsPage(neverSynced)).toMatchObject({ missed: [], dormant: [] });
 
-      const synced = { ...neverSynced, syncs: decemberSynced.syncs };
+      const synced = {
+        ...neverSynced,
+        syncs: [{ bank: "discount", finishedAt: neverSynced.now }],
+      };
       expect(await subscriptionsPage(synced)).toMatchObject({
         dormant: [club, "series-Invented Pool"],
       });

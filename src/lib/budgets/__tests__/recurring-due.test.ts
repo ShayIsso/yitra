@@ -494,7 +494,10 @@ describe("recurringDueThisMonth", () => {
 
     it("still needs the due date before today when the sync day is later", () => {
       expect(
-        lateIds({ ...decemberUnsynced, today: "2026-12-04" }, { israelDay: "2026-12-05" }),
+        lateIds(
+          { ...decemberUnsynced, today: "2026-12-04" },
+          { israelDay: decemberUnsynced.today },
+        ),
       ).toEqual(["series-Invented Rent", "series-Invented Phone"]);
     });
   });
