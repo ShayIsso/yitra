@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { getMonthOutlookWithStore, type MonthOutlookStore, type OutlookRow } from "@/lib/budgets";
 import { extractMerchant } from "@/lib/transaction-matching";
-import type { PersistedRecurringPattern } from "@/lib/recurring-detection";
+import { assessSeries, type PersistedRecurringPattern } from "@/lib/recurring-detection";
 import { evidenceOf } from "./recurring-world";
 
 /** All figures and names invented. */
@@ -153,7 +153,6 @@ describe("getMonthOutlookWithStore — which postings are the series' charge (#3
   });
 
   it("ends the month where a charge posted once would when it was reversed after a stale data day and posted again", async () => {
-    // Synced on June 6; rent posted on the 5th, reversed on the 8th and posted again on the 9th.
     const synced = new Date("2026-06-06T06:00:00Z");
     const prior = [
       row("rent-04-05", "2026-04-05", -4000, "rent"),
@@ -184,8 +183,41 @@ describe("getMonthOutlookWithStore — which postings are the series' charge (#3
     expect(corrected.dueCharges).toEqual([]);
   });
 
+  it("reads a reversed charge as one that never posted, from the reversal through dormancy to the month's end", async () => {
+    const prior = [
+      row("rent-04-06", "2026-04-06", -4000, "rent"),
+      row("rent-05-06", "2026-05-06", -4000, "rent"),
+      food,
+    ];
+    const reversedPair = [
+      row("rent-06-06", "2026-06-06", -4000, "rent"),
+      row("rent-reversal-8", "2026-06-08", 4000, "rent"),
+    ];
+    const onDay = async (rows: OutlookRow[], day: number) => {
+      const today = `2026-06-${String(day).padStart(2, "0")}`;
+      const now = new Date(`${today}T09:00:00Z`);
+      const seen = rows.filter((r) => r.date <= today);
+      const outlook = await getMonthOutlookWithStore(JUNE, { today, now }, store(seen, now));
+      if (outlook.state !== "active") throw new Error("not active");
+      const { projections, alerts } = assessSeries([rentSeries], evidenceOf(seen), now);
+      return {
+        live: projections[0].isLive,
+        due: outlook.dueCharges.map((c) => c.id),
+        remaining: outlook.remaining,
+        missed: alerts.missedPayments.map((a) => a.daysOverdue),
+        dormant: alerts.dormant.length,
+      };
+    };
+
+    const days = Array.from({ length: 23 }, (_, i) => 8 + i);
+    const reversed = await Promise.all(days.map((d) => onDay([...prior, ...reversedPair], d)));
+    const neverPosted = await Promise.all(days.map((d) => onDay(prior, d)));
+    expect(reversed).toEqual(neverPosted);
+    expect(reversed[0]).toMatchObject({ live: true, due: ["series-rent"] });
+    expect(reversed.at(-1)).toMatchObject({ live: false, due: [], dormant: 1 });
+  });
+
   it("reads a dormant series' reversed pair on a stale data day as any other merchant's refunded purchase", async () => {
-    // Synced on June 6; rent posted on the 5th and reversed on the 8th, so by the 24th the series is dormant.
     const synced = new Date("2026-06-06T06:00:00Z");
     const dormantClock = { today: "2026-06-24", now: new Date("2026-06-24T09:00:00Z") };
     const pair = [
