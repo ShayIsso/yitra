@@ -187,6 +187,34 @@ describe("recurringDueThisMonth", () => {
     ]);
   });
 
+  describe("which postings are the series' charge (#381)", () => {
+    const rent = series("Invented Rent");
+    const priorRent = [
+      debit("Invented Rent", "2026-04-06", 4000),
+      debit("Invented Rent", "2026-05-06", 4000),
+    ];
+
+    it("keeps a series due when its charge was reversed and only a small same-merchant row stands", () => {
+      const world: RecurringWorld = {
+        month: { year: 2026, month: 6 },
+        today: "2026-06-17",
+        now: new Date("2026-06-17T09:00:00Z"),
+        patterns: [rent],
+        rows: [
+          ...priorRent,
+          debit("Invented Rent", "2026-06-06", 4000),
+          { ...debit("Invented Rent", "2026-06-08", -4000), id: "Invented Rent reversal" },
+          debit("Invented Rent", "2026-06-09", 50),
+        ],
+      };
+      const { due } = ruleOf(world);
+      expect(listed(due)).toEqual([
+        { id: "series-Invented Rent", date: "2026-06-06", late: true, awaitingCategory: false },
+      ]);
+      expect(due.total).toBe(4000);
+    });
+  });
+
   it("rounds each expected amount to the agora and totals the rounded amounts", () => {
     const { due, charges } = ruleOf(unevenAmounts);
     expect(due.charges.map((c) => c.amount)).toEqual([33.33, 33.33, 33.33]);
