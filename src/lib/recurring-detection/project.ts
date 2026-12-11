@@ -167,7 +167,7 @@ export type ProjectedCharge = {
   cadence: Cadence;
   /** Last observed charge + cadence interval. In the past when the series is late but live. */
   projectedDate: Date;
-  /** Rolling average of the last ≤3 observed charges. */
+  /** Mean of the last ≤3 series charges — the evidence's `observedAmount`. */
   expectedAmount: number;
   lastObservedChargeDate: Date;
 };

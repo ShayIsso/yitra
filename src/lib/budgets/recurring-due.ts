@@ -62,8 +62,8 @@ const MS_PER_DAY = 86_400_000;
  * `isoDate` plus whole calendar months, the day clamped to the target month's
  * length. A month's last day goes to the target month's last day: it may
  * itself be a clamped day (Jan 31 → Feb 28), and carrying the 28 forward would
- * read a month-end biller late on Mar 29 (#383). Only the date given is read;
- * recovering the anchor day from earlier charges is #381's question.
+ * read a month-end biller late on Mar 29 (#383). Only the date given is read,
+ * never an anchor day from earlier charges: #381 chose this narrow form.
  */
 function addCalendarMonths(isoDate: string, months: number): string {
   const [y, m, d] = isoDate.split("-").map(Number);
@@ -128,7 +128,7 @@ export type RecurringDueInput = {
   /** YYYY-MM-DD, the `home calendar day`. */
   today: string;
   patterns: readonly PersistedRecurringPattern[];
-  /** Money-out evidence (the recurring store's detection read), any months. */
+  /** The recurring store's evidence read (debits and reversing credits), any months. */
   transactions: readonly DetectionTransaction[];
   /** Every stored row dated inside `month`. */
   rows: readonly OutlookRow[];
