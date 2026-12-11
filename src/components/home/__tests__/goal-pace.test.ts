@@ -17,6 +17,10 @@ describe("goalPaceView", () => {
     });
   });
 
+  it("says a goal its opening covers is reached, in place of any pace verdict", () => {
+    expect(goalPaceView("reached", SEPTEMBER)).toEqual({ kind: "reached", label: "הושג" });
+  });
+
   it("marks only behind-pace as behind", () => {
     expect(goalPaceView("behind-pace", SEPTEMBER)).toEqual({
       kind: "verdict",

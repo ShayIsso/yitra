@@ -565,3 +565,97 @@ describe("buildGoalLadder — verdict withheld until the last ended month is ful
     });
   });
 });
+
+describe("buildGoalLadder — no active goals", () => {
+  it("returns no rungs, an empty pool and the month before the current one, tracked or not", () => {
+    for (const trackingSince of [null, ym(2026, 1)]) {
+      for (const oldestSync of [null, new Date("2026-10-02T07:00:00Z")]) {
+        expect(
+          buildGoalLadder({
+            trackingSince,
+            currentMonth: ym(2026, 10),
+            monthly: [],
+            goals: [],
+            oldestSync,
+          }),
+        ).toEqual({ pool: 0, rungs: [], surplus: 0, lastEndedMonth: ym(2026, 9) });
+      }
+    }
+  });
+
+  it("names December of the year before in January", () => {
+    expect(
+      buildGoalLadder({
+        trackingSince: null,
+        currentMonth: ym(2027, 1),
+        monthly: [],
+        goals: [],
+        oldestSync: null,
+      }).lastEndedMonth,
+    ).toEqual(ym(2026, 12));
+  });
+});
+
+describe("buildGoalLadder — a goal whose opening already covers its target is reached (#402)", () => {
+  // Invented: the ticket's example, ₪3,000 opening against a ₪2,000 target by
+  // June 2027, started September 2026, beside a ₪5,000 goal with no opening.
+  const covered = goal({
+    id: "covered",
+    opening: 3000,
+    target: 2000,
+    startMonth: ym(2026, 9),
+    targetMonth: ym(2027, 6),
+  });
+  const below = goal({ id: "below", target: 5000, startMonth: ym(2026, 9), targetMonth: null });
+
+  const ladderIn = (
+    currentMonth: YearMonth,
+    goals: LadderGoal[],
+    oldestSync: Date | null = new Date(Date.UTC(currentMonth.year, currentMonth.month - 1, 2, 7)),
+    monthly: MonthlyTransactions[] = [],
+  ) => buildGoalLadder({ trackingSince: ym(2026, 9), currentMonth, monthly, goals, oldestSync });
+
+  it("reads reached, not behind, in its start month, before it and every month to the deadline and after", () => {
+    const months = [ym(2026, 8), ym(2026, 9), ym(2026, 11), ym(2027, 6), ym(2027, 8)];
+    expect(months.map((m) => ladderIn(m, [covered]).rungs[0].paceVerdict)).toEqual(
+      months.map(() => "reached"),
+    );
+  });
+
+  it("reads reached with the target equal to the opening", () => {
+    const even = { ...covered, opening: 2000 };
+    expect(ladderIn(ym(2026, 9), [even]).rungs[0].paceVerdict).toBe("reached");
+  });
+
+  it("reads reached in place of a withheld verdict while the last ended month is not fully synced", () => {
+    expect(ladderIn(ym(2026, 11), [covered], null).rungs[0].paceVerdict).toBe("reached");
+  });
+
+  it("reads reached without a target month too", () => {
+    const open = { ...covered, targetMonth: null };
+    expect(ladderIn(ym(2026, 11), [open]).rungs[0].paceVerdict).toBe("reached");
+  });
+
+  it("shows full at its target and leaves the whole pool to the rungs below", () => {
+    const monthly = [month(2026, 9, [income(1000)])];
+    const ladder = ladderIn(ym(2026, 11), [covered, below], undefined, monthly);
+    expect(ladder.rungs[0]).toMatchObject({ need: 0, fill: 0, current: 2000, target: 2000 });
+    expect(ladder.rungs[1]).toMatchObject({ need: 5000, fill: 1000, paceVerdict: "no-deadline" });
+    expect(ladder.surplus).toBe(0);
+  });
+
+  it("keeps a goal the pool filled to its target on its pace verdict, withheld included", () => {
+    const filled = goal({
+      id: "filled",
+      target: 1000,
+      startMonth: ym(2026, 9),
+      targetMonth: ym(2027, 6),
+    });
+    const monthly = [month(2026, 9, [income(1000)])];
+    expect(ladderIn(ym(2026, 11), [filled], undefined, monthly).rungs[0]).toMatchObject({
+      current: 1000,
+      paceVerdict: "ahead-or-on-pace",
+    });
+    expect(ladderIn(ym(2026, 11), [filled], null, monthly).rungs[0].paceVerdict).toBe("withheld");
+  });
+});
