@@ -7,6 +7,7 @@ import {
   debitDayHint,
   goalFillPercent,
   merchantBarPercents,
+  merchantsView,
   expectsOnboarding,
   moreChargesLabel,
   onboardingBalances,
@@ -421,6 +422,36 @@ describe("merchantBarPercents", () => {
 
   it("is empty for an empty list", () => {
     expect(merchantBarPercents([])).toEqual([]);
+  });
+});
+
+describe("merchantsView", () => {
+  // All figures invented. The 5th of December; nothing of it synced yet.
+  const NOT_SYNCED = "עוד לא סונכרנו תנועות מדצמבר";
+  const SYNCED = { kind: "show", notSynced: null } as const;
+  const UNSYNCED = { kind: "show", notSynced: NOT_SYNCED } as const;
+  const merchants = [{ merchant: "חשמל לדוגמה", amount: 250 }];
+
+  it("waits as the skeleton while the sync fact is unknown or the read hasn't answered", () => {
+    expect(merchantsView({ kind: "wait" }, [])).toEqual({ kind: "wait" });
+    expect(merchantsView(SYNCED, null)).toEqual({ kind: "wait" });
+    expect(merchantsView(UNSYNCED, null)).toEqual({ kind: "wait" });
+  });
+
+  it("is the ranked list while synced", () => {
+    expect(merchantsView(SYNCED, merchants)).toEqual({ kind: "list", merchants });
+  });
+
+  it("keeps a synced month with no spend as the empty list, so its empty state shows", () => {
+    expect(merchantsView(SYNCED, [])).toEqual({ kind: "list", merchants: [] });
+  });
+
+  it("is the not-synced line in place of the list and the empty state while unsynced", () => {
+    expect(merchantsView(UNSYNCED, [])).toEqual({ kind: "unsynced", text: NOT_SYNCED });
+  });
+
+  it("hides spend a bank listed ahead too: the flag decides, not the figures", () => {
+    expect(merchantsView(UNSYNCED, merchants)).toEqual({ kind: "unsynced", text: NOT_SYNCED });
   });
 });
 

@@ -11,11 +11,13 @@ import type {
   SavingsTargetStatus,
   SavingsTargetVerdict,
 } from "@/lib/budgets";
+import type { TopMerchant } from "@/lib/analytics";
 import type { OnboardingPathFacts } from "@/lib/onboarding/path";
 import type { SyncRunStatus } from "@/lib/sync/runs";
 import { toLocalDate } from "@/components/transactions/days";
 import { verdictNeedsAttention } from "@/lib/budgets/verdict";
 import { transactionsHref } from "@/lib/transactions/view-params";
+import type { SectionFigures } from "../outlook-view";
 
 /** `/api/attention-counts`: independent queue sizes. */
 export type AttentionCounts = {
@@ -264,6 +266,26 @@ export function savingsTargetView(
 export function goalFillPercent(current: number, target: number): number {
   if (target === 0) return 0;
   return Math.max(0, Math.min(100, (current / target) * 100));
+}
+
+export type MerchantsView =
+  | { kind: "wait" }
+  | { kind: "unsynced"; text: string }
+  | { kind: "list"; merchants: TopMerchant[] };
+
+/**
+ * The month's top merchants: held while their read or the month's sync fact
+ * is pending; while nothing of the month has synced, the not-synced line in
+ * place of the list and its empty state (#392). Decided by the flag, never by
+ * the rows, since a bank lists installments ahead.
+ */
+export function merchantsView(
+  figures: SectionFigures,
+  merchants: TopMerchant[] | null,
+): MerchantsView {
+  if (figures.kind === "wait" || merchants === null) return { kind: "wait" };
+  if (figures.notSynced !== null) return { kind: "unsynced", text: figures.notSynced };
+  return { kind: "list", merchants };
 }
 
 /** Bar widths for the ranked merchants, relative to the list's own largest figure. */
