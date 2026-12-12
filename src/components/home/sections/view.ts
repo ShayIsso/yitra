@@ -216,7 +216,7 @@ export function upcomingGroups(
   return { groups, hidden };
 }
 
-/** A row dated after the home calendar day, which a card can list ahead. */
+/** A card lists charges ahead of their date; `date` may carry a time, so only its day is compared. */
 export function isFutureDated(date: string, today: string): boolean {
   return date.slice(0, 10) > today;
 }
