@@ -8,7 +8,7 @@ import {
   missedPaymentsIn,
   priceChangesIn,
 } from "./anomalies";
-import { projectSeriesFrom, seriesEvidence, type SeriesProjection } from "./project";
+import { projectSeriesFrom, seriesView, type SeriesProjection } from "./project";
 import type { DetectionTransaction, PersistedRecurringPattern } from "./types";
 
 export type SeriesAssessment = {
@@ -41,14 +41,14 @@ export function assessSeries(
   syncDay: SyncDay | null,
 ): SeriesAssessment {
   const today = israelDayAtUtcMidnight(now);
-  const evidence = seriesEvidence(recentTxns, today);
-  const projections = projectSeriesFrom(patterns, evidence, syncDay);
+  const view = seriesView(recentTxns, today);
+  const projections = projectSeriesFrom(patterns, view, syncDay);
   return {
     today,
     syncDay,
     projections,
     alerts: {
-      priceChanges: priceChangesIn(patterns, evidence),
+      priceChanges: priceChangesIn(patterns, view),
       missedPayments: missedPaymentsIn(patterns, projections),
       dormant: dormantIn(patterns, projections, syncDay),
       newlyDetected: detectNewlyDetected(patterns, recentTxns),

@@ -13,7 +13,7 @@ import {
   reversalCreditsAsOf,
   reversedAsOf,
   seriesCharges,
-  seriesEvidence,
+  seriesView,
   type DetectionTransaction,
   type PersistedRecurringPattern,
 } from "@/lib/recurring-detection";
@@ -198,14 +198,14 @@ describe("reversedAsOf", () => {
   });
 });
 
-describe("seriesEvidence (#414)", () => {
+describe("seriesView (#414)", () => {
   const txns = monthly([40, 40, 40, 40]);
   const credit = { ...txns[3], id: "credit", chargedAmount: 40, date: "2026-04-08" };
   const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
   const lastCharge = (built: string, through?: string) =>
     projectSeriesFrom(
       [pattern()],
-      seriesEvidence([...txns, credit], day(built)),
+      seriesView([...txns, credit], day(built)),
       syncDayOf(day(built)),
       through,
     )[0]
@@ -218,8 +218,8 @@ describe("seriesEvidence (#414)", () => {
   });
 
   it("hands every reader the postings as of that day", () => {
-    const evidence = seriesEvidence([...txns, credit], day("2026-04-08"));
-    const { charges, withReversed } = evidence.postings(STREAM);
+    const view = seriesView([...txns, credit], day("2026-04-08"));
+    const { charges, withReversed } = view.postings(STREAM);
     expect(charges.map((t) => t.date)).toEqual(["2026-01-06", "2026-02-06", "2026-03-06"]);
     expect(withReversed.map((t) => t.date)).toEqual([
       "2026-01-06",
@@ -230,10 +230,10 @@ describe("seriesEvidence (#414)", () => {
   });
 
   it("reads liveness from the charges through the day given, silence still running to the sync", () => {
-    const evidence = seriesEvidence(txns, day("2026-05-07"));
+    const view = seriesView(txns, day("2026-05-07"));
     const [projection] = projectSeriesFrom(
       [pattern()],
-      evidence,
+      view,
       syncDayOf(day("2026-05-07")),
       "2026-02-28",
     );

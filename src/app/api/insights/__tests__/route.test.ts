@@ -368,11 +368,10 @@ describe("GET /api/insights", () => {
   });
 
   describe("a flagged settlement lump two months back in the recurring evidence", () => {
-    // Invented figures: April judged closed on May 5. Each credit takes back the
-    // ₪40 debit of its own merchant when one is still unpaired, else the
-    // nearest, so which debit the first credit takes decides the last one's.
-    // Without the lump, March 1's credit takes February 27's debit, and the
-    // chain ends with April 4's credit taking back April 2's.
+    // Invented figures: April judged closed on May 5. A chain of ₪40 refunds
+    // (CONTEXT.md "reversed posting"): without the lump, March 1's credit takes
+    // February 27's debit, and the chain ends with April 4's credit taking
+    // back April 2's; with it, every credit takes the debit before.
     const car = (
       id: string,
       date: string,

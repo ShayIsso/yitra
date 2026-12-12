@@ -36,7 +36,7 @@ export {
   reversalCreditsAsOf,
   reversedAsOf,
   seriesCharges,
-  seriesEvidence,
+  seriesView,
 } from "./project";
 export type {
   ChargeEvidence,

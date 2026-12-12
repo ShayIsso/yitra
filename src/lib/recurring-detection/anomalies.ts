@@ -2,8 +2,8 @@ import type { SyncDay } from "@/lib/calendar";
 import {
   cadenceIntervalDays,
   projectSeries,
-  seriesEvidence,
-  type SeriesEvidence,
+  seriesView,
+  type SeriesView,
   type SeriesProjection,
 } from "./project";
 import type {
@@ -46,20 +46,20 @@ export function detectPriceChanges(
   recentTxns: DetectionTransaction[],
   today: Date,
 ): PriceChangeAlert[] {
-  return priceChangesIn(patterns, seriesEvidence(recentTxns, today));
+  return priceChangesIn(patterns, seriesView(recentTxns, today));
 }
 
-/** {@link detectPriceChanges} over evidence already built, on its day. */
+/** {@link detectPriceChanges} over a {@link SeriesView} already built, on its day. */
 export function priceChangesIn(
   patterns: readonly PersistedRecurringPattern[],
-  evidence: SeriesEvidence,
+  view: SeriesView,
 ): PriceChangeAlert[] {
   const alerts: PriceChangeAlert[] = [];
 
   for (const pattern of patterns) {
     if (pattern.status !== "active") continue;
 
-    const observed = evidence.postings(pattern.merchant).charges;
+    const observed = view.postings(pattern.merchant).charges;
     if (observed.length === 0) continue;
 
     const latestAmount = Math.abs(observed[observed.length - 1].chargedAmount);

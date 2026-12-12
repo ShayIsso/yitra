@@ -155,12 +155,12 @@ export function seriesCharges(
 const isoDay = (date: Date): string => date.toISOString().slice(0, 10);
 
 /**
- * The evidence as the matcher reads it on one day: the merchant index and the
- * reversal view, built once for a call and read for every series in it. It
- * holds the day they were built for, and the readers judge on that day, so a
- * view can never be read on another (#414).
+ * The recurring evidence as the matcher reads it on one day: the merchant
+ * index and the reversal view, built once for a call and read for every
+ * series in it. It holds the day they were built for, and the readers judge
+ * on that day, so a reversal view can never be read on another (#414).
  */
-export type SeriesEvidence = {
+export type SeriesView = {
   /** The day judged on: the reversals are those of credits dated by it. */
   readonly today: Date;
   /** The series' postings for `merchant` ({@link seriesCharges}). */
@@ -168,10 +168,10 @@ export type SeriesEvidence = {
 };
 
 /**
- * {@link SeriesEvidence} over `txns` on `today`, the `home calendar day` at UTC
+ * {@link SeriesView} over `txns` on `today`, the `home calendar day` at UTC
  * midnight (see {@link projectSeries}).
  */
-export function seriesEvidence(txns: readonly DetectionTransaction[], today: Date): SeriesEvidence {
+export function seriesView(txns: readonly DetectionTransaction[], today: Date): SeriesView {
   const index = indexChargesByMerchant(txns);
   const reversed = reversedAsOf(txns, isoDay(today));
   return { today, postings: (merchant) => seriesCharges(merchant, index, reversed) };
@@ -281,11 +281,11 @@ export function projectSeries(
   today: Date,
   syncDay: SyncDay | null,
 ): SeriesProjection[] {
-  return projectSeriesFrom(patterns, seriesEvidence(recentTxns, today), syncDay);
+  return projectSeriesFrom(patterns, seriesView(recentTxns, today), syncDay);
 }
 
 /**
- * {@link projectSeries} over evidence a caller already built, judged on the day
+ * {@link projectSeries} over a view a caller already built, judged on the day
  * it was built for. Liveness reads the charges dated through `through`
  * (YYYY-MM-DD) when given: a caller whose reversals and postings read all the
  * evidence but whose verdict stops at a month's end (#413). A posting's
@@ -294,16 +294,16 @@ export function projectSeries(
  */
 export function projectSeriesFrom(
   patterns: readonly PersistedRecurringPattern[],
-  evidence: SeriesEvidence,
+  view: SeriesView,
   syncDay: SyncDay | null,
   through?: string,
 ): SeriesProjection[] {
-  const { today } = evidence;
+  const { today } = view;
   const end = silenceEnd(today, syncDay);
   const todayDay = isoDay(today);
 
   return patterns.map((pattern) => {
-    const { charges } = evidence.postings(pattern.merchant);
+    const { charges } = view.postings(pattern.merchant);
     const observed = through === undefined ? charges : charges.filter((t) => t.date <= through);
 
     if (observed.length === 0) {

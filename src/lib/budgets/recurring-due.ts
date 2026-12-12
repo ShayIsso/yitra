@@ -18,7 +18,7 @@ import {
   DEFAULT_HORIZON_DAYS,
   projectSeriesFrom,
   reversalCreditsAsOf,
-  seriesEvidence,
+  seriesView,
   type Cadence,
   type DetectionTransaction,
   type PersistedRecurringPattern,
@@ -224,8 +224,8 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
   const { month, today } = input;
   const { from, to } = monthDateRange(month.year, month.month);
   const spendIds = spendRowIds(input.rows);
-  const evidence = seriesEvidence(input.transactions, dayAtUtcMidnight(today));
-  const projections = projectSeriesFrom(input.patterns, evidence, input.syncDay, to);
+  const view = seriesView(input.transactions, dayAtUtcMidnight(today));
+  const projections = projectSeriesFrom(input.patterns, view, input.syncDay, to);
   const series: SeriesMonth[] = [];
 
   input.patterns.forEach((pattern, i) => {
@@ -236,7 +236,7 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
     // `judgeRecurring` judges reversal as of the day its caller gives, and the
     // outlook's projection must still see one reversed after its data day as
     // an arrival (#373).
-    const postings = evidence.postings(pattern.merchant);
+    const postings = view.postings(pattern.merchant);
     const inMonth = postings.withReversed.filter((t) => t.date >= from && t.date <= to);
     const latest = inMonth.at(-1);
     const listedAfterMonth = postings.charges.find((t) => t.date > to && t.date > today);
