@@ -30,6 +30,25 @@ describe.skipIf(!isThrowaway)("readDetectionEvidence on Postgres", () => {
     transfer: "",
     income: "",
   };
+  let accountId = "";
+
+  const row = (
+    description: string,
+    date: string,
+    amount: string,
+    category: keyof typeof CATEGORY_NAMES | null,
+  ) => ({
+    bankAccountId: accountId,
+    date,
+    processedDate: date,
+    description,
+    originalAmount: amount,
+    originalCurrency: "ILS",
+    chargedAmount: amount,
+    categoryId: category === null ? null : categoryId[category],
+    type: "normal" as const,
+    status: "completed" as const,
+  });
 
   const clear = async () => {
     await db.execute(sql`delete from bank_credentials`);
@@ -59,6 +78,7 @@ describe.skipIf(!isThrowaway)("readDetectionEvidence on Postgres", () => {
       .insert(schema.bankAccounts)
       .values({ credentialId: credential.id, accountNumber: "000" })
       .returning({ id: schema.bankAccounts.id });
+    accountId = account.id;
     for (const type of Object.keys(CATEGORY_NAMES) as (keyof typeof CATEGORY_NAMES)[]) {
       const [category] = await db
         .insert(schema.categories)
@@ -66,23 +86,6 @@ describe.skipIf(!isThrowaway)("readDetectionEvidence on Postgres", () => {
         .returning({ id: schema.categories.id });
       categoryId[type] = category.id;
     }
-    const row = (
-      description: string,
-      date: string,
-      amount: string,
-      category: keyof typeof CATEGORY_NAMES | null,
-    ) => ({
-      bankAccountId: account.id,
-      date,
-      processedDate: date,
-      description,
-      originalAmount: amount,
-      originalCurrency: "ILS",
-      chargedAmount: amount,
-      categoryId: category === null ? null : categoryId[category],
-      type: "normal" as const,
-      status: "completed" as const,
-    });
     await db
       .insert(schema.transactions)
       .values([
@@ -127,5 +130,19 @@ describe.skipIf(!isThrowaway)("readDetectionEvidence on Postgres", () => {
         categoryType: "expense",
       },
     ]);
+  });
+
+  it("carries a flagged settlement lump's role, and no role on an unflagged row", async () => {
+    await db.insert(schema.transactions).values({
+      ...row("card settlement", "2026-05-17", "-4000.00", "expense"),
+      reconciliationRole: "settlement_lump",
+    });
+    const rows = await readDetectionEvidence(db, "2026-02-01");
+    const byDescription = new Map(rows.map((r) => [r.description, r]));
+    expect(byDescription.get("card settlement")).toMatchObject({
+      reconciliationRole: "settlement_lump",
+    });
+    expect(byDescription.get("expense debit")).toBeDefined();
+    expect(byDescription.get("expense debit")!.reconciliationRole).toBeUndefined();
   });
 });
