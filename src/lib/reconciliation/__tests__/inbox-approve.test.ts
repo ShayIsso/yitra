@@ -57,6 +57,7 @@ function storeOf(groups: Record<string, InboxTransaction[]>) {
     getCategoryIdByName: async (name) => (name === "העברה פנימית" ? TRANSFER_CATEGORY : null),
     getRulesOrderedByPriority: async () => [],
     getReissuedCardSides: async () => [],
+    getCategoryType: async () => "expense",
   };
   return { store, confirmed };
 }

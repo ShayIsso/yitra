@@ -44,10 +44,11 @@ describe("which row of a re-issued card pair stays", () => {
 });
 
 describe("isReissuedCardPair", () => {
-  it("is a group of two reissued_card_pair rows", () => {
+  it("is a group of reissued_card_pair rows, one left included", () => {
     const pair = { reconciliationRole: "reissued_card_pair" };
     expect(isReissuedCardPair([pair, pair])).toBe(true);
-    expect(isReissuedCardPair([pair])).toBe(false);
+    expect(isReissuedCardPair([pair])).toBe(true);
+    expect(isReissuedCardPair([])).toBe(false);
     expect(isReissuedCardPair([pair, { reconciliationRole: "transfer_pair" }])).toBe(false);
   });
 });

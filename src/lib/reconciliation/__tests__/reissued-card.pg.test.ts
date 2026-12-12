@@ -14,7 +14,14 @@ import {
 } from "@/lib/analytics";
 import { buildHomeTrends, homeTrendRange } from "@/lib/reports";
 import { readDetectionEvidence } from "@/lib/recurring-detection/store";
-import { approveGroup, rejectGroup, undoTransaction } from "../inbox-ops";
+import {
+  approveGroup,
+  rejectGroup,
+  REISSUED_CARD_INCOMPLETE,
+  REISSUED_CARD_KEPT_NOT_COUNTED,
+  REISSUED_CARD_NO_TRANSFER_CATEGORY,
+  undoTransaction,
+} from "../inbox-ops";
 import { drizzleInboxStore, getPendingInboxRows } from "../inbox-store";
 import { drizzleReconciliationStore } from "../store";
 import { reissuedCardHistoryPass } from "../history-pass";
@@ -41,7 +48,13 @@ vi.mock("@/db", async () => {
 
 const TODAY = "2026-12-04";
 const NOVEMBER = { year: 2026, month: 11 };
-const SYNTHETIC_CATEGORIES = ["העברה פנימית", "ריהוט לדוגמה", "הסדרה - כרטיס אשראי", "חיוב לדוגמה"];
+const SYNTHETIC_CATEGORIES = [
+  "העברה פנימית",
+  "ריהוט לדוגמה",
+  "הסדרה - כרטיס אשראי",
+  "חיוב לדוגמה",
+  "התעלמות לדוגמה",
+];
 
 async function sync() {
   for await (const event of runPostImportPipeline({
@@ -61,6 +74,7 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
   let transferId: string;
   let settlementId: string;
   let billCategoryId: string;
+  let ignoredId: string;
   let oldAccount: string;
   let newAccount: string;
   let bankAccount: string;
@@ -157,6 +171,10 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
     [{ id: billCategoryId }] = await db
       .insert(schema.categories)
       .values({ name: "חיוב לדוגמה", type: "expense", icon: "x", color: "#000000" })
+      .returning({ id: schema.categories.id });
+    [{ id: ignoredId }] = await db
+      .insert(schema.categories)
+      .values({ name: "התעלמות לדוגמה", type: "ignore", icon: "x", color: "#000000" })
       .returning({ id: schema.categories.id });
     const [bank] = await db
       .insert(schema.bankCredentials)
@@ -340,6 +358,108 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
     expect(await getPendingInboxRows()).toEqual([]);
   });
 
+  describe("an approval that would leave a total wrong", () => {
+    /** The pair, with the new card's row, the one approval keeps, categorized as given. */
+    async function seedWithKept(kept: () => { categoryId: string | null }) {
+      await insert(installment(oldAccount, 1, "2026-09-18"));
+      await insert(installment(oldAccount, 2, "2026-10-18"));
+      const oldRow = await insert(installment(oldAccount, 3, "2026-11-18"));
+      const { categoryId } = kept();
+      const newRow = await insert({
+        ...installment(newAccount, 3, "2026-11-18"),
+        categoryId,
+        categorySource: categoryId === null ? null : "user",
+      });
+      await sync();
+      const groupId = (await reconciliationOf(oldRow)).group!;
+      expect((await reconciliationOf(newRow)).group).toBe(groupId);
+      return { oldRow, newRow, groupId };
+    }
+
+    async function expectStillQueued(oldRow: string, newRow: string) {
+      expect(await pendingIds()).toEqual([oldRow, newRow].sort());
+      expect(await reconciliationOf(oldRow)).toMatchObject({
+        role: "reissued_card_pair",
+        confirmed: false,
+        categoryId: furnitureId,
+      });
+      expect(await db.select().from(schema.reconciliationRejections)).toEqual([]);
+    }
+
+    it.each([
+      ["uncategorized", () => ({ categoryId: null })],
+      ["ignored", () => ({ categoryId: ignoredId })],
+      ["an internal transfer", () => ({ categoryId: transferId })],
+    ])(
+      "is refused while the row that stays is %s, moving no figure and keeping the pair queued",
+      async (_, kept) => {
+        const { oldRow, newRow, groupId } = await seedWithKept(kept);
+        const before = await novemberFigures();
+        expect(before.expenses).toBe(88);
+
+        expect(await approveGroup(groupId, drizzleInboxStore)).toEqual({
+          error: REISSUED_CARD_KEPT_NOT_COUNTED,
+          refused: true,
+        });
+
+        expect(await novemberFigures()).toEqual(before);
+        expect(await reconciliationOf(newRow)).toMatchObject({ categoryId: kept().categoryId });
+        await expectStillQueued(oldRow, newRow);
+      },
+    );
+
+    it("goes through once the owner categorizes the row that stays, and the charge counts once", async () => {
+      const { oldRow, newRow, groupId } = await seedWithKept(() => ({ categoryId: null }));
+      expect(await approveGroup(groupId, drizzleInboxStore)).toMatchObject({ refused: true });
+
+      await db
+        .update(schema.transactions)
+        .set({ categoryId: furnitureId, categorySource: "user" })
+        .where(eq(schema.transactions.id, newRow));
+      expect(await novemberFigures()).toMatchObject({ expenses: 176, category: 176 });
+
+      expect(await approveGroup(groupId, drizzleInboxStore)).toEqual({});
+
+      expect(await categoryOf(oldRow)).toBe(transferId);
+      expect(await novemberFigures()).toEqual({
+        expenses: 88,
+        category: 88,
+        merchant: 88,
+        chartBar: 88,
+        recurringEvidence: 3,
+      });
+    });
+
+    it("leaves a pair the owner already fixed by hand as it was when he rejects it", async () => {
+      const { oldRow, newRow, groupId } = await seedWithKept(() => ({ categoryId: ignoredId }));
+      const before = await novemberFigures();
+
+      expect(await rejectGroup(groupId, drizzleInboxStore)).toEqual({});
+
+      expect(await reconciliationOf(oldRow)).toMatchObject({
+        group: null,
+        categoryId: furnitureId,
+      });
+      expect(await reconciliationOf(newRow)).toMatchObject({ group: null, categoryId: ignoredId });
+      expect(await novemberFigures()).toEqual(before);
+    });
+
+    it("is refused when there is no internal-transfer category to flip the duplicate to", async () => {
+      const { oldRow, newRow, groupId } = await seedWithKept(() => ({ categoryId: furnitureId }));
+      await db.delete(schema.categories).where(eq(schema.categories.id, transferId));
+      const before = await novemberFigures();
+      expect(before.expenses).toBe(176);
+
+      expect(await approveGroup(groupId, drizzleInboxStore)).toEqual({
+        error: REISSUED_CARD_NO_TRANSFER_CATEGORY,
+        refused: true,
+      });
+
+      expect(await novemberFigures()).toEqual(before);
+      await expectStillQueued(oldRow, newRow);
+    });
+  });
+
   describe("a confirmed pair", () => {
     async function confirmThePair() {
       const { oldRow, newRow } = await seedThePair();
@@ -490,6 +610,33 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
         chartBar: 88,
         recurringEvidence: 4,
       });
+    });
+
+    it("never re-types the row a pair is left with after an undo took the other, nor approves it", async () => {
+      const { oldRow, newRow, settlement } = await settleTheOldRowFirst(autoSettledBill());
+      // The owner's undo of the bill's detail reads the group; a sync then
+      // takes the detail into a pair before the undo clears it by id.
+      const read = await drizzleInboxStore.getGroupMembers(settlement.group!);
+      await sync();
+      const pairGroup = (await reconciliationOf(newRow)).group!;
+      expect(await undoTransaction(oldRow, read, drizzleInboxStore)).toEqual({});
+      expect((await drizzleInboxStore.getGroupMembers(pairGroup)).map((m) => m.id)).toEqual([
+        newRow,
+      ]);
+      const before = await novemberFigures();
+
+      expect(await approveGroup(pairGroup, drizzleInboxStore)).toEqual({
+        error: REISSUED_CARD_INCOMPLETE,
+        refused: true,
+      });
+      expect(await reconciliationOf(newRow)).toMatchObject({ group: pairGroup, confirmed: false });
+
+      expect(await rejectGroup(pairGroup, drizzleInboxStore)).toEqual({});
+      expect(await reconciliationOf(newRow)).toMatchObject({
+        group: null,
+        categoryId: furnitureId,
+      });
+      expect(await novemberFigures()).toEqual(before);
     });
 
     it("frees both rows on reject; the freed row does not rejoin the card-bill group", async () => {

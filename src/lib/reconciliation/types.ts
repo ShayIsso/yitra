@@ -1,6 +1,7 @@
-import type { reconciliationRoleEnum } from "@/db/schema";
+import type { categoryTypeEnum, reconciliationRoleEnum } from "@/db/schema";
 
 export type ReconciliationRole = (typeof reconciliationRoleEnum.enumValues)[number];
+export type CategoryType = (typeof categoryTypeEnum.enumValues)[number];
 
 export type ReconciliationTransaction = {
   id: string;

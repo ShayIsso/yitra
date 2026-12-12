@@ -15,15 +15,20 @@ export type WorldRow = Pick<
   ReconciliationTransaction,
   "id" | "bankAccountId" | "bankType" | "date" | "chargedAmount" | "description"
 > &
-  Partial<Pick<ReconciliationTransaction, "status" | "installmentNumber" | "installmentTotal">>;
+  Partial<
+    Pick<
+      ReconciliationTransaction,
+      "status" | "installmentNumber" | "installmentTotal" | "categoryId"
+    >
+  >;
 
 function stored(r: WorldRow): Row {
   return {
     status: "completed",
     installmentNumber: null,
     installmentTotal: null,
-    ...r,
     categoryId: null,
+    ...r,
     reconciliationGroupId: null,
     role: null,
     confidence: null,
@@ -179,6 +184,9 @@ export function createWorld(seed: WorldRow[], options: { transferCategory?: bool
     getCategoryIdByName: transferCategoryId,
     async getRulesOrderedByPriority() {
       return [];
+    },
+    async getCategoryType(categoryId) {
+      return categoryId === "cat-transfer" ? "transfer" : "expense";
     },
     async getReissuedCardSides(txnIds) {
       return txnIds.map((id) => {

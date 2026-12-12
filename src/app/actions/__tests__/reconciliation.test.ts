@@ -22,6 +22,7 @@ function makeStore(overrides: Partial<InboxStore> = {}): InboxStore {
     getCategoryIdByName: vi.fn().mockResolvedValue("cat-transfer"),
     getRulesOrderedByPriority: vi.fn().mockResolvedValue([]),
     getReissuedCardSides: vi.fn().mockResolvedValue([]),
+    getCategoryType: vi.fn().mockResolvedValue("expense"),
     ...overrides,
   };
 }

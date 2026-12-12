@@ -43,7 +43,7 @@ function revalidateAll() {
 
 export async function approveReconciliationAction(
   data: unknown,
-): Promise<{ approved?: boolean; error?: string; keptChanged?: true }> {
+): Promise<{ approved?: boolean; error?: string; keptChanged?: true; refused?: true }> {
   const parsed = approveSchema.safeParse(data);
   if (!parsed.success) return { error: formatZodError(parsed.error) };
 

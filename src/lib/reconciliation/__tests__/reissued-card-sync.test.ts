@@ -27,6 +27,7 @@ const installment = (id: string, bankAccountId: string): WorldRow => ({
   description: "ספה לדוגמה",
   installmentNumber: 3,
   installmentTotal: 10,
+  categoryId: "cat-furniture",
 });
 
 // The two card rows sum to this lump exactly, so P1 would claim both as its details.

@@ -3,7 +3,10 @@ import {
   approveGroup,
   approveGroups,
   rejectGroup,
+  REISSUED_CARD_INCOMPLETE,
   REISSUED_CARD_KEPT_CHANGED,
+  REISSUED_CARD_KEPT_NOT_COUNTED,
+  REISSUED_CARD_NO_TRANSFER_CATEGORY,
   undoTransaction,
   type InboxStore,
   type InboxTransaction,
@@ -15,6 +18,12 @@ import type { ReissuedCardSide } from "../reissued-card";
 
 const TRANSFER_CATEGORY = "cat-transfer";
 const FURNITURE = "cat-furniture";
+const IGNORED = "cat-ignored";
+const CATEGORY_TYPES = {
+  [TRANSFER_CATEGORY]: "transfer",
+  [FURNITURE]: "expense",
+  [IGNORED]: "ignore",
+} as const;
 
 function pairRow(id: string, bankAccountId: string, overrides: Partial<InboxTransaction> = {}) {
   return {
@@ -64,6 +73,7 @@ function storeOf(
       transferCategory && name === "העברה פנימית" ? TRANSFER_CATEGORY : null,
     getRulesOrderedByPriority: async () => [],
     getReissuedCardSides: async (ids) => sides.filter((s) => ids.includes(s.id)),
+    getCategoryType: async (id) => CATEGORY_TYPES[id as keyof typeof CATEGORY_TYPES] ?? null,
   };
   return { store, confirmed, released, recorded, categoryWrites };
 }
@@ -179,18 +189,86 @@ describe("rejecting a re-issued card pair", () => {
   });
 });
 
-describe("approving with no internal-transfer category", () => {
-  it("confirms the pair as it stands, freeing and recording nothing, so both rows still count", async () => {
-    const { store, confirmed, released } = storeOf(
-      [oldCard, newCard],
-      [side("old", "card-old"), side("new", "card-new", { accountEarliest: "2026-11-01" })],
-      { transferCategory: false },
+describe("an approval that would leave a total wrong is refused, writing nothing", () => {
+  const sides = [
+    side("old", "card-old"),
+    side("new", "card-new", { accountEarliest: "2026-11-01" }),
+  ];
+
+  it.each([
+    ["uncategorized", { categoryId: null, categorySource: null }],
+    ["an internal transfer", { categoryId: TRANSFER_CATEGORY, categorySource: "user" as const }],
+    ["ignored", { categoryId: IGNORED, categorySource: "user" as const }],
+  ])("when the row that stays is %s, so the charge would count nowhere", async (_, kept) => {
+    const { store, confirmed } = storeOf([oldCard, { ...newCard, ...kept }], sides);
+
+    expect(await approveGroup("pair", store)).toEqual({
+      error: REISSUED_CARD_KEPT_NOT_COUNTED,
+      refused: true,
+    });
+    expect(confirmed).toEqual([]);
+  });
+
+  it("when neither row is categorized", async () => {
+    const uncategorized = { categoryId: null, categorySource: null };
+    const { store, confirmed } = storeOf(
+      [
+        { ...oldCard, ...uncategorized },
+        { ...newCard, ...uncategorized },
+      ],
+      sides,
+    );
+
+    expect(await approveGroup("pair", store)).toMatchObject({ refused: true });
+    expect(confirmed).toEqual([]);
+  });
+
+  it("when there is no internal-transfer category to flip the duplicate to", async () => {
+    const { store, confirmed } = storeOf([oldCard, newCard], sides, { transferCategory: false });
+
+    expect(await approveGroup("pair", store)).toEqual({
+      error: REISSUED_CARD_NO_TRANSFER_CATEGORY,
+      refused: true,
+    });
+    expect(confirmed).toEqual([]);
+  });
+
+  it("goes through when only the duplicate does not count", async () => {
+    const { store, confirmed } = storeOf(
+      [{ ...oldCard, categoryId: IGNORED, categorySource: "user" }, newCard],
+      sides,
     );
 
     expect(await approveGroup("pair", store)).toEqual({});
+    expect(confirmed[0].map((f) => f.txnId)).toEqual(["old"]);
+  });
+});
 
-    expect(confirmed).toEqual([[]]);
-    expect(released).toEqual([]);
+describe("a re-issued card pair left with one row", () => {
+  const lone = [oldCard];
+
+  it("is not approvable: the only row is never flipped", async () => {
+    const { store, confirmed } = storeOf(lone, [side("old", "card-old")]);
+
+    expect(await approveGroup("pair", store)).toEqual({
+      error: REISSUED_CARD_INCOMPLETE,
+      refused: true,
+    });
+    expect(confirmed).toEqual([]);
+  });
+
+  it("is left out of a bulk approval", async () => {
+    const { store, confirmed } = storeOf(lone, [side("old", "card-old")]);
+
+    expect(await approveGroups(["pair"], store)).toEqual({ skipped: ["pair"] });
+    expect(confirmed).toEqual([]);
+  });
+
+  it("is rejected without re-typing the row", async () => {
+    const { store, categoryWrites } = storeOf(lone, [side("old", "card-old")]);
+
+    expect(await rejectGroup("pair", store)).toEqual({});
+    expect(categoryWrites).toEqual([]);
   });
 });
 

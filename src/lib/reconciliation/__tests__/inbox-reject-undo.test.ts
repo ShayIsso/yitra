@@ -60,6 +60,7 @@ function storeOf(rows: InboxTransaction[]) {
       { id: "r", categoryId: RULE_RESULT, matchType: "contains", pattern: "משכנתא", priority: 0 },
     ],
     getReissuedCardSides: async () => [],
+    getCategoryType: async () => "expense",
   };
   return { store, state };
 }

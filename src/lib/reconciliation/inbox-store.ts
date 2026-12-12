@@ -11,7 +11,7 @@ import {
   bankCredentials,
   categoryRules,
 } from "@/db/schema";
-import { and, eq, isNull, inArray, ne, notInArray, or, asc, sql } from "drizzle-orm";
+import { and, eq, isNull, inArray, notInArray, or, asc, sql } from "drizzle-orm";
 import { supersedeOpenSuggestions } from "@/lib/ai-categorization";
 import type { CategorySource } from "@/lib/merchant-memory";
 import type {
@@ -25,7 +25,7 @@ import type { RejectedPair } from "./rejected-pairs";
 import { RECONCILIATION_CATEGORY_NAMES } from "./category-names";
 import { recordRejections } from "./rejection-writes";
 import { keptReissuedCardSide, type ReissuedCardSide } from "./reissued-card";
-import type { ReconciliationRole } from "./types";
+import type { CategoryType, ReconciliationRole } from "./types";
 import type { CategoryRule } from "@/lib/categories/rules";
 
 // ── Row shape returned by the inbox query ───────────────────────────────────
@@ -381,15 +381,24 @@ export const drizzleInboxStore: InboxStore = {
             // A sync can take a card-bill detail into a re-issued card pair
             // between a reject's read and this reset; a waiting proposal is
             // never re-typed. No flow resets a row while it sits in one.
-            or(
-              isNull(transactions.reconciliationRole),
-              ne(transactions.reconciliationRole, "reissued_card_pair"),
-            ),
+            // Compared as text, NULL-safe: every reject and undo runs this
+            // write, and binding the enum value fails on a database without
+            // migration 0012.
+            sql`${transactions.reconciliationRole}::text is distinct from 'reissued_card_pair'`,
           ),
         )
         .returning({ id: transactions.id });
       if (categoryId !== null && written.length > 0) await supersedeOpenSuggestions([txnId], tx);
     });
+  },
+
+  async getCategoryType(categoryId: string): Promise<CategoryType | null> {
+    const [row] = await db
+      .select({ type: categories.type })
+      .from(categories)
+      .where(eq(categories.id, categoryId))
+      .limit(1);
+    return row?.type ?? null;
   },
 
   async getCategoryIdByName(name: string): Promise<string | null> {

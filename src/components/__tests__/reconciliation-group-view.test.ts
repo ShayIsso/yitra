@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  approveRefusalText,
   bulkExclusionText,
   confidenceText,
   directionText,
@@ -200,5 +201,22 @@ describe("a re-issued card pair, as the inbox presents it", () => {
 
   it("is kept out of a bulk approval even when the kept row could not be told", () => {
     expect(isBulkApprovable([{ ...oldCard, reissuedCardKept: null }, newCard])).toBe(false);
+  });
+});
+
+describe("the words a refused approval shows on its card", () => {
+  it.each([
+    ["a refusal", { error: "סירוב לדוגמה", refused: true as const }],
+    ["a kept row that changed", { error: "שינוי לדוגמה", keptChanged: true as const }],
+  ])("are the server's own for %s", (_, result) => {
+    expect(approveRefusalText(result)).toBe(result.error);
+  });
+
+  it("are left to the card's generic line for any other failure", () => {
+    expect(approveRefusalText({ error: "קבוצת ההתאמה לא נמצאה" })).toBeUndefined();
+  });
+
+  it("leave a pair with one row left out of a bulk approval, as the server does", () => {
+    expect(isBulkApprovable([member("reissued_card_pair", -88)])).toBe(false);
   });
 });

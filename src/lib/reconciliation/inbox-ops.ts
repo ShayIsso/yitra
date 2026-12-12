@@ -11,7 +11,7 @@ import { TRANSFER_CATEGORY_NAME } from "./category-names";
 import { isOwnAccountTransfer } from "./own-account-transfer";
 import { pairsToRecordOnReject, pairsToRecordOnUndo, type RejectedPair } from "./rejected-pairs";
 import { isReissuedCardPair, keptReissuedCardSide, type ReissuedCardSide } from "./reissued-card";
-import type { ReconciliationRole } from "./types";
+import type { CategoryType, ReconciliationRole } from "./types";
 
 export type InboxTransaction = {
   id: string;
@@ -90,6 +90,8 @@ export type InboxStore = {
   getRulesOrderedByPriority(): Promise<CategoryRule[]>;
   /** What `keptReissuedCardSide` reads for each of the rows, as the data stands now. */
   getReissuedCardSides(txnIds: string[]): Promise<ReissuedCardSide[]>;
+  /** Null when no such category exists. */
+  getCategoryType(categoryId: string): Promise<CategoryType | null>;
 };
 
 /**
@@ -205,6 +207,26 @@ async function reissuedCardKeptId(
 export const REISSUED_CARD_KEPT_CHANGED =
   "הכרטיס שהתשלום יישאר בו השתנה מאז שהעמוד נטען. בדקו שוב ואשרו מחדש.";
 
+export const REISSUED_CARD_KEPT_NOT_COUNTED =
+  "הרישום שיישאר אינו נספר בסיכומים, ולכן אישור היה מוציא את התשלום מהם לגמרי. סווגו את הרישום שיישאר ואשרו מחדש, או דחו את ההצעה אם כבר תיקנתם את הכפילות ידנית.";
+
+export const REISSUED_CARD_NO_TRANSFER_CATEGORY = `חסרה הקטגוריה "${TRANSFER_CATEGORY_NAME}", ולכן אי אפשר להוציא את הרישום הכפול מהסיכומים. הוסיפו אותה ואשרו מחדש.`;
+
+export const REISSUED_CARD_INCOMPLETE =
+  "אחד משני הרישומים כבר אינו בהצעה, ולכן אין מה לאשר. דחו אותה כדי להשאיר את הרישום כפי שהוא.";
+
+type ApproveResult = { error?: string; keptChanged?: true; refused?: true };
+
+/**
+ * Transfer and ignore rows are invisible to every total (CONTEXT.md "category
+ * type"); an uncategorized row is in none either.
+ */
+async function countsInTotals(row: InboxTransaction, store: InboxStore): Promise<boolean> {
+  if (row.categoryId === null) return false;
+  const type = await store.getCategoryType(row.categoryId);
+  return type !== null && type !== "transfer" && type !== "ignore";
+}
+
 /**
  * `keptTxnId` is a re-issued card pair's kept row as the inbox card named it.
  *
@@ -219,12 +241,18 @@ export const REISSUED_CARD_KEPT_CHANGED =
  * (owner decision on #418): free again, a card-bill group can settle it, and
  * no sync proposes the pair again. The flipped row stays a confirmed group of
  * one, which an undo releases like any other.
+ *
+ * Refused before any write when confirming would leave a total wrong
+ * (orchestrator's choice under the owner's delegation on #418): the pair has
+ * lost a row, the duplicate has no internal-transfer category to become, or
+ * the kept row counts in no total, so flipping the duplicate would leave the
+ * charge counted nowhere. The pair stays queued.
  */
 export async function approveGroup(
   groupId: string,
   store: InboxStore,
   keptTxnId?: string,
-): Promise<{ error?: string; keptChanged?: true }> {
+): Promise<ApproveResult> {
   const members = await store.getGroupMembers(groupId);
   if (members.length === 0) return { error: "קבוצת ההתאמה לא נמצאה" };
   if (!isReissuedCardPair(members)) {
@@ -232,17 +260,21 @@ export async function approveGroup(
     return {};
   }
   const keptId = await reissuedCardKeptId(members, store);
-  if (keptTxnId !== undefined && keptId !== keptTxnId) {
+  const kept = members.find((m) => m.id === keptId);
+  if (!kept) return { error: REISSUED_CARD_INCOMPLETE, refused: true };
+  if (keptTxnId !== undefined && kept.id !== keptTxnId) {
     return { error: REISSUED_CARD_KEPT_CHANGED, keptChanged: true };
   }
-  if (keptId === null) {
-    await confirmWithFlips(groupId, null, store);
-    return {};
+  if ((await store.getCategoryIdByName(TRANSFER_CATEGORY_NAME)) === null) {
+    return { error: REISSUED_CARD_NO_TRANSFER_CATEGORY, refused: true };
   }
-  const duplicate = members.filter((m) => m.id !== keptId);
+  if (!(await countsInTotals(kept, store))) {
+    return { error: REISSUED_CARD_KEPT_NOT_COUNTED, refused: true };
+  }
+  const duplicate = members.filter((m) => m.id !== kept.id);
   await confirmWithFlips(groupId, { legs: duplicate, keepUserCategory: false }, store, {
-    txnIds: [keptId],
-    rejections: duplicate.map((d): RejectedPair => [keptId, d.id]),
+    txnIds: [kept.id],
+    rejections: duplicate.map((d): RejectedPair => [kept.id, d.id]),
   });
   return {};
 }
@@ -315,7 +347,7 @@ async function releasesOnUndo(
   group: InboxTransaction[],
   store: InboxStore,
 ): Promise<(member: InboxTransaction) => boolean> {
-  if (!group.every((m) => m.reconciliationRole === "reissued_card_pair")) return () => true;
+  if (!isReissuedCardPair(group)) return () => true;
   const transferCategoryId = await store.getCategoryIdByName(TRANSFER_CATEGORY_NAME);
   return (member) => member.categoryId !== null && member.categoryId === transferCategoryId;
 }

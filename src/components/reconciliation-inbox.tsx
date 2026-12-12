@@ -22,6 +22,7 @@ import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  approveRefusalText,
   bulkExclusionText,
   confidenceText,
   directionText,
@@ -414,18 +415,20 @@ export function ReconciliationInbox({ groups }: { groups: PendingGroup[] }) {
     decision: Decision,
     keptTxnId?: string,
   ): Promise<DecideOutcome> {
-    let keptChangedText: string | undefined;
+    let failureText: string | undefined;
+    let keptChanged = false;
     const ok = await succeeded(async () => {
       if (decision === "reject") return rejectReconciliationAction({ groupId });
       const result = await approveReconciliationAction({ groupId, keptTxnId });
-      if (result.keptChanged) keptChangedText = result.error;
+      failureText = approveRefusalText(result);
+      keptChanged = result.keptChanged === true;
       return result;
     });
     if (ok) markResolved([groupId]);
     // A failed action does not revalidate, so refresh to show the card with
     // the kept row the server now reads.
-    else if (keptChangedText) router.refresh();
-    return { ok, failureText: keptChangedText };
+    else if (keptChanged) router.refresh();
+    return { ok, failureText };
   }
 
   async function decideSelected(decision: Decision) {

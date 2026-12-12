@@ -1,5 +1,6 @@
 import type { CategorySource } from "@/lib/merchant-memory";
 import { isOwnAccountTransfer } from "@/lib/reconciliation/own-account-transfer";
+import { isReissuedCardPair } from "@/lib/reconciliation/reissued-card";
 
 /** One transaction of a pending reconciliation group, as the inbox page hands it over. */
 export type PendingMember = {
@@ -153,7 +154,7 @@ export function reissuedCardConsequence(view: { kept: PendingMember; duplicate: 
  * too. Null when bulk approve may take the group.
  */
 export function bulkExclusionText(members: PendingMember[]): string | null {
-  if (members.length > 0 && members.every((m) => m.reconciliationRole === "reissued_card_pair")) {
+  if (isReissuedCardPair(members)) {
     return "תשלום שנרשם בשני כרטיסים מאשרים בנפרד, לא בבחירה מרובה.";
   }
   const view = reconciliationGroupView(members);
@@ -161,6 +162,18 @@ export function bulkExclusionText(members: PendingMember[]): string | null {
     return "זיכוי נכנס מאשרים בנפרד, לא בבחירה מרובה.";
   }
   return null;
+}
+
+/**
+ * The server's own words when it refused an approval (CONTEXT.md "re-issued
+ * card pair"); any other failure keeps the card's generic line.
+ */
+export function approveRefusalText(result: {
+  error?: string;
+  keptChanged?: true;
+  refused?: true;
+}): string | undefined {
+  return result.keptChanged || result.refused ? result.error : undefined;
 }
 
 export function isBulkApprovable(members: PendingMember[]): boolean {

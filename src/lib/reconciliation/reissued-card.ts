@@ -15,10 +15,13 @@ export type ReissuedCardSide = {
   accountEarliest: string;
 };
 
+/**
+ * A group of `re-issued card pair` rows, whatever its size: a sync can take
+ * one of the two rows out from under it (an undo of the card-bill group it
+ * came from clears it by id), leaving a group of one that is still the pair's.
+ */
 export function isReissuedCardPair(members: { reconciliationRole: string | null }[]): boolean {
-  return (
-    members.length === 2 && members.every((m) => m.reconciliationRole === "reissued_card_pair")
-  );
+  return members.length > 0 && members.every((m) => m.reconciliationRole === "reissued_card_pair");
 }
 
 /**
