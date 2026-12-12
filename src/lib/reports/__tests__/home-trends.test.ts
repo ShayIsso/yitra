@@ -513,7 +513,7 @@ describe("buildHomeTrends — a running month compared through the data day (#41
   });
 });
 
-describe("buildHomeTrends — a sync on today against no data day, over generated months (#415)", () => {
+describe("buildHomeTrends — generated months (#415)", () => {
   const LEAVES = ["grocery", "dining", "transport", "salary", "fund"];
   const AMOUNTS = [50, 100, 250, 400, 600, 1000, 2500];
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -526,20 +526,19 @@ describe("buildHomeTrends — a sync on today against no data day, over generate
     };
     const pick = <T>(xs: readonly T[]) => xs[Math.floor(next() * xs.length)];
     const monthAt = (index: number) => ({ year: Math.floor(index / 12), month: (index % 12) + 1 });
-    /** A day of `m`, any of its days from the 1st to its last. */
-    const dateIn = (m: Month) => {
+    const anyDayOf = (m: Month) => {
       const days = new Date(Date.UTC(m.year, m.month, 0)).getUTCDate();
       return `${m.year}-${pad(m.month)}-${pad(1 + Math.floor(next() * days))}`;
     };
     const todayIndex = 2026 * 12 + Math.floor(next() * 12);
-    const today = dateIn(monthAt(todayIndex));
+    const today = anyDayOf(monthAt(todayIndex));
     const rows: HomeTrendRow[] = [];
     for (let back = 0; back < 14; back++) {
       const m = monthAt(todayIndex - back);
       for (let i = Math.floor(next() * 9); i > 0; i--) {
         const leaf = pick(LEAVES);
         const sign = leaf === "salary" || next() < 0.1 ? 1 : -1;
-        rows.push(row(dateIn(m), leaf, sign * pick(AMOUNTS)));
+        rows.push(row(anyDayOf(m), leaf, sign * pick(AMOUNTS)));
       }
     }
     return { selected: monthAt(todayIndex - pick([0, 0, 0, 1, 2, 11])), today, rows };

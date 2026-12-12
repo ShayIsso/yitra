@@ -89,8 +89,8 @@ export type MonthToDateWindow<R> = {
  * month before. Null for a month that has not started. A row after the data
  * day is in neither side, though it counts in the month's figures
  * ({@link countedThroughToday}). A month with no data day yet is compared
- * through today: home shows no figures for it while nothing of it has synced
- * (#375, #392). Rows are only windowed, never filtered otherwise: month totals
+ * through today, as before #415, whether nothing of it has synced or it is
+ * partly synced (CONTEXT.md names both cases). Rows are only windowed, never filtered otherwise: month totals
  * stay type-driven, and per-category figures drop flagged settlement lumps on
  * their own (`computeCategoryNetSpend`).
  */
