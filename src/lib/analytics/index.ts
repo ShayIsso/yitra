@@ -916,8 +916,9 @@ export async function getMonthlySummary(year: number, month: number): Promise<Mo
 export async function getMonthMerchantTransactions(
   year: number,
   month: number,
-): Promise<Required<MerchantTransaction>[]> {
+): Promise<(Required<MerchantTransaction> & { date: string })[]> {
   return (await getMonthTransactionDetails(year, month)).map((r) => ({
+    date: r.date,
     description: r.description,
     chargedAmount: r.chargedAmount,
     categoryType: r.categoryType,
@@ -983,12 +984,33 @@ export async function getTransactionDetailsBetween(
   }));
 }
 
+/**
+ * {@link computeTopMerchants} over the rows that count as of `today`: a running
+ * month's through today, the same rows the month outlook's spent, the stat
+ * tiles and the categories count (a row a card lists ahead is not spent yet),
+ * a closed month whole.
+ */
+export function topMerchantsThroughToday(
+  month: InsightMonth,
+  today: string,
+  rows: readonly (MerchantTransaction & { date: string })[],
+  limit?: number,
+): TopMerchant[] {
+  return computeTopMerchants(countedThroughToday(month, today, rows), limit);
+}
+
 export async function getTopMerchants(
   year: number,
   month: number,
+  today: string,
   limit?: number,
 ): Promise<TopMerchant[]> {
-  return computeTopMerchants(await getMonthMerchantTransactions(year, month), limit);
+  return topMerchantsThroughToday(
+    { year, month },
+    today,
+    await getMonthMerchantTransactions(year, month),
+    limit,
+  );
 }
 
 /** An account as stored, before the next-debit estimate is substituted for card accounts. */
