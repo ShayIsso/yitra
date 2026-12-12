@@ -126,18 +126,23 @@ export function suspectedTransferConsequence(row: PendingMember): string {
 export const OWN_ACCOUNT_TRANSFER_CONSEQUENCE =
   "אישור יסמן את שתי התנועות כהעברה פנימית, ולכן שתיהן לא ייספרו בהכנסות ובהוצאות.";
 
+const cardEnding = (accountNumber: string) => accountNumber.slice(-4);
+
 /** The masked card number the home accounts section shows, so the two cards read alike. */
 export function maskedAccount(accountNumber: string): string {
-  return `****${accountNumber.slice(-4)}`;
+  return `****${cardEnding(accountNumber)}`;
 }
 
 /**
  * Mirrors `approveGroup` for a re-issued card pair: the duplicate becomes an
  * internal transfer whatever its category, so the charge counts once, on the
- * kept card.
+ * kept card. The sentence names the cards by their last digits alone: a
+ * masked number's asterisks reorder around it in right-to-left text.
  */
 export function reissuedCardConsequence(view: { kept: PendingMember; duplicate: PendingMember }) {
-  return `אותו תשלום נרשם בכרטיס ${maskedAccount(view.duplicate.accountNumber)} ובכרטיס ${maskedAccount(view.kept.accountNumber)}. אישור ישאיר אותו בכרטיס ${maskedAccount(view.kept.accountNumber)}, והרישום בכרטיס ${maskedAccount(view.duplicate.accountNumber)} יסומן כהעברה פנימית ולא ייספר בהוצאות.`;
+  const kept = cardEnding(view.kept.accountNumber);
+  const duplicate = cardEnding(view.duplicate.accountNumber);
+  return `אותו תשלום נרשם פעמיים, בכרטיס ${duplicate} ובכרטיס ${kept}. אישור ישאיר אותו בכרטיס ${kept}, והרישום בכרטיס ${duplicate} יסומן כהעברה פנימית ולא ייספר בהוצאות.`;
 }
 
 /**
