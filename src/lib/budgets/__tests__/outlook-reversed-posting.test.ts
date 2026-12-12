@@ -229,7 +229,7 @@ describe("monthOutlook — a reversed posting is not an arrival", () => {
       freshestSuccessfulSyncAt: new Date(`${day}T06:00:00Z`),
     });
 
-    it.each(["2026-06-07", "2026-06-05"])(
+    it.each(["2026-06-07", "2026-06-05", "2026-06-02"])(
       "with the data day on %s, leaves the rent arrived, as a refund that pairs with nothing would",
       (day) => {
         const judged = monthOutlook(
