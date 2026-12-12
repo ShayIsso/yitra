@@ -11,7 +11,8 @@ import type {
   SavingsTargetStatus,
   SavingsTargetVerdict,
 } from "@/lib/budgets";
-import type { TopMerchant } from "@/lib/analytics";
+import type { AccountBalance, TopMerchant } from "@/lib/analytics";
+import { bankKindOf } from "@/lib/bank-registry";
 import type { OnboardingPathFacts } from "@/lib/onboarding/path";
 import type { SyncRunStatus } from "@/lib/sync/runs";
 import { toLocalDate } from "@/components/transactions/days";
@@ -200,6 +201,38 @@ export function balanceTone(balance: number | null): BalanceTone {
 export function debitDayHint(isoDate: string): string {
   const date = toLocalDate(isoDate);
   return `${date.getDate()}.${date.getMonth() + 1}`;
+}
+
+export type AccountBalanceView =
+  | BalanceTone
+  | { tone: "bill"; balance: number }
+  | { tone: "bill-charged"; balance: number };
+
+/**
+ * An account's figure. A card account's is a bill, a plain amount: never
+ * "במינוס", never the negative colour (its estimate is stored as an outflow,
+ * the bill is the magnitude). A bill whose debit date has passed without a
+ * sync covering it stays the figure, marked by its line (see
+ * {@link accountDebitLine}). A bank or prepaid account reads by
+ * {@link balanceTone}, an overdrawn one unchanged.
+ */
+export function accountBalanceView(account: AccountBalance): AccountBalanceView {
+  if (bankKindOf(account.bankType) !== "card") return balanceTone(account.balance);
+  if (account.chargedDebit) return { tone: "bill-charged", balance: account.chargedDebit.amount };
+  if (account.balance === null) return { tone: "unknown" };
+  return { tone: "bill", balance: account.balance === 0 ? 0 : -account.balance };
+}
+
+/** The line under a card account: its charged-and-unsynced bill, else its next debit day. */
+export function accountDebitLine(account: AccountBalance): string | null {
+  if (bankKindOf(account.bankType) !== "card") return null;
+  if (account.chargedDebit) {
+    return `חויב ב-${debitDayHint(account.chargedDebit.date)}, עוד לא סונכרן`;
+  }
+  if (account.nextDebitDate && account.balance !== 0) {
+    return `חיוב קרוב ${debitDayHint(account.nextDebitDate)}`;
+  }
+  return null;
 }
 
 export type BudgetRing = {

@@ -14,6 +14,7 @@ import {
   matchesTransferDescriptor,
 } from "@/lib/transaction-matching";
 import { bankKindOf } from "@/lib/bank-registry";
+import { israelCalendarDay, type SyncDay } from "@/lib/calendar";
 import type { Cadence } from "@/lib/recurring-detection";
 import {
   monthPosition,
@@ -132,6 +133,21 @@ export type AccountBalance = {
    * institution (scraper-truth balance).
    */
   nextDebitDate?: string | null;
+  /**
+   * Only set for a card account: the latest bill whose debit date has passed
+   * while the data does not cover that date (CONTEXT.md "data day"). It stays
+   * until a sync covers the date. Independent of `balance`/`nextDebitDate`,
+   * which keep describing the bill still to come.
+   */
+  chargedDebit?: ChargedDebit | null;
+};
+
+/** A card bill already charged to the bank account that no sync has reached yet. */
+export type ChargedDebit = {
+  /** YYYY-MM-DD: the debit date. */
+  date: string;
+  /** Positive: the amount the bill took. */
+  amount: number;
 };
 
 /** Input row for {@link computeNextDebitEstimate} — status is deliberately not part of this shape. */
@@ -496,6 +512,34 @@ export function computeNextDebitEstimate(
 }
 
 /**
+ * The card bill that left the bank account after the data's day and that no
+ * sync has seen leave: among the dates `syncDay < date <= today`, the debit
+ * date with the largest summed charge (the same pick as the upcoming hint
+ * date), counting only dates that charge money. `syncDay` is the data day, an
+ * input because `@/lib/analytics` never imports `@/lib/budgets`; with none, no
+ * data covers anything and no bill is claimed.
+ */
+export function computeChargedDebit(
+  transactions: NextDebitTransaction[],
+  today: string,
+  syncDay: string | null,
+): ChargedDebit | null {
+  if (syncDay === null) return null;
+  const sumsByDate = new Map<string, number>();
+  for (const t of transactions) {
+    if (t.processedDate > syncDay && t.processedDate <= today) {
+      sumsByDate.set(t.processedDate, (sumsByDate.get(t.processedDate) ?? 0) + t.chargedAmount);
+    }
+  }
+  let charged: ChargedDebit | null = null;
+  for (const date of Array.from(sumsByDate.keys()).sort()) {
+    const sum = sumsByDate.get(date) as number;
+    if (sum < 0 && (charged === null || -sum > charged.amount)) charged = { date, amount: -sum };
+  }
+  return charged;
+}
+
+/**
  * Coalesces one joined transaction row (the analytics month/range select shape)
  * to {@link TransactionWithCategory}. Single owner of the null defaults so the
  * month read and the reports range read can never drift — the "reports windows
@@ -571,9 +615,10 @@ export type InsightSources = {
   expenseTarget: number | null;
 };
 
-function cardDebitsFrom(balances: readonly AccountBalance[]): CardDebitFact[] {
+/** Only a debit still ahead is upcoming: a passed bill is the accounts section's, not this fact's. */
+function cardDebitsFrom(balances: readonly AccountBalance[], today: string): CardDebitFact[] {
   return balances.flatMap((a) =>
-    a.nextDebitDate && a.balance !== null && a.balance < 0
+    a.nextDebitDate && a.nextDebitDate > today && a.balance !== null && a.balance < 0
       ? [{ accountId: a.id, displayName: a.displayName, amount: -a.balance, date: a.nextDebitDate }]
       : [],
   );
@@ -780,7 +825,7 @@ export function buildInsightFacts(sources: InsightSources): InsightFacts {
   return {
     month: sources.month,
     today: sources.today,
-    cardDebits: cardDebitsFrom(sources.balances),
+    cardDebits: cardDebitsFrom(sources.balances, sources.today),
     attention: sources.attention,
     budgets: sources.budgets.map((b) => ({
       ...b,
@@ -950,15 +995,15 @@ export function projectAccountBalances(
   accounts: readonly ReportedAccountBalance[],
   upcomingByAccount: ReadonlyMap<string, NextDebitTransaction[]>,
   today: string,
+  syncDay: string | null = null,
 ): AccountBalance[] {
   const estimated = nextDebitAccountIds(accounts);
 
   return accounts.map((account) => {
     if (estimated.has(account.id)) {
-      const { estimate, nextDebitDate } = computeNextDebitEstimate(
-        upcomingByAccount.get(account.id) ?? [],
-        today,
-      );
+      const rows = upcomingByAccount.get(account.id) ?? [];
+      const { estimate, nextDebitDate } = computeNextDebitEstimate(rows, today);
+      const chargedDebit = computeChargedDebit(rows, today, syncDay);
       return {
         id: account.id,
         accountNumber: account.accountNumber,
@@ -966,6 +1011,7 @@ export function projectAccountBalances(
         bankType: account.bankType,
         displayName: account.displayName,
         nextDebitDate,
+        ...(chargedDebit && { chargedDebit }),
       };
     }
 
@@ -980,7 +1026,11 @@ export function projectAccountBalances(
   });
 }
 
-export async function getAccountBalances(): Promise<AccountBalance[]> {
+/** `syncDay` is the data day (`getOldestSuccessfulSyncDay`), read by the caller. */
+export async function getAccountBalances(
+  syncDay: SyncDay | null = null,
+  now: Date = new Date(),
+): Promise<AccountBalance[]> {
   const rows = await db
     .select({
       id: bankAccounts.id,
@@ -1004,7 +1054,11 @@ export async function getAccountBalances(): Promise<AccountBalance[]> {
 
   // Computed once here, then threaded into the pure function — see
   // computeNextDebitEstimate's doc comment for why it never calls Date itself.
-  const today = new Date().toISOString().slice(0, 10);
+  const today = israelCalendarDay(now);
+  const dataDay = syncDay?.israelDay ?? null;
+  // The upcoming window needs rows after today, a charged-but-unsynced bill
+  // rows after the data day.
+  const readFrom = dataDay !== null && dataDay < today ? dataDay : today;
 
   const txByAccount = new Map<string, NextDebitTransaction[]>();
   if (cardAccountIds.length > 0) {
@@ -1018,7 +1072,7 @@ export async function getAccountBalances(): Promise<AccountBalance[]> {
       .where(
         and(
           inArray(transactions.bankAccountId, cardAccountIds),
-          gt(transactions.processedDate, today),
+          gt(transactions.processedDate, readFrom),
         ),
       );
 
@@ -1029,7 +1083,7 @@ export async function getAccountBalances(): Promise<AccountBalance[]> {
     }
   }
 
-  return projectAccountBalances(accounts, txByAccount, today);
+  return projectAccountBalances(accounts, txByAccount, today, dataDay);
 }
 
 export async function getRecentTransactions(limit: number): Promise<RecentTransaction[]> {
