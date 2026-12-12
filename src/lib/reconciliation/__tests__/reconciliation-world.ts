@@ -173,7 +173,9 @@ export function createWorld(seed: WorldRow[], options: { transferCategory?: bool
             (o) =>
               o.description === r.description &&
               o.installmentTotal === r.installmentTotal &&
-              (o.installmentNumber ?? 0) > (r.installmentNumber ?? 0),
+              o.chargedAmount === r.chargedAmount &&
+              (o.installmentNumber ?? 0) > (r.installmentNumber ?? 0) &&
+              o.date > r.date,
           ),
           accountEarliest: account.map((o) => o.date).sort()[0],
         };

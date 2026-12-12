@@ -46,6 +46,31 @@ describe("the inbox's bulk toolbar", () => {
     expect(html).not.toContain("אשר נבחרים");
   });
 
+  it("is not offered when only re-issued card pairs are queued, and each card says why", () => {
+    const card = (id: string, accountNumber: string, kept: boolean): PendingMember => ({
+      ...suspected(id, -88).members[0],
+      bankType: "max",
+      accountNumber,
+      description: "ספה לדוגמה",
+      date: "2026-11-18",
+      reconciliationRole: "reissued_card_pair",
+      reissuedCardKept: kept,
+    });
+    const pair: PendingGroup = {
+      groupId: "pair",
+      confidence: 0.9,
+      members: [card("old", "0001", false), card("new", "0002", true)],
+    };
+
+    const html = render([pair]);
+
+    expect(html).not.toContain("בחר הכל");
+    expect(html).not.toContain("אשר נבחרים");
+    expect(html).not.toContain('aria-label="בחר קבוצה"');
+    expect(html).toContain("תשלום שנרשם בשני כרטיסים מאשרים בנפרד, לא בבחירה מרובה.");
+    expect(html).toContain("קבוצה אחת ממתינה לאישור");
+  });
+
   it("is offered once any group can be bulk-approved", () => {
     const html = render([suspected("a", 12000), suspected("b", -800)]);
 

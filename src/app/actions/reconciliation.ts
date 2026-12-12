@@ -18,6 +18,11 @@ const groupIdSchema = z.object({
   groupId: z.string().uuid({ message: "מזהה קבוצה לא תקין" }),
 });
 
+const approveSchema = groupIdSchema.extend({
+  /** A re-issued card pair's kept row, as the inbox card named it. */
+  keptTxnId: z.string().uuid({ message: "מזהה עסקה לא תקין" }).optional(),
+});
+
 const groupIdsSchema = z.object({
   groupIds: z
     .array(z.string().uuid({ message: "מזהה קבוצה לא תקין" }))
@@ -39,10 +44,11 @@ function revalidateAll() {
 export async function approveReconciliationAction(
   data: unknown,
 ): Promise<{ approved?: boolean; error?: string }> {
-  const parsed = groupIdSchema.safeParse(data);
+  const parsed = approveSchema.safeParse(data);
   if (!parsed.success) return { error: formatZodError(parsed.error) };
 
-  const result = await approveGroup(parsed.data.groupId, drizzleInboxStore);
+  const { groupId, keptTxnId } = parsed.data;
+  const result = await approveGroup(groupId, drizzleInboxStore, keptTxnId);
   if (result.error) return { error: result.error };
 
   revalidateAll();

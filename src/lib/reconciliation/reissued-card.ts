@@ -6,7 +6,10 @@
 export type ReissuedCardSide = {
   id: string;
   bankAccountId: string;
-  /** The account holds a later installment of the same plan (description and installment total). */
+  /**
+   * The account holds a later installment of the same plan: same description,
+   * installment total and charged amount, a higher number on a later date.
+   */
   laterInstallment: boolean;
   /** The account's earliest stored transaction, YYYY-MM-DD: when its activity begins in the data. */
   accountEarliest: string;

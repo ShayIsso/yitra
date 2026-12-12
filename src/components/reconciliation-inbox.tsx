@@ -24,6 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   confidenceText,
   directionText,
+  bulkExclusionText,
   isBulkApprovable,
   maskedAccount,
   OWN_ACCOUNT_TRANSFER_CONSEQUENCE,
@@ -207,17 +208,19 @@ function GroupCard({
   group: PendingGroup;
   selected: boolean;
   onToggle: () => void;
-  onDecide: (groupId: string, decision: Decision) => Promise<boolean>;
+  onDecide: (groupId: string, decision: Decision, keptTxnId?: string) => Promise<boolean>;
 }) {
   const [pending, setPending] = React.useState<Decision | null>(null);
   const [failed, setFailed] = React.useState<Decision | null>(null);
   const titleId = React.useId();
   const view = reconciliationGroupView(group.members);
+  const bulkExclusion = bulkExclusionText(view);
+  const keptTxnId = view.kind === "reissued-card" ? view.kept.id : undefined;
 
   async function decide(decision: Decision) {
     setPending(decision);
     setFailed(null);
-    const ok = await onDecide(group.groupId, decision);
+    const ok = await onDecide(group.groupId, decision, keptTxnId);
     // On success the card leaves the list; only a failure stays to be shown.
     if (!ok) {
       setFailed(decision);
@@ -278,14 +281,14 @@ function GroupCard({
         </ul>
 
         <div className="flex flex-wrap items-center gap-2 p-4">
-          {isBulkApprovable(view) ? (
+          {bulkExclusion === null ? (
             <label className="text-body me-auto flex min-h-11 cursor-pointer items-center gap-3 pe-2">
               <Checkbox checked={selected} onCheckedChange={onToggle} aria-label="בחר קבוצה" />
               <span aria-hidden="true">בחר</span>
             </label>
           ) : (
             <p className="text-muted-foreground text-caption min-w-0 flex-1 pe-2 text-pretty">
-              זיכוי נכנס מאשרים בנפרד, לא בבחירה מרובה.
+              {bulkExclusion}
             </p>
           )}
           <Button
@@ -314,7 +317,11 @@ function GroupCard({
           >
             <WarningCircleIcon weight="fill" className="text-attention-text size-5 shrink-0" />
             <p className="min-w-0 flex-1">
-              {failed === "approve" ? "לא הצלחנו לאשר את הקבוצה." : "לא הצלחנו לדחות את הקבוצה."}
+              {failed === "reject"
+                ? "לא הצלחנו לדחות את הקבוצה."
+                : keptTxnId
+                  ? "לא הצלחנו לאשר את הקבוצה. אם הכרטיס שהתשלום יישאר בו השתנה, הפרטים כאן עודכנו: בדקו ונסו שוב."
+                  : "לא הצלחנו לאשר את הקבוצה."}
             </p>
             <Button variant="outline" className={ACTION_BUTTON} onClick={() => decide(failed)}>
               <ArrowsClockwiseIcon />
@@ -400,13 +407,21 @@ export function ReconciliationInbox({ groups }: { groups: PendingGroup[] }) {
     });
   }
 
-  async function decideOne(groupId: string, decision: Decision): Promise<boolean> {
+  async function decideOne(
+    groupId: string,
+    decision: Decision,
+    keptTxnId?: string,
+  ): Promise<boolean> {
     const ok = await succeeded(() =>
       decision === "approve"
-        ? approveReconciliationAction({ groupId })
+        ? approveReconciliationAction({ groupId, keptTxnId })
         : rejectReconciliationAction({ groupId }),
     );
     if (ok) markResolved([groupId]);
+    // A re-issued card pair's approval is refused when its kept row changed
+    // since the page loaded; a failed action does not revalidate, so refresh
+    // to show the card as the server now reads it.
+    else if (keptTxnId) router.refresh();
     return ok;
   }
 

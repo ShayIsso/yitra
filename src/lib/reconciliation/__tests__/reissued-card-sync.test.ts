@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { runPostImportPipeline } from "@/lib/sync/post-import";
 import type { AiStepDeps } from "@/lib/sync/ai-step";
 import { rejectGroup } from "../inbox-ops";
@@ -54,6 +54,55 @@ describe("a re-issued card pair on a sync", () => {
     expect(world.groupOf("new")).toBe(group);
     expect(world.groupOf("bill")).toBeNull();
     expect(summary).toMatchObject({ type: "reconciliation_summary", autoApplied: 0, queued: 1 });
+  });
+
+  it("loses only its own step when queueing fails, as before migration 0012 is applied", async () => {
+    const world = createWorld([
+      installment("old", "card-old"),
+      installment("new", "card-new"),
+      {
+        id: "bit-bank",
+        bankAccountId: "bank-1",
+        bankType: "discount",
+        date: "2026-11-21",
+        chargedAmount: -40,
+        description: "ביט",
+      },
+      {
+        id: "bit-card",
+        bankAccountId: "card-other",
+        bankType: "visaCal",
+        date: "2026-11-21",
+        chargedAmount: -40,
+        description: "ביט",
+      },
+    ]);
+    world.reconciliation.queueReissuedCardPair = async () => {
+      throw new Error('invalid input value for enum reconciliation_role: "reissued_card_pair"');
+    };
+    const quiet = vi.spyOn(console, "error");
+    let recurringRan = false;
+
+    const events = [];
+    for await (const e of runPostImportPipeline({
+      reconciliationStore: world.reconciliation,
+      runRecurring: async () => {
+        recurringRan = true;
+      },
+      runAiStep: async function* () {},
+      ai: {} as AiStepDeps,
+      importSummary: { total: 0, byBank: {} },
+    })) {
+      events.push(e);
+    }
+
+    expect(events.map((e) => e.type)).toEqual(["reconciliation_summary", "sync_complete"]);
+    expect(events[0]).toMatchObject({ queued: 1 });
+    expect(world.groupOf("bit-bank")).toBe(world.groupOf("bit-card"));
+    expect(world.groupOf("old")).toBeNull();
+    expect(recurringRan).toBe(true);
+    expect(quiet).not.toHaveBeenCalled();
+    quiet.mockRestore();
   });
 
   it("is not proposed again once rejected", async () => {

@@ -49,7 +49,11 @@ type ReconciliationRole = NonNullable<InboxTransaction["reconciliationRole"]>;
 /**
  * Per row, what `keptReissuedCardSide` reads: whether its account holds a
  * later installment of the same plan, and when the account's activity begins.
- * The outer columns are qualified by hand: drizzle renders a column inside a
+ * "Same plan" is the same description, installment total and charged amount,
+ * with a higher installment number on a later date: another plan at the same
+ * merchant and term with a different amount is not this plan's continuation.
+ * A later installment that differs by rounding is not evidence either; the
+ * newer-account fallback decides then. The outer columns are qualified by hand: drizzle renders a column inside a
  * select's `sql` unqualified, which the subquery would resolve to its own row.
  */
 async function readReissuedCardSides(txnIds: string[]): Promise<ReissuedCardSide[]> {
@@ -63,7 +67,9 @@ async function readReissuedCardSides(txnIds: string[]): Promise<ReissuedCardSide
         where later.bank_account_id = ${transactions}.bank_account_id
           and later.description = ${transactions}.description
           and later.installment_total = ${transactions}.installment_total
+          and later.charged_amount = ${transactions}.charged_amount
           and later.installment_number > ${transactions}.installment_number
+          and later.date > ${transactions}.date
       )`,
       accountEarliest: sql<string>`(
         select min(earliest.date)::text from ${transactions} earliest

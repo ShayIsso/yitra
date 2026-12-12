@@ -167,14 +167,21 @@ function legsToFlip(
  * does not hold. Decided at approval, not when queued, so an installment that
  * arrived since on one of the cards is seen.
  */
+async function reissuedCardKeptId(
+  members: InboxTransaction[],
+  store: InboxStore,
+): Promise<string | null> {
+  const sides = await store.getReissuedCardSides(members.map((m) => m.id));
+  return sides.length === 2 ? keptReissuedCardSide(sides[0], sides[1]).id : null;
+}
+
 async function reissuedCardLegToFlip(
   members: InboxTransaction[],
   store: InboxStore,
 ): Promise<{ legs: InboxTransaction[]; keepUserCategory: boolean } | null> {
-  const sides = await store.getReissuedCardSides(members.map((m) => m.id));
-  if (sides.length !== 2) return null;
-  const kept = keptReissuedCardSide(sides[0], sides[1]);
-  return { legs: members.filter((m) => m.id !== kept.id), keepUserCategory: false };
+  const keptId = await reissuedCardKeptId(members, store);
+  if (keptId === null) return null;
+  return { legs: members.filter((m) => m.id !== keptId), keepUserCategory: false };
 }
 
 async function transferFlipsFor(
@@ -206,17 +213,39 @@ async function approveMembers(
   await store.confirmGroup(groupId, new Date(), await transferFlipsFor(members, store));
 }
 
+export const REISSUED_CARD_KEPT_CHANGED =
+  "הכרטיס שהתשלום יישאר בו השתנה מאז שהעמוד נטען. בדקו שוב ואשרו מחדש.";
+
+/**
+ * `shownKeptId` is a re-issued card pair's kept row as the inbox card named
+ * it. Approval recomputes the kept row, so a sync landing in between could
+ * keep the other card; the approval is refused then, rather than flip the row
+ * the owner was told would stay.
+ */
 export async function approveGroup(
   groupId: string,
   store: InboxStore,
+  shownKeptId?: string,
 ): Promise<{ error?: string }> {
   const members = await store.getGroupMembers(groupId);
   if (members.length === 0) return { error: "קבוצת ההתאמה לא נמצאה" };
+  if (
+    shownKeptId !== undefined &&
+    isReissuedCardPair(members) &&
+    (await reissuedCardKeptId(members, store)) !== shownKeptId
+  ) {
+    return { error: REISSUED_CARD_KEPT_CHANGED };
+  }
   await approveMembers(groupId, members, store);
   return {};
 }
 
-/** Approves each group in turn; a singleton credit is skipped, never swept in by bulk. */
+/**
+ * Approves each group in turn. A singleton credit and a re-issued card pair
+ * are skipped, never swept in by bulk: the owner confirms each pair is one
+ * charge, since two cardholders, or one purchase split across two cards of an
+ * issuer, look the same (#418).
+ */
 export async function approveGroups(
   groupIds: string[],
   store: InboxStore,
@@ -225,7 +254,7 @@ export async function approveGroups(
   for (const groupId of groupIds) {
     const members = await store.getGroupMembers(groupId);
     if (members.length === 0) return { error: "קבוצת ההתאמה לא נמצאה", skipped };
-    if (isSingletonCredit(members)) {
+    if (isSingletonCredit(members) || isReissuedCardPair(members)) {
       skipped.push(groupId);
       continue;
     }

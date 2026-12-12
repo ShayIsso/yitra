@@ -61,14 +61,19 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
   let oldAccount: string;
   let newAccount: string;
 
-  const installment = (bankAccountId: string, installmentNumber: number, date: string) => ({
+  const installment = (
+    bankAccountId: string,
+    installmentNumber: number,
+    date: string,
+    amount = "-88.00",
+  ) => ({
     bankAccountId,
     date,
     processedDate: date,
     description: "ספה לדוגמה",
-    originalAmount: "-88.00",
+    originalAmount: amount,
     originalCurrency: "ILS",
-    chargedAmount: "-88.00",
+    chargedAmount: amount,
     type: "installments" as const,
     installmentNumber,
     installmentTotal: 10,
@@ -216,6 +221,32 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
   it("keeps the old card's row when the old card goes on receiving the plan", async () => {
     const { oldRow, newRow } = await seedThePair();
     await insert(installment(oldAccount, 4, "2026-12-01"));
+    await sync();
+
+    const [row] = await getPendingInboxRows();
+    await approveGroup(row.reconciliationGroupId, drizzleInboxStore);
+
+    expect(await categoryOf(oldRow)).toBe(furnitureId);
+    expect(await categoryOf(newRow)).toBe(transferId);
+  });
+
+  it("is not misled by another plan at the same merchant and term with a different amount", async () => {
+    const { oldRow, newRow } = await seedThePair();
+    await insert(installment(oldAccount, 4, "2026-12-01", "-120.00"));
+    await sync();
+
+    const [row] = await getPendingInboxRows();
+    await approveGroup(row.reconciliationGroupId, drizzleInboxStore);
+
+    expect(await categoryOf(newRow)).toBe(furnitureId);
+    expect(await categoryOf(oldRow)).toBe(transferId);
+  });
+
+  it("reads a later identical row on the old card as this plan continuing there", async () => {
+    // Two plans identical in description, amount and term cannot be told
+    // apart, so a later installment of either keeps the old card's row.
+    const { oldRow, newRow } = await seedThePair();
+    await insert(installment(oldAccount, 5, "2026-12-01"));
     await sync();
 
     const [row] = await getPendingInboxRows();

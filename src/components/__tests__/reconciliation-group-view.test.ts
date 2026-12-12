@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  bulkExclusionText,
   confidenceText,
   directionText,
   isBulkApprovable,
@@ -192,7 +193,9 @@ describe("a re-issued card pair, as the inbox presents it", () => {
     expect(reconciliationGroupView([unknown, newCard]).kind).toBe("group");
   });
 
-  it("may be swept into a bulk approval", () => {
-    expect(isBulkApprovable(reconciliationGroupView([oldCard, newCard]))).toBe(true);
+  it("is approved one by one, never swept into a bulk approval", () => {
+    const view = reconciliationGroupView([oldCard, newCard]);
+    expect(isBulkApprovable(view)).toBe(false);
+    expect(bulkExclusionText(view)).toBe("תשלום שנרשם בשני כרטיסים מאשרים בנפרד, לא בבחירה מרובה.");
   });
 });

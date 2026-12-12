@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   approveGroup,
+  approveGroups,
   rejectGroup,
+  REISSUED_CARD_KEPT_CHANGED,
   undoTransaction,
   type InboxStore,
   type InboxTransaction,
@@ -106,6 +108,41 @@ describe("approving a re-issued card pair", () => {
     await approveGroup("pair", store);
 
     expect(confirmed[0].map((f) => f.txnId)).toEqual(["new"]);
+  });
+});
+
+describe("approving the kept row the inbox card named", () => {
+  const sides = [
+    side("old", "card-old"),
+    side("new", "card-new", { accountEarliest: "2026-11-01" }),
+  ];
+
+  it("goes through while the card named the row approval keeps", async () => {
+    const { store, confirmed } = storeOf([oldCard, newCard], sides);
+
+    expect(await approveGroup("pair", store, "new")).toEqual({});
+    expect(confirmed[0].map((f) => f.txnId)).toEqual(["old"]);
+  });
+
+  it("is refused, flipping nothing, once a sync made the other card the one that stays", async () => {
+    const { store, confirmed } = storeOf([oldCard, newCard], sides);
+
+    expect(await approveGroup("pair", store, "old")).toEqual({
+      error: REISSUED_CARD_KEPT_CHANGED,
+    });
+    expect(confirmed).toEqual([]);
+  });
+});
+
+describe("bulk approval", () => {
+  it("skips a re-issued card pair: the owner confirms each one by itself", async () => {
+    const { store, confirmed } = storeOf(
+      [oldCard, newCard],
+      [side("old", "card-old"), side("new", "card-new")],
+    );
+
+    expect(await approveGroups(["pair"], store)).toEqual({ skipped: ["pair"] });
+    expect(confirmed).toEqual([]);
   });
 });
 

@@ -43,17 +43,30 @@ export interface PostImportDeps {
  * non-fatal — the pipeline always reaches `sync_complete`. Detection surfaces on
  * /subscriptions, not the stream; the AI step yields its own summary event.
  */
+/**
+ * Non-fatal, like recurring detection and the AI step: the `reissued_card_pair`
+ * role needs migration 0012, and code that runs before it is applied must lose
+ * only this step, never P1–P3 or `sync_complete`. Returns how many it queued.
+ */
+async function queueReissuedCardPairs(store: ReconciliationStore): Promise<number> {
+  try {
+    const candidates = detectReissuedCardPair(
+      await store.getRecentTransactions(90),
+      await store.getRejectedPairs(),
+    );
+    return (await applyReissuedCardPair(candidates, store)).queued;
+  } catch {
+    return 0;
+  }
+}
+
 export async function* runPostImportPipeline(deps: PostImportDeps): AsyncGenerator<PostSyncEvent> {
   const store = deps.reconciliationStore;
 
   // Re-issued card pairs first: P1 claims every card row in a settlement
   // cycle, and a pair inside a settlement group would never surface. Taking
   // both rows out of P1's sum errs by one installment, as including both did.
-  const reissued = detectReissuedCardPair(
-    await store.getRecentTransactions(90),
-    await store.getRejectedPairs(),
-  );
-  const reissuedResult = await applyReissuedCardPair(reissued, store);
+  const reissuedQueued = await queueReissuedCardPairs(store);
 
   // P1: credit-card settlement lump detection — re-fetch so the queued pair's rows are skipped
   const recentTxns = await store.getRecentTransactions(90);
@@ -73,7 +86,7 @@ export async function* runPostImportPipeline(deps: PostImportDeps): AsyncGenerat
   yield {
     type: "reconciliation_summary",
     autoApplied: p1Result.autoApplied + p2Result.autoApplied + p3Result.autoApplied,
-    queued: reissuedResult.queued + p1Result.queued + p2Result.queued + p3Result.queued,
+    queued: reissuedQueued + p1Result.queued + p2Result.queued + p3Result.queued,
   };
 
   // Recurring detection runs after reconciliation so category-flipped
