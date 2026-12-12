@@ -6,6 +6,7 @@ import {
   type OutlookRecurringCharge,
   type OutlookRow,
 } from "@/lib/budgets";
+import { evidenceOf } from "./recurring-world";
 
 /** All figures and names invented. Rent is a confirmed monthly series of ₪4,000. */
 const NOW = new Date("2026-06-20T09:00:00Z");
@@ -223,15 +224,6 @@ describe("monthOutlook — a reversed posting is not an arrival", () => {
     const purchase = row("furniture-28", "2026-05-28", -4000, "rent", furniture);
     const refund = row("furniture-refund-4", "2026-06-04", 4000, "rent", furniture);
     const recurring = [rent("2026-06-02", [rentEarly.id])];
-    const evidence = (rows: OutlookRow[]) =>
-      rows.map(({ id, date, description, chargedAmount, categoryId, categoryType }) => ({
-        id,
-        date,
-        description,
-        chargedAmount,
-        categoryId,
-        categoryType,
-      }));
     const syncedOn = (day: string) => ({
       today: "2026-06-07",
       lastSuccessfulSyncAt: new Date(`${day}T06:00:00Z`),
@@ -245,7 +237,7 @@ describe("monthOutlook — a reversed posting is not an arrival", () => {
           input({
             ...syncedOn(day),
             rows: [rentEarly, refund],
-            reversalEvidence: evidence([purchase, rentEarly, refund]),
+            reversalEvidence: evidenceOf([purchase, rentEarly, refund]),
             recurring,
           }),
         );
@@ -261,7 +253,7 @@ describe("monthOutlook — a reversed posting is not an arrival", () => {
       },
     );
 
-    it("pairs over the month's counted rows alone without it, so the refund reverses the rent", () => {
+    it("pairs over the month's counted rows alone without reversalEvidence, so the refund reverses the rent", () => {
       const outlook = active(
         monthOutlook(input({ ...syncedOn("2026-06-07"), rows: [rentEarly, refund], recurring })),
       );

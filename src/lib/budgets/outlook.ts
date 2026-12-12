@@ -334,12 +334,10 @@ function standInPosting<P extends { row: OutlookRow; reversal: { id: string; dat
 
 /** The reversal pairing the outlook judges on (CONTEXT.md "reversed posting"). */
 type ReversalPairing = {
-  /** Each posting reversed as of today, mapped to the credit that reversed it. */
-  today: ReadonlyMap<string, string>;
-  /** The same, as of an earlier day: only credits dated by then reverse anything. */
-  asOf(day: string): ReadonlyMap<string, string>;
-  /** A paired row's date. */
-  dateOf(id: string): string | undefined;
+  /** The postings reversed as of `day`: only credits dated by then reverse anything. */
+  reversedAsOf(day: string): ReadonlySet<string>;
+  /** Each posting reversed as of today, with the credit that reversed it. */
+  creditsToday: ReadonlyMap<string, { id: string; date: string }>;
 };
 
 /**
@@ -351,11 +349,18 @@ function reversalPairing(
   counted: readonly OutlookRow[],
   today: string,
 ): ReversalPairing {
-  const asOf = evidence
+  const creditsAsOf = evidence
     ? (day: string) => reversalCreditsAsOf(evidence, day)
     : (day: string) => reversalCredits(counted.filter((r) => r.date <= day));
-  const dates = new Map([...(evidence ?? []), ...counted].map((r) => [r.id, r.date]));
-  return { today: asOf(today), asOf, dateOf: (id) => dates.get(id) };
+  const dateOf = new Map([...(evidence ?? []), ...counted].map((r) => [r.id, r.date]));
+  const onToday = creditsAsOf(today);
+  return {
+    reversedAsOf: (day) =>
+      day === today ? new Set(onToday.keys()) : new Set(creditsAsOf(day).keys()),
+    creditsToday: new Map(
+      [...onToday].map(([posting, credit]) => [posting, { id: credit, date: dateOf.get(credit)! }]),
+    ),
+  };
 }
 
 /**
@@ -398,7 +403,7 @@ function project(args: {
     monthEnd,
     dataDate ?? monthStart,
     dataDate,
-    new Set(dataDate === null ? [] : pairing.asOf(dataDate).keys()),
+    dataDate === null ? new Set() : pairing.reversedAsOf(dataDate),
   );
 
   // A series the data day saw arrive, every posting it saw reversed since
@@ -410,15 +415,12 @@ function project(args: {
   // posted again after the data day is not due, yet still needs its stand-in.
   const standInReversals = new Set<string>();
   if (dataDate !== null) {
-    const reversedBy = pairing.today;
+    const reversedBy = pairing.creditsToday;
     const rowById = new Map(counted.map((r) => [r.id, r]));
     for (const c of chargesAsOfDataDay) {
       const seen = c.postingIds ?? [];
       if (!c.arrived || seen.length === 0 || !seen.every((id) => reversedBy.has(id))) continue;
-      const postings = seen.map((id) => {
-        const credit = reversedBy.get(id)!;
-        return { row: rowById.get(id)!, reversal: { id: credit, date: pairing.dateOf(credit)! } };
-      });
+      const postings = seen.map((id) => ({ row: rowById.get(id)!, reversal: reversedBy.get(id)! }));
       const standIn = standInPosting(postings, c.amount, dataDate);
       if (standIn) standInReversals.add(standIn.reversal.id);
     }
@@ -584,7 +586,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
     monthEnd,
     today,
     syncDayOf(asOf).israelDay,
-    new Set(pairing.today.keys()),
+    pairing.reversedAsOf(today),
   );
   const dueRecurring = recurringTotal(dueCharges);
 

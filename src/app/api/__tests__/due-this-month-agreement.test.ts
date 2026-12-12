@@ -481,6 +481,18 @@ describe("recurring still due this month, across the home surfaces", () => {
       }
       expect(later).toEqual(["series-Invented Stream"]);
       expect(await subscriptionsPage(w)).toMatchObject({ missed: [], dormant: [] });
+
+      const hero = (world: RecurringWorld) =>
+        getMonthOutlookWithStore(
+          world.month,
+          { today: world.today, now: world.now },
+          outlookStore(world),
+        );
+      const creditPairingNothing = {
+        ...w,
+        rows: w.rows.map((r) => (r.id === "bank reversal" ? { ...r, categoryId: "cat-other" } : r)),
+      };
+      expect(await hero(w)).toEqual(await hero(creditPairingNothing));
     });
 
     it("accepted consequence: a chain of five refunds reaching back past the month before still reverses the series' charge in the biggest-expense read alone", async () => {
