@@ -14,7 +14,10 @@ import type {
  * "liveness evidence" / "projected charge"). Derived from the projection only:
  * the stored `next_expected_date` is never displayed.
  *
- * - `upcoming`: live, projected charge today or later.
+ * - `upcoming`: live, projected charge today or later. A charge the bank
+ *   already lists for a day after today is that projected charge, and
+ *   `lastChargeDate` names the latest one on or before today: null when every
+ *   charge in the data is listed ahead (#416).
  * - `passed`: live, projected charge before the sync day and not in the data
  *   yet: still expected any day. Never "late": that word is the `recurring
  *   due this month` rule's calendar verdict, and near a month's end the
@@ -27,8 +30,8 @@ import type {
  * - `no-evidence`: no matching charge in the window at all.
  */
 export type SubscriptionLiveness =
-  | { kind: "upcoming"; projectedDate: string; lastChargeDate: string; daysUntil: number }
-  | { kind: "passed"; projectedDate: string; lastChargeDate: string }
+  | { kind: "upcoming"; projectedDate: string; lastChargeDate: string | null; daysUntil: number }
+  | { kind: "passed"; projectedDate: string; lastChargeDate: string | null }
   | { kind: "unsynced"; projectedDate: string; syncDay: string | null }
   | { kind: "silent"; lastChargeDate: string }
   | { kind: "no-evidence" };
@@ -83,7 +86,8 @@ export function toSubscriptionRow(
     const daysUntil =
       Math.ceil((evidence.projectedDate.getTime() - today.getTime()) / MS_PER_DAY) || 0;
     const projectedDate = isoDate(evidence.projectedDate);
-    const lastChargeDate = isoDate(evidence.lastObservedChargeDate);
+    const lastChargeDate =
+      evidence.lastChargeThroughToday && isoDate(evidence.lastChargeThroughToday);
     if (daysUntil >= 0) {
       liveness = { kind: "upcoming", projectedDate, lastChargeDate, daysUntil };
     } else if (syncDay === null || projectedDate >= syncDay.israelDay) {

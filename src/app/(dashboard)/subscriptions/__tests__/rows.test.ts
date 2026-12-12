@@ -45,6 +45,7 @@ function projection(
     isLive,
     evidence: {
       lastObservedChargeDate: new Date(`${lastCharge}T00:00:00.000Z`),
+      lastChargeThroughToday: new Date(`${lastCharge}T00:00:00.000Z`),
       projectedDate: new Date(`${projected}T00:00:00.000Z`),
       silenceDays,
       observedAmount: 39.9,
@@ -259,6 +260,103 @@ describe("rows and alerts on any sync day (#401)", () => {
       if (verdicts.dormant) seen.dormant += 1;
     }
     for (const count of Object.values(seen)) expect(count).toBeGreaterThan(10);
+  });
+});
+
+describe("a charge the bank lists ahead is the next payment, not the last charge (#416)", () => {
+  // A monthly ₪64 charge on the 22nd; the card already lists December's.
+  const gym = pattern({ merchant: "INVENTED GYM", expectedAmount: 64 });
+  const charge = (date: string) => ({
+    id: `gym@${date}`,
+    description: "INVENTED GYM",
+    chargedAmount: -64,
+    date,
+  });
+  const rowOn = (now: Date, dates: string[], syncDay = syncDayOf(now)) => {
+    const txns = dates.map(charge);
+    const [r] = toSubscriptionRows([gym], assessSeries([gym], txns, now, syncDay));
+    return r;
+  };
+  const DEC_14 = new Date("2026-12-14T09:00:00Z");
+
+  it("on 14 December reads 22 December, in 8 days, last charged 22 November", () => {
+    const r = rowOn(DEC_14, ["2026-09-22", "2026-10-22", "2026-11-22", "2026-12-22"]);
+    expect(r.projectedDate).toBe("2026-12-22");
+    expect(r.liveness).toEqual({
+      kind: "upcoming",
+      projectedDate: "2026-12-22",
+      lastChargeDate: "2026-11-22",
+      daysUntil: 8,
+    });
+  });
+
+  it("reads a posting dated today as the last charge, not one listed ahead", () => {
+    const DEC_22 = new Date("2026-12-22T09:00:00Z");
+    expect(rowOn(DEC_22, ["2026-10-22", "2026-11-22", "2026-12-22"]).liveness).toEqual({
+      kind: "upcoming",
+      projectedDate: "2027-01-21",
+      lastChargeDate: "2026-12-22",
+      daysUntil: 30,
+    });
+  });
+
+  it("names the earliest charge listed ahead as the next payment when the bank lists several", () => {
+    const r = rowOn(DEC_14, ["2026-10-22", "2026-11-22", "2026-12-22", "2027-01-22"]);
+    expect(r.liveness).toEqual({
+      kind: "upcoming",
+      projectedDate: "2026-12-22",
+      lastChargeDate: "2026-11-22",
+      daysUntil: 8,
+    });
+  });
+
+  it("names no last charge when every charge in the data is listed ahead", () => {
+    expect(rowOn(DEC_14, ["2026-12-22", "2027-01-22"]).liveness).toEqual({
+      kind: "upcoming",
+      projectedDate: "2026-12-22",
+      lastChargeDate: null,
+      daysUntil: 8,
+    });
+  });
+
+  it("keeps the series live with no alert while the charge it lists ahead follows a long silence", () => {
+    // 52 days since 22 October, past the monthly death threshold, but December's is listed.
+    const txns = ["2026-08-22", "2026-09-22", "2026-10-22", "2026-12-22"].map(charge);
+    const assessment = assessSeries([gym], txns, DEC_14, syncDayOf(DEC_14));
+    expect(assessment.projections[0].isLive).toBe(true);
+    expect(assessment.alerts.missedPayments).toEqual([]);
+    expect(assessment.alerts.dormant).toEqual([]);
+    expect(toSubscriptionRows([gym], assessment)[0].liveness).toEqual({
+      kind: "upcoming",
+      projectedDate: "2026-12-22",
+      lastChargeDate: "2026-10-22",
+      daysUntil: 8,
+    });
+  });
+
+  describe("on a stale sync (#401)", () => {
+    const SYNCED_DEC_4 = { israelDay: "2026-12-04" };
+
+    it("keeps a charge listed ahead of today the next payment, counted from today, never unsynced", () => {
+      const r = rowOn(DEC_14, ["2026-10-22", "2026-11-22", "2026-12-22"], SYNCED_DEC_4);
+      expect(r.liveness).toEqual({
+        kind: "upcoming",
+        projectedDate: "2026-12-22",
+        lastChargeDate: "2026-11-22",
+        daysUntil: 8,
+      });
+    });
+
+    it("reads a row dated after the sync day but on or before today as the last charge", () => {
+      // Listed ahead when the sync ran on 4 December; its day has come by the 14th.
+      const r = rowOn(DEC_14, ["2026-10-08", "2026-11-08", "2026-12-08"], SYNCED_DEC_4);
+      expect(r.liveness).toEqual({
+        kind: "upcoming",
+        projectedDate: "2027-01-07",
+        lastChargeDate: "2026-12-08",
+        daysUntil: 24,
+      });
+    });
   });
 });
 

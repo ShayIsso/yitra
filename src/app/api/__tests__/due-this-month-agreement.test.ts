@@ -18,6 +18,7 @@ import {
   decemberSyncedAfterMidnight,
   decemberUnsynced,
   evidenceOf,
+  listedAheadOnDecember14,
   monthRows,
   octoberOneBankSinceAugust,
   octoberStaleSinceAugust,
@@ -514,6 +515,53 @@ describe("recurring still due this month, across the home surfaces", () => {
       expect(await recapCard(w, "2026-05-06")).toMatchObject({
         mostExpensiveDay: { date: "2026-04-04", amount: 40 },
       });
+    });
+  });
+
+  describe("a charge the bank lists ahead is the next payment on every surface (#416)", () => {
+    /** Each series' date on home's upcoming list, and its next payment on the subscriptions page. */
+    async function dates(w: RecurringWorld) {
+      world = w;
+      vi.setSystemTime(w.now);
+      const upcoming = (await (await getUpcoming()).json()) as {
+        thisMonth: { charges: { id: string; date: string }[] };
+        later: { charges: { id: string; date: string }[] };
+      };
+      const { rows } = await subscriptionsPage(w);
+      return {
+        home: [...upcoming.thisMonth.charges, ...upcoming.later.charges].map((c) => [c.id, c.date]),
+        page: rows.map((r) => [r.id, r.projectedDate]),
+      };
+    }
+
+    it("on 14 December: due on 22 December at home, the next payment on 22 December on the page, listed once", async () => {
+      const { home, page } = await dates(listedAheadOnDecember14);
+      expect(home).toEqual([["series-Invented Gym", "2026-12-22"]]);
+      expect(page).toEqual(home);
+    });
+
+    it("with next month's charge listed too, both surfaces name this month's", async () => {
+      const { home, page } = await dates(WORLDS.listedAhead);
+      expect(home).toEqual([["series-Invented Gym", "2026-06-20"]]);
+      expect(page).toEqual(home);
+    });
+
+    it("dates a charge listed after the month's end on its own day under בהמשך, as the page does", async () => {
+      const w: RecurringWorld = {
+        month: { year: 2026, month: 12 },
+        today: "2026-12-28",
+        now: new Date("2026-12-28T09:00:00Z"),
+        patterns: [series("Invented Gym")],
+        rows: [
+          debit("Invented Gym", "2026-10-06", 64),
+          debit("Invented Gym", "2026-11-06", 64),
+          debit("Invented Gym", "2026-12-06", 64),
+          debit("Invented Gym", "2027-01-06", 64),
+        ],
+      };
+      const { home, page } = await dates(w);
+      expect(home).toEqual([["series-Invented Gym", "2027-01-06"]]);
+      expect(page).toEqual(home);
     });
   });
 

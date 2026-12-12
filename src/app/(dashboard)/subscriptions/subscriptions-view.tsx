@@ -553,7 +553,9 @@ function LivenessText({ liveness }: { liveness: SubscriptionLiveness }) {
         <p className="text-body">
           <span className="tabular-nums">{formatDate(liveness.projectedDate)}</span>
           <span className="text-caption text-muted-foreground block">
-            {inDays(liveness.daysUntil)} · חויב לאחרונה {formatDayMonth(liveness.lastChargeDate)}
+            {inDays(liveness.daysUntil)}
+            {liveness.lastChargeDate !== null &&
+              ` · חויב לאחרונה ${formatDayMonth(liveness.lastChargeDate)}`}
           </span>
         </p>
       );
@@ -561,9 +563,11 @@ function LivenessText({ liveness }: { liveness: SubscriptionLiveness }) {
       return (
         <p className="text-body">
           <span className="tabular-nums">{expectedOn(liveness.projectedDate)}</span>
-          <span className="text-caption text-muted-foreground block">
-            חויב לאחרונה {formatDayMonth(liveness.lastChargeDate)}
-          </span>
+          {liveness.lastChargeDate !== null && (
+            <span className="text-caption text-muted-foreground block">
+              חויב לאחרונה {formatDayMonth(liveness.lastChargeDate)}
+            </span>
+          )}
         </p>
       );
     case "unsynced":

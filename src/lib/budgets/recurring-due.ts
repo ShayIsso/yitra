@@ -191,7 +191,10 @@ export type RecurringDueThisMonth = {
 type SeriesMonth = {
   pattern: PersistedRecurringPattern;
   charge: OutlookRecurringCharge;
-  /** YYYY-MM-DD of the series' next charge after this month's, for "later". */
+  /**
+   * YYYY-MM-DD of the series' next charge after this month's, for "later": the
+   * day the bank already lists it, when it does (#416).
+   */
   next: string;
 };
 
@@ -201,8 +204,9 @@ type SeriesMonth = {
  * the home calendar day. Evidence stops at the month's
  * end: rows the bank already lists for later months (installments) would
  * otherwise make a series' latest charge next month's and hide this month's.
- * The reversal view is the exception: it reads all the evidence, so a credit
- * after a past month's end still reverses its posting (#413).
+ * Two exceptions read all the evidence: the reversal view, so a credit after a
+ * past month's end still reverses its posting (#413), and the next charge the
+ * bank already lists after the month, which dates "later" (#416).
  *
  * A series' latest charge this month decides it: dated after today, the bank
  * lists it ahead and it is due that day; up to today, it has arrived when it
@@ -214,7 +218,8 @@ type SeriesMonth = {
  * charge plus the cadence in calendar months. ADR-0012's
  * day-interval projection drifts across month ends (a charge on Jan 31
  * projects to Mar 2, one on the 1st of a 31-day month onto the 31st), so it
- * only dates a charge beyond the month.
+ * only dates a charge beyond the month, and only when the bank doesn't already
+ * list that charge: a listed one is due on its own day (#416).
  */
 function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
   const { month, today } = input;
@@ -229,7 +234,10 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
     input.syncDay,
     reversedToday,
   );
-  const index = indexChargesByMerchant(evidence);
+  // Over all the evidence: the month's postings read the same as over the cut
+  // (a posting's reference is the ones before it), and only this read sees a
+  // charge the bank already lists after the month.
+  const index = indexChargesByMerchant(input.transactions);
   const series: SeriesMonth[] = [];
 
   input.patterns.forEach((pattern, i) => {
@@ -240,9 +248,10 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
     // `judgeRecurring` judges reversal as of the day its caller gives, and the
     // outlook's projection must still see one reversed after its data day as
     // an arrival (#373).
-    const { withReversed } = seriesCharges(pattern.merchant, index, reversedToday);
-    const inMonth = withReversed.filter((t) => t.date >= from);
+    const postings = seriesCharges(pattern.merchant, index, reversedToday);
+    const inMonth = postings.withReversed.filter((t) => t.date >= from && t.date <= to);
     const latest = inMonth.at(-1);
+    const listedAfterMonth = postings.charges.find((t) => t.date > to && t.date > today);
     const lastCharge = isoOf(seen.lastObservedChargeDate);
     const calendarNext = addCalendarMonths(lastCharge, CADENCE_MONTHS[pattern.cadence]);
     const projected = isoOf(seen.projectedDate);
@@ -273,7 +282,8 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
         postingIds: spendPostings.map((t) => t.id),
       };
     }
-    series.push({ pattern, charge, next: projected > to ? projected : calendarNext });
+    const next = listedAfterMonth?.date ?? (projected > to ? projected : calendarNext);
+    series.push({ pattern, charge, next });
   });
   return series;
 }

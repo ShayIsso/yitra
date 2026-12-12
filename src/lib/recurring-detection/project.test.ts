@@ -186,6 +186,19 @@ describe("projectUpcomingCharges", () => {
     expect(total).toBeCloseTo(40, 2);
   });
 
+  it("forecasts a charge the bank lists ahead on its own day, inside the horizon (#416)", () => {
+    const pattern = makePattern({ id: "p1", merchant: "acme-gym" });
+    const txns = ["2026-04-22", "2026-05-22", "2026-06-22"].map((date) =>
+      makeTxn(`gym-${date}`, "acme-gym", -64, date),
+    );
+
+    const { upcoming } = projectUpcomingCharges([pattern], txns, TODAY, SYNCED_TODAY);
+
+    expect(upcoming.map((c) => [c.patternId, c.projectedDate.toISOString().slice(0, 10)])).toEqual([
+      ["p1", "2026-06-22"],
+    ]);
+  });
+
   it("omits a dead series regardless of its active status", () => {
     const pattern = makePattern({ id: "p1", status: "active" });
     const txns = [makeTxn("t1", "acme-stream", -40, daysBefore(TODAY, 60))];

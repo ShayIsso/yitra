@@ -175,6 +175,20 @@ export const listedAhead: RecurringWorld = june(
   ],
 );
 
+/** #416: on 14 December the card already lists December's ₪64 charge for the 22nd. */
+export const listedAheadOnDecember14: RecurringWorld = {
+  month: { year: 2026, month: 12 },
+  today: "2026-12-14",
+  now: new Date("2026-12-14T09:00:00Z"),
+  patterns: [series("Invented Gym")],
+  rows: [
+    debit("Invented Gym", "2026-09-22", 64),
+    debit("Invented Gym", "2026-10-22", 64),
+    debit("Invented Gym", "2026-11-22", 64),
+    debit("Invented Gym", "2026-12-22", 64),
+  ],
+};
+
 /** Case 2: this month's charge posted, but uncategorized. */
 export const awaitingCategory: RecurringWorld = june(
   "2026-06-15",
@@ -522,6 +536,7 @@ export const SYNC_DAY_WORLDS = {
 
 export const WORLDS = {
   listedAhead,
+  listedAheadOnDecember14,
   awaitingCategory,
   nextCycle,
   lastDayOfMonth,
