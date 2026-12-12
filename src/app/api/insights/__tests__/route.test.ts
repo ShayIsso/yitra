@@ -48,7 +48,11 @@ import {
   getTransactionDetailsBetween,
   type MonthTransactionDetail,
 } from "@/lib/analytics";
-import { getBudgetStatuses, recurringDueThisMonth } from "@/lib/budgets";
+import {
+  getBudgetStatuses,
+  getOldestSuccessfulSyncDay,
+  recurringDueThisMonth,
+} from "@/lib/budgets";
 import { projectUpcomingCharges } from "@/lib/recurring-detection";
 import { GET } from "../route";
 
@@ -93,6 +97,18 @@ describe("GET /api/insights", () => {
     expect(Object.keys(body).sort()).toEqual(["insights", "today"]);
     expect(body.today).toBe("2026-06-15");
     expect(body.insights).toEqual([]);
+  });
+
+  it("compares the month through the sync day it reads once for every judgement", async () => {
+    vi.setSystemTime(new Date("2026-12-14T09:00:00Z"));
+    vi.mocked(getOldestSuccessfulSyncDay)
+      .mockClear()
+      .mockResolvedValueOnce({ israelDay: "2026-12-04" });
+    await get("?year=2026&month=12");
+    expect(getOldestSuccessfulSyncDay).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(buildInsightFacts).mock.calls[0][0].syncDay).toEqual({
+      israelDay: "2026-12-04",
+    });
   });
 
   it("rejects an invalid month with a 400", async () => {

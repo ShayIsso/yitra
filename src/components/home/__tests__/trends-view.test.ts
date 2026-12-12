@@ -127,6 +127,32 @@ describe("comparisonLabel", () => {
       comparisonLabel({ basis: "whole-month", previousMonth: { year: 2025, month: 12 } }),
     ).toBe("דצמבר");
   });
+
+  it("names the days compared when the comparison stops at the data day", () => {
+    const previousMonth = { year: 2026, month: 11 };
+    expect(comparisonLabel({ basis: "month-to-date", previousMonth, comparedThrough: 4 })).toBe(
+      "1–4 בנובמבר",
+    );
+    expect(comparisonLabel({ basis: "month-to-date", previousMonth, comparedThrough: 1 })).toBe(
+      "1 בנובמבר",
+    );
+  });
+
+  it("puts the days compared in the stat tiles' caption", () => {
+    expect(
+      comparisonCaption({
+        state: "shown",
+        basis: "month-to-date",
+        comparedThrough: 4,
+        previousMonth: { year: 2026, month: 11 },
+        income: { amount: 0, percent: null },
+        expenses: { amount: 40, percent: 9.5 },
+        netSavings: { amount: -40, percent: -9.5 },
+        investment: { amount: 0, percent: null },
+        savingsRate: null,
+      }),
+    ).toBe("מול 1–4 בנובמבר");
+  });
 });
 
 describe("sparklinePath", () => {

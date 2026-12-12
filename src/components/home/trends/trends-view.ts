@@ -14,7 +14,7 @@ import {
   formatSignedILS,
   formatSignedPercent,
 } from "@/components/reports/format";
-import { monthName } from "../month";
+import { comparedDaysLabel, monthName } from "../month";
 import type { SectionFigures } from "../outlook-view";
 import type { DeltaView } from "@/components/reports/parts";
 
@@ -158,11 +158,19 @@ export function comparisonCaption(comparison: HomeTrendComparison): string {
   }
 }
 
-/** What a change is measured against, in words ("מול …" is the chip's). */
+/**
+ * What a change is measured against, in words ("מול …" is the chip's): the
+ * days compared when the comparison stops at the data day, before today.
+ */
 export function comparisonLabel({
   basis,
   previousMonth,
-}: Pick<Extract<HomeTrendComparison, { state: "shown" }>, "basis" | "previousMonth">): string {
+  comparedThrough,
+}: Pick<
+  Extract<HomeTrendComparison, { state: "shown" }>,
+  "basis" | "previousMonth" | "comparedThrough"
+>): string {
+  if (comparedThrough !== undefined) return comparedDaysLabel(previousMonth, comparedThrough);
   const name = monthName(previousMonth);
   return basis === "month-to-date" ? `אותם ימים ב${name}` : name;
 }

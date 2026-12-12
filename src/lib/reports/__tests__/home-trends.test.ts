@@ -7,6 +7,7 @@ import {
   type HomeTrendRow,
 } from "../home-trends";
 import type { AccountHistoryStart, RollupCategory } from "@/lib/analytics";
+import type { SyncDay } from "@/lib/calendar";
 
 // Invented taxonomy: one expense group with two leaves, an expense root leaf,
 // an income leaf and an investment leaf.
@@ -47,17 +48,22 @@ type Month = { year: number; month: number };
 /** One credential whose history starts long before any fixture row. */
 const ALL_HISTORY: AccountHistoryStart[] = [{ credentialId: "bank", earliest: "2000-01-01" }];
 
-/** The input for `selected` as of `today`: the rows the route would read for it. */
+/**
+ * The input for `selected` as of `today`: the rows the route would read for
+ * it. The last sync is today unless `syncDay` says otherwise.
+ */
 function input(
   selected: Month,
   today: string,
   rows: HomeTrendRow[],
   historyStarts: AccountHistoryStart[] = ALL_HISTORY,
+  syncDay: SyncDay | null = { israelDay: today },
 ): HomeTrendsInput {
   const { from, to } = homeTrendRange(selected, today);
   return {
     month: selected,
     today,
+    syncDay,
     rows: rows.filter((r) => r.date >= from && r.date <= to),
     categories,
     historyStarts,
@@ -409,5 +415,100 @@ describe("buildHomeTrends — quiet categories", () => {
       input({ year: 2026, month: 3 }, "2026-04-02", rows),
     );
     expect(marchQuiet.map((q) => q.categoryId)).toEqual(["transport"]);
+  });
+});
+
+describe("buildHomeTrends — a running month compared through the data day (#415)", () => {
+  // The ticket's example: the last sync on 4 December, today the 14th.
+  const DECEMBER = { year: 2026, month: 12 };
+  const NOVEMBER = { year: 2026, month: 11 };
+  const TODAY = "2026-12-14";
+  const SYNCED_4TH: SyncDay = { israelDay: "2026-12-04" };
+  const rows = [
+    row("2026-11-02", "grocery", -300),
+    row("2026-11-04", "dining", -120),
+    row("2026-11-07", "transport", -1230),
+    row("2026-11-09", "salary", 9400),
+    row("2026-12-02", "grocery", -400),
+    row("2026-12-04", "dining", -60),
+  ];
+  const trendsOf = (extra: HomeTrendRow[] = [], syncDay: SyncDay | null = SYNCED_4TH) =>
+    buildHomeTrends(input(DECEMBER, TODAY, [...rows, ...extra], ALL_HISTORY, syncDay));
+
+  it("compares both months through the data day, naming the days compared", () => {
+    expect(trendsOf().comparison).toMatchObject({
+      state: "shown",
+      basis: "month-to-date",
+      comparedThrough: 4,
+      previousMonth: NOVEMBER,
+      // ₪460 against ₪420 over 1–4 November: about 10% more.
+      expenses: { amount: 40, percent: expect.closeTo(9.52, 2) },
+      // Neither month has income in those days: no change to judge.
+      income: { amount: 0, percent: null },
+      netSavings: { amount: -40, percent: expect.closeTo(-9.52, 2) },
+      savingsRate: null,
+    });
+  });
+
+  it("compares each category over the same days", () => {
+    const food = trendsOf().categories.rows.find((r) => r.categoryId === "food");
+    expect(food?.change).toEqual({
+      previous: 420,
+      previousWhole: 420,
+      amount: 40,
+      percent: expect.closeTo(9.52, 2),
+    });
+  });
+
+  it("counts a row after the data day in the month's figures but compares it with nothing", () => {
+    // A fresher institution's row, dated after the oldest sync's day.
+    const {
+      totals,
+      comparison,
+      categories: list,
+    } = trendsOf([row("2026-12-08", "transport", -300)]);
+    expect(totals.expenses).toBe(760);
+    expect(comparison).toMatchObject({ expenses: { amount: 40 } });
+    const transport = list.rows.find((r) => r.categoryId === "transport");
+    expect(transport?.amount).toBe(300);
+    expect(transport?.change).toMatchObject({ previous: 0, amount: 0, previousWhole: 1230 });
+  });
+
+  it("is not held back by a credential whose history starts after the data day", () => {
+    const freshCard = [...ALL_HISTORY, { credentialId: "card", earliest: "2026-12-08" }];
+    const { comparison } = buildHomeTrends(input(DECEMBER, TODAY, rows, freshCard, SYNCED_4TH));
+    expect(comparison.state).toBe("shown");
+  });
+
+  it("keeps the calendar day for when the comparison shows", () => {
+    const early = buildHomeTrends(input(DECEMBER, "2026-12-06", rows, ALL_HISTORY, SYNCED_4TH));
+    expect(early.comparison).toEqual({ state: "early", visibleFromDay: 7 });
+  });
+
+  it("counts the quiet categories' threshold in data days", () => {
+    // Transport spent in November and nothing yet in December.
+    expect(trendsOf().quiet).toEqual([]);
+    const later = buildHomeTrends(
+      input(DECEMBER, "2026-12-16", rows, ALL_HISTORY, { israelDay: "2026-12-14" }),
+    );
+    expect(later.quiet.map((q) => q.categoryId)).toEqual(["transport"]);
+  });
+
+  it("names no days and compares through today when the sync is today", () => {
+    const { comparison } = trendsOf([], { israelDay: TODAY });
+    expect(comparison).toMatchObject({ expenses: { amount: -1190 } });
+    expect(JSON.stringify(comparison)).not.toContain("comparedThrough");
+  });
+
+  it("compares a month with no data day yet as before: through today", () => {
+    const asBefore = JSON.stringify(trendsOf([], { israelDay: TODAY }));
+    expect(JSON.stringify(trendsOf([], { israelDay: "2026-11-28" }))).toBe(asBefore);
+    expect(JSON.stringify(trendsOf([], null))).toBe(asBefore);
+  });
+
+  it("leaves a closed month's comparison whole, whatever the sync", () => {
+    const closed = (syncDay: SyncDay) =>
+      JSON.stringify(buildHomeTrends(input(NOVEMBER, TODAY, rows, ALL_HISTORY, syncDay)));
+    expect(closed(SYNCED_4TH)).toBe(closed({ israelDay: TODAY }));
   });
 });

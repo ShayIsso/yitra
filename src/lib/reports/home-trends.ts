@@ -25,6 +25,7 @@ import {
   isComparisonHistoryComplete,
   type AccountHistoryStart,
 } from "@/lib/analytics/history-coverage";
+import type { SyncDay } from "@/lib/calendar";
 import { buildTrendsReport, enumerateMonthRange, type TrendsReport } from "./trends";
 
 const HOME_TREND_MONTHS = 12;
@@ -39,6 +40,8 @@ export type HomeTrendsInput = {
   month: InsightMonth;
   /** YYYY-MM-DD, the home calendar day. */
   today: string;
+  /** The oldest successful sync's day (`getOldestSuccessfulSyncDay`): the month's data day comes from it. */
+  syncDay: SyncDay | null;
   /** Every row in {@link homeTrendRange} for `month` and `today`. */
   rows: HomeTrendRow[];
   categories: RollupCategory[];
@@ -61,10 +64,17 @@ export type HomeTrendComparison =
   | {
       state: "shown";
       /**
-       * A month still running is compared through today against the month
-       * before through the same day; a closed month against the whole month.
+       * A month still running is compared through its data day against the
+       * month before through the same day; a closed month against the whole
+       * month.
        */
       basis: MonthToDateBasis;
+      /**
+       * The comparison stops at the data day, before today: it counts days 1
+       * through this one of the month before. Absent when it runs through
+       * today or the month is closed.
+       */
+      comparedThrough?: number;
       previousMonth: InsightMonth;
       income: MonthChange;
       expenses: MonthChange;
@@ -85,8 +95,10 @@ export type HomeTrendComparison =
 
 /**
  * A category against the month before. `previous` is over the same window as
- * the change (month-to-date for a running month); `previousWhole` is the whole
- * month before, which decides whether the category is new.
+ * the change (month-to-date for a running month, through its data day, so the
+ * change leaves out a row after it that the category's amount counts);
+ * `previousWhole` is the whole month before, which decides whether the
+ * category is new.
  */
 export type CategoryChange = MonthChange & { previous: number; previousWhole: number };
 
@@ -201,31 +213,32 @@ function rowsByMonth(rows: readonly HomeTrendRow[]): (m: InsightMonth) => HomeTr
   return (m) => byIndex.get(monthIndex(m)) ?? [];
 }
 
-function isComparable(input: HomeTrendsInput): boolean {
-  const { to } = monthDateRange(input.month.year, input.month.month);
+/** History must cover both months only through the last day the comparison counts. */
+function isComparable(input: HomeTrendsInput, window: MonthToDateWindow<HomeTrendRow>): boolean {
   return isComparisonHistoryComplete(
     previousMonth(input.month),
     input.month,
     input.historyStarts,
-    input.today < to ? input.today : to,
+    window.through,
   );
 }
 
 function monthOverMonth(
   input: HomeTrendsInput,
   window: MonthToDateWindow<HomeTrendRow>,
-  current: HomeTrendTotals,
   previousMonthHasRows: boolean,
 ): HomeTrendComparison {
   if (!isMonthOverMonthChangeVisible(input.month, input.today)) {
     return { state: "early", visibleFromDay: MONTH_OVER_MONTH_VISIBLE_FROM_DAY };
   }
   if (!previousMonthHasRows) return { state: "no-history" };
-  if (!isComparable(input)) return { state: "incomplete-history" };
+  if (!isComparable(input, window)) return { state: "incomplete-history" };
+  const current = summaryTotals(window.month);
   const previous = summaryTotals(window.previous);
   return {
     state: "shown",
     basis: window.basis,
+    ...(window.comparedThrough === undefined ? {} : { comparedThrough: window.comparedThrough }),
     previousMonth: previousMonth(input.month),
     income: monthChange(current.income, previous.income),
     expenses: monthChange(current.expenses, previous.expenses),
@@ -263,17 +276,21 @@ function seriesById(trend: TrendsReport): Map<string, (number | null)[]> {
   return byId;
 }
 
+/**
+ * `nodes` is the month's spend through today; `compared` the comparison's
+ * spend on both sides, or null while the comparison is not shown.
+ */
 function rankCategories(
   trend: TrendsReport,
-  spend: { month: CategorySpendingNode[]; previous: CategorySpendingNode[] },
-  compared: boolean,
+  nodes: CategorySpendingNode[],
+  compared: { month: CategorySpendingNode[]; previous: CategorySpendingNode[] } | null,
   previousWhole: () => CategorySpendingNode[],
 ) {
-  const nodes = spend.month;
   const total = toAgorot(nodes.reduce((sum, n) => sum + n.amount, 0));
   const series = seriesById(trend);
-  const previous = compared ? amountsById(spend.previous) : null;
-  const whole = compared ? amountsById(previousWhole()) : null;
+  const current = compared && amountsById(compared.month);
+  const previous = compared && amountsById(compared.previous);
+  const whole = compared && amountsById(previousWhole());
 
   const trendOf = (n: CategorySpendingNode | Omit<CategorySpendingNode, "children">) => {
     const amount = toAgorot(n.amount);
@@ -287,11 +304,11 @@ function rankCategories(
       share: total > 0 ? amount / total : 0,
       series: series.get(n.categoryId) ?? trend.months.map(() => null),
       change:
-        previous && whole
+        current && previous && whole
           ? {
               previous: before,
               previousWhole: whole.get(n.categoryId) ?? 0,
-              ...monthChange(amount, before),
+              ...monthChange(toAgorot(current.get(n.categoryId) ?? 0), before),
             }
           : null,
     };
@@ -304,13 +321,19 @@ function rankCategories(
   return { total, rows };
 }
 
+/**
+ * Their threshold counts data days (#415): until the data reaches it, a month
+ * has had too few known days to call a category quiet. Which categories spent
+ * is the month's spend through today, a row after the data day included.
+ */
 function quietCategories(
   input: HomeTrendsInput,
+  window: MonthToDateWindow<HomeTrendRow>,
   comparison: HomeTrendComparison,
   spent: CategorySpendingNode[],
   previousWhole: () => CategorySpendingNode[],
 ): QuietCategory[] {
-  if (!areQuietCategoriesVisible(input.month, input.today)) return [];
+  if (!areQuietCategoriesVisible(input.month, window.through)) return [];
   if (comparison.state === "incomplete-history" || comparison.state === "no-history") return [];
   const spentIds = new Set(spent.map((n) => n.categoryId));
   return previousWhole()
@@ -333,8 +356,9 @@ function quietCategories(
  * under the spend floor without flagged settlement lumps, and the day-of-month
  * gating is the insight rules'. The running month counts its rows through
  * today wherever it appears ({@link countedThroughToday}), so its point is the
- * same whichever month is selected. The caller must not ask for a month that
- * has not started.
+ * same whichever month is selected; its comparison with the month before runs
+ * only through its data day ({@link monthToDateWindow}, #415). The caller must
+ * not ask for a month that has not started.
  */
 export function buildHomeTrends(input: HomeTrendsInput): HomeTrends {
   const { month, today, categories } = input;
@@ -354,10 +378,20 @@ export function buildHomeTrends(input: HomeTrendsInput): HomeTrends {
   const totals = totalsOf(trend.months[selectedIndex]);
 
   const previousRows = rowsOf(previousMonth(month));
-  const window = monthToDateWindow(month, today, { month: rowsOf(month), previous: previousRows });
+  const window = monthToDateWindow(
+    month,
+    today,
+    { month: rowsOf(month), previous: previousRows },
+    input.syncDay,
+  );
   if (window === null) throw new RangeError("home trends: the month has not started");
-  const comparison = monthOverMonth(input, window, totals, previousRows.length > 0);
+  const comparison = monthOverMonth(input, window, previousRows.length > 0);
   const spend = windowCategorySpend(window, categories);
+  // The month's own spend: the comparison's unless it stops at the data day.
+  const spent =
+    window.comparedThrough === undefined
+      ? spend.month
+      : rollUpCategorySpend(countedThroughToday(month, today, rowsOf(month)), categories);
   // The whole month before: the comparison's own when it compares whole months.
   let whole: CategorySpendingNode[] | null = window.basis === "whole-month" ? spend.previous : null;
   const previousWhole = () => (whole ??= rollUpCategorySpend(previousRows, categories));
@@ -369,7 +403,12 @@ export function buildHomeTrends(input: HomeTrendsInput): HomeTrends {
     selectedIndex,
     totals,
     comparison,
-    categories: rankCategories(trend, spend, comparison.state === "shown", previousWhole),
-    quiet: quietCategories(input, comparison, spend.month, previousWhole),
+    categories: rankCategories(
+      trend,
+      spent,
+      comparison.state === "shown" ? spend : null,
+      previousWhole,
+    ),
+    quiet: quietCategories(input, window, comparison, spent, previousWhole),
   };
 }

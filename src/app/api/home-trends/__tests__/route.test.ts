@@ -9,6 +9,7 @@ vi.mock("@/lib/analytics", async (importOriginal) => ({
 vi.mock("@/lib/budgets", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/budgets")>()),
   getAccountHistoryStarts: vi.fn(async () => []),
+  getOldestSuccessfulSyncDay: vi.fn(async () => null),
 }));
 
 vi.mock("@/lib/reports", async (importOriginal) => {
@@ -17,7 +18,7 @@ vi.mock("@/lib/reports", async (importOriginal) => {
 });
 
 import { getRollupCategories, getTransactionDetailsBetween } from "@/lib/analytics";
-import { getAccountHistoryStarts } from "@/lib/budgets";
+import { getAccountHistoryStarts, getOldestSuccessfulSyncDay } from "@/lib/budgets";
 import { buildHomeTrends } from "@/lib/reports";
 import { GET } from "../route";
 
@@ -30,6 +31,7 @@ describe("GET /api/home-trends", () => {
     vi.mocked(getTransactionDetailsBetween).mockClear();
     vi.mocked(getRollupCategories).mockClear();
     vi.mocked(getAccountHistoryStarts).mockClear();
+    vi.mocked(getOldestSuccessfulSyncDay).mockClear();
   });
 
   afterEach(() => {
@@ -51,10 +53,21 @@ describe("GET /api/home-trends", () => {
     expect(getTransactionDetailsBetween).toHaveBeenCalledWith("2025-07-01", "2026-06-30");
     expect(getRollupCategories).toHaveBeenCalledTimes(1);
     expect(getAccountHistoryStarts).toHaveBeenCalledTimes(1);
+    expect(getOldestSuccessfulSyncDay).toHaveBeenCalledTimes(1);
     const body = await res.json();
     expect(body.months).toHaveLength(12);
     // July 2025 … June 2026: February is the eighth month.
     expect(body.selectedIndex).toBe(7);
+  });
+
+  it("compares the month through the day the oldest sync reaches, read once", async () => {
+    vi.setSystemTime(new Date("2026-12-14T09:00:00Z"));
+    vi.mocked(getOldestSuccessfulSyncDay).mockResolvedValueOnce({ israelDay: "2026-12-04" });
+    await get("?year=2026&month=12");
+    expect(getOldestSuccessfulSyncDay).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(buildHomeTrends).mock.calls[0][0].syncDay).toEqual({
+      israelDay: "2026-12-04",
+    });
   });
 
   it("ends the window at an older month itself", async () => {

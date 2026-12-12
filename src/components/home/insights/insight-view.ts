@@ -1,6 +1,13 @@
-import type { CardDebitFact, Insight, InsightMonth } from "@/lib/analytics/insights";
+import {
+  monthPosition,
+  previousMonth,
+  type CardDebitFact,
+  type Insight,
+  type InsightMonth,
+} from "@/lib/analytics/insights";
 import { transactionsHref } from "@/lib/transactions/view-params";
 import { monthKey } from "@/components/reports/format";
+import { comparedDaysLabel } from "../month";
 
 /*
  * How the home insight cards present what `/api/insights` selected. The
@@ -35,6 +42,21 @@ export function insightHref(insight: Insight, month: InsightMonth): string | nul
     case "recap":
       return null;
   }
+}
+
+/**
+ * What a category jump is measured against: the same days of last month while
+ * the month runs, the days compared when that stops at the data day before
+ * today, last month whole once the month has closed.
+ */
+export function categoryJumpEyebrow(
+  insight: Extract<Insight, { kind: "category-jump" }>,
+  month: InsightMonth,
+  today: string,
+): string {
+  if (monthPosition(month, today).phase !== "current") return "עלייה מול החודש שעבר";
+  if (insight.comparedThrough === undefined) return "עלייה מול אותם ימים בחודש שעבר";
+  return `עלייה מול ${comparedDaysLabel(previousMonth(month), insight.comparedThrough)}`;
 }
 
 /** Coral is attention only (ADR-0015): of the insight cards, only budgets over or at risk. */

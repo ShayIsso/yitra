@@ -168,6 +168,17 @@ describe("selectInsights", () => {
       });
     });
 
+    it("names the days compared when the comparison stops at the data day, and none otherwise", () => {
+      const jumpOf = (f: InsightFacts) => selectInsights(f).find((i) => i.kind === "category-jump");
+      expect(jumpOf(facts({ categoryChanges: changes, comparedThrough: 4 }))).toMatchObject({
+        categoryId: "c4",
+        comparedThrough: 4,
+      });
+      expect(JSON.stringify(jumpOf(facts({ categoryChanges: changes })))).not.toContain(
+        "comparedThrough",
+      );
+    });
+
     it("ignores rises under ₪100 and categories with no spend last month", () => {
       const insights = selectInsights(facts({ categoryChanges: [changes[2], changes[3]] }));
       expect(insights).toEqual([]);
