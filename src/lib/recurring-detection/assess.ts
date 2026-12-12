@@ -4,8 +4,11 @@ import {
   detectMissedPayments,
   detectNewlyDetected,
   detectPriceChanges,
+  dormantIn,
+  missedPaymentsIn,
+  priceChangesIn,
 } from "./anomalies";
-import { projectSeries, type SeriesProjection } from "./project";
+import { projectSeriesFrom, seriesEvidence, type SeriesProjection } from "./project";
 import type { DetectionTransaction, PersistedRecurringPattern } from "./types";
 
 export type SeriesAssessment = {
@@ -28,7 +31,8 @@ export type SeriesAssessment = {
  * of `now` with silence measured up to `syncDay`. The subscriptions page
  * renders from it and the attention anomaly count folds it, so the two read
  * the same two days and one set of detector calls and can never disagree
- * (#376, #401).
+ * (#376, #401). The merchant index and the reversal view are built once and
+ * every verdict reads them, so the projections and the alerts share them (#414).
  */
 export function assessSeries(
   patterns: PersistedRecurringPattern[],
@@ -37,14 +41,16 @@ export function assessSeries(
   syncDay: SyncDay | null,
 ): SeriesAssessment {
   const today = israelDayAtUtcMidnight(now);
+  const evidence = seriesEvidence(recentTxns, today);
+  const projections = projectSeriesFrom(patterns, evidence, syncDay);
   return {
     today,
     syncDay,
-    projections: projectSeries(patterns, recentTxns, today, syncDay),
+    projections,
     alerts: {
-      priceChanges: detectPriceChanges(patterns, recentTxns, today),
-      missedPayments: detectMissedPayments(patterns, recentTxns, today, syncDay),
-      dormant: detectDormant(patterns, recentTxns, today, syncDay),
+      priceChanges: priceChangesIn(patterns, evidence),
+      missedPayments: missedPaymentsIn(patterns, projections),
+      dormant: dormantIn(patterns, projections, syncDay),
       newlyDetected: detectNewlyDetected(patterns, recentTxns),
     },
   };
