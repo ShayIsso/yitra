@@ -431,7 +431,7 @@ describe("projectedOverLine (#378)", () => {
 
   it("says the figure leaves out spending to come, and where this month's pace lands it", () => {
     expect(projectedOverLine(active(projectedOver), NOV)).toEqual({
-      excludes: "לא כולל הוצאות שעוד יבואו",
+      excludes: "לא כולל הוצאות שוטפות שעוד יבואו",
       basis: "בקצב הזה",
       amount: 1200,
       words: "מעל היעד",
