@@ -91,8 +91,12 @@ export type MonthOutlookInput = {
    * The recurring evidence `recurring` was judged on (`recurringDueThisMonth`'s
    * `transactions`). Reversals are judged on it, as of today and as of the
    * data day, so the hero pairs exactly as the due rule and recurring
-   * detection do (#412, #353). No figure reads it. Absent: the month's counted
-   * rows pair alone.
+   * detection do (#412, #353). No figure reads it.
+   *
+   * The store always passes it. Only unit tests omit it, and then the month's
+   * counted rows pair alone: no month before and no flagged lump, the reading
+   * #412 replaced. It stays optional because the outlook suites build their
+   * inputs in several local helpers, not one.
    */
   reversalEvidence?: readonly DetectionTransaction[];
   recurring: OutlookRecurringCharge[];

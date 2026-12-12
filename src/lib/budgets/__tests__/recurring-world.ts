@@ -352,6 +352,29 @@ export const refundBesideSettlementLump: RecurringWorld = {
 };
 
 /**
+ * #412: the same lump in March, beside another merchant's smaller charge, so
+ * a reader that left the lump out of its pairing would name that charge the
+ * month's biggest expense.
+ */
+export const settlementLumpBesideAnotherCharge: RecurringWorld = {
+  month: { year: 2026, month: 3 },
+  today: "2026-03-14",
+  now: new Date("2026-03-14T09:00:00Z"),
+  patterns: [series("Invented Stream")],
+  rows: [
+    debit("Invented Stream", "2026-01-04", 40, SHARED_CATEGORY),
+    debit("Invented Stream", "2026-02-04", 40, SHARED_CATEGORY),
+    debit("Invented Stream", "2026-03-04", 40, SHARED_CATEGORY),
+    debit("Invented Card Bill", "2026-03-05", 40, {
+      ...SHARED_CATEGORY,
+      reconciliationRole: "settlement_lump",
+    }),
+    debit("Invented Bakery", "2026-03-06", 25),
+    { ...debit("Invented Bank Reversal", "2026-03-08", -40, SHARED_CATEGORY), id: "bank reversal" },
+  ],
+};
+
+/**
  * #412's accepted consequence, the shortest chain that reaches a month reader
  * holding the month before (the biggest-expense insight): five refunds, each
  * of its own merchant's purchase seven days earlier, the first purchase on
@@ -520,4 +543,5 @@ export const WORLDS = {
   refundBesideSeriesCharge,
   refundAcrossMonthBoundary,
   refundBesideSettlementLump,
+  settlementLumpBesideAnotherCharge,
 };

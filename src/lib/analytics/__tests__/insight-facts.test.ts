@@ -476,13 +476,14 @@ describe("buildInsightFacts", () => {
         expect(facts.recap).toMatchObject({ expenses: 800 });
       });
 
-      it("ignores a settlement lump among the margin rows", () => {
+      it("pairs a settlement lump among the margin rows, as recurring detection does (#412)", () => {
         const charge = row("2026-03-28", -4000, "car");
+        const kept = row("2026-03-14", -800, "super");
         const facts = closedMarch(
-          [charge],
+          [charge, kept],
           [row("2026-04-02", 4000, "car", { reconciliationRole: "settlement_lump" })],
         );
-        expect(facts.biggestExpense).toMatchObject({ transactionId: charge.id });
+        expect(facts.biggestExpense).toMatchObject({ transactionId: kept.id, amount: 800 });
       });
     });
 
@@ -719,13 +720,13 @@ describe("buildInsightFacts", () => {
       ).toMatchObject({ date: "2026-03-31", amount: 2400 });
     });
 
-    it("ignores a settlement lump among the next month's first days", () => {
+    it("pairs a settlement lump among the next month's first days, as recurring detection does (#412)", () => {
       expect(
         day(
           [row("2026-03-31", -2400, "car"), row("2026-03-20", -700, "super")],
           [row("2026-04-02", 2400, "car", { reconciliationRole: "settlement_lump" })],
         ),
-      ).toMatchObject({ date: "2026-03-31", amount: 2400 });
+      ).toMatchObject({ date: "2026-03-20", amount: 700 });
     });
 
     it("nets a credit of another amount on its own day, the charge standing", () => {
@@ -820,14 +821,14 @@ describe("buildInsightFacts", () => {
         ).toMatchObject({ date: "2026-03-20", amount: 700 });
       });
 
-      it("ignores a settlement lump among the month before's rows", () => {
+      it("pairs a settlement lump among the month before's rows, as recurring detection does (#412)", () => {
         expect(
           day(
             march(),
             [],
             [row("2026-02-27", -2400, "car", { reconciliationRole: "settlement_lump" })],
           ),
-        ).toMatchObject({ date: "2026-03-20", amount: 700 });
+        ).toMatchObject({ date: "2026-03-02", amount: 900 });
       });
     });
   });

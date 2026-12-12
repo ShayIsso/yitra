@@ -27,6 +27,7 @@ import {
   refundBesideSettlementLump,
   refundChainPastTheMonthBefore,
   series,
+  settlementLumpBesideAnotherCharge,
   successfulSyncStoreOf,
   type RecurringWorld,
 } from "@/lib/budgets/__tests__/recurring-world";
@@ -451,6 +452,20 @@ describe("recurring still due this month, across the home surfaces", () => {
       return insights.find((i) => i.kind === "biggest-expense");
     }
 
+    /** The recap of `w`'s month, read on `nextMonthDay`, a day of the month after. */
+    async function recapCard(w: RecurringWorld, nextMonthDay: string) {
+      const [year, month] = nextMonthDay.split("-").map(Number);
+      world = { ...w, month: { year, month }, today: nextMonthDay };
+      world.now = new Date(`${nextMonthDay}T09:00:00Z`);
+      vi.setSystemTime(world.now);
+      const { insights } = (await (
+        await getInsights(
+          new Request(`http://localhost:3000/api/insights?year=${year}&month=${month}`),
+        )
+      ).json()) as { insights: Insight[] };
+      return insights.find((i) => i.kind === "recap");
+    }
+
     it.each([
       ["beside the series' charge", refundBesideSeriesCharge, "Invented Stream@2026-06-06"],
       ["across the month boundary", refundAcrossMonthBoundary, "Invented Stream@2026-12-02"],
@@ -470,30 +485,46 @@ describe("recurring still due this month, across the home surfaces", () => {
       },
     );
 
-    it("pairs a flagged settlement lump in the hero as the due rule and detection do", async () => {
-      const w = refundBesideSettlementLump;
-      const chargeId = "Invented Stream@2026-12-02";
-      expect(reversedAsOf(evidenceOf(w.rows), w.today).has(chargeId)).toBe(false);
+    it.each([
+      ["in December", refundBesideSettlementLump, "Invented Stream@2026-12-02", "2027-01-06"],
+      [
+        "beside another charge",
+        settlementLumpBesideAnotherCharge,
+        "Invented Stream@2026-03-04",
+        "2026-04-06",
+      ],
+    ])(
+      "%s: pairs a flagged settlement lump on every surface as detection does",
+      async (_, w, chargeId, nextMonthDay) => {
+        expect(reversedAsOf(evidenceOf(w.rows), w.today).has(chargeId)).toBe(false);
 
-      const { outlook, insight, thisMonth, later } = await surfaces(w);
-      for (const figure of [outlook, insight, thisMonth]) {
-        expect(figure).toEqual({ ids: [], count: 0, total: 0, late: [] });
-      }
-      expect(later).toEqual(["series-Invented Stream"]);
-      expect(await subscriptionsPage(w)).toMatchObject({ missed: [], dormant: [] });
+        const { outlook, insight, thisMonth, later } = await surfaces(w);
+        for (const figure of [outlook, insight, thisMonth]) {
+          expect(figure).toEqual({ ids: [], count: 0, total: 0, late: [] });
+        }
+        expect(later).toEqual(["series-Invented Stream"]);
+        expect(await subscriptionsPage(w)).toMatchObject({ missed: [], dormant: [] });
 
-      const hero = (world: RecurringWorld) =>
-        getMonthOutlookWithStore(
-          world.month,
-          { today: world.today, now: world.now },
-          outlookStore(world),
-        );
-      const creditPairingNothing = {
-        ...w,
-        rows: w.rows.map((r) => (r.id === "bank reversal" ? { ...r, categoryId: "cat-other" } : r)),
-      };
-      expect(await hero(w)).toEqual(await hero(creditPairingNothing));
-    });
+        const hero = (world: RecurringWorld) =>
+          getMonthOutlookWithStore(
+            world.month,
+            { today: world.today, now: world.now },
+            outlookStore(world),
+          );
+        const creditPairingNothing = {
+          ...w,
+          rows: w.rows.map((r) =>
+            r.id === "bank reversal" ? { ...r, categoryId: "cat-other" } : r,
+          ),
+        };
+        expect(await hero(w)).toEqual(await hero(creditPairingNothing));
+
+        expect(await biggestExpenseCard(w)).toMatchObject({ transactionId: chargeId });
+        expect(await recapCard(w, nextMonthDay)).toMatchObject({
+          mostExpensiveDay: { date: chargeId.split("@")[1], amount: 40 },
+        });
+      },
+    );
 
     it("accepted consequence: a chain of five refunds reaching back past the month before still reverses the series' charge in the biggest-expense read alone", async () => {
       const w = refundChainPastTheMonthBefore;
