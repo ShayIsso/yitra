@@ -7,6 +7,7 @@ import {
   REISSUED_CARD_KEPT_CHANGED,
   REISSUED_CARD_KEPT_NOT_COUNTED,
   REISSUED_CARD_NO_TRANSFER_CATEGORY,
+  REISSUED_CARD_UNDO_WAITING,
   undoTransaction,
   type InboxStore,
   type InboxTransaction,
@@ -15,6 +16,7 @@ import {
 } from "../inbox-ops";
 import type { RejectedPair } from "../rejected-pairs";
 import type { ReissuedCardSide } from "../reissued-card";
+import type { CategoryType } from "../types";
 
 const TRANSFER_CATEGORY = "cat-transfer";
 const FURNITURE = "cat-furniture";
@@ -47,7 +49,10 @@ function pairRow(id: string, bankAccountId: string, overrides: Partial<InboxTran
 function storeOf(
   members: InboxTransaction[],
   sides: ReissuedCardSide[],
-  { transferCategory = true } = {},
+  {
+    transferCategory = true,
+    transferType = "transfer",
+  }: { transferCategory?: boolean; transferType?: CategoryType } = {},
 ) {
   const confirmed: TransferFlip[][] = [];
   const released: { txnIds: string[]; rejections: RejectedPair[] }[] = [];
@@ -73,7 +78,10 @@ function storeOf(
       transferCategory && name === "העברה פנימית" ? TRANSFER_CATEGORY : null,
     getRulesOrderedByPriority: async () => [],
     getReissuedCardSides: async (ids) => sides.filter((s) => ids.includes(s.id)),
-    getCategoryType: async (id) => CATEGORY_TYPES[id as keyof typeof CATEGORY_TYPES] ?? null,
+    getCategoryType: async (id) =>
+      id === TRANSFER_CATEGORY
+        ? transferType
+        : (CATEGORY_TYPES[id as keyof typeof CATEGORY_TYPES] ?? null),
   };
   return { store, confirmed, released, recorded, categoryWrites };
 }
@@ -233,6 +241,16 @@ describe("an approval that would leave a total wrong is refused, writing nothing
     expect(confirmed).toEqual([]);
   });
 
+  it("when the internal-transfer category was re-typed, so the flip would not take the duplicate out", async () => {
+    const { store, confirmed } = storeOf([oldCard, newCard], sides, { transferType: "expense" });
+
+    expect(await approveGroup("pair", store)).toEqual({
+      error: REISSUED_CARD_NO_TRANSFER_CATEGORY,
+      refused: true,
+    });
+    expect(confirmed).toEqual([]);
+  });
+
   it("goes through when only the duplicate does not count", async () => {
     const { store, confirmed } = storeOf(
       [{ ...oldCard, categoryId: IGNORED, categorySource: "user" }, newCard],
@@ -268,6 +286,19 @@ describe("a re-issued card pair left with one row", () => {
     const { store, categoryWrites } = storeOf(lone, [side("old", "card-old")]);
 
     expect(await rejectGroup("pair", store)).toEqual({});
+    expect(categoryWrites).toEqual([]);
+  });
+});
+
+describe("undoing a row a sync has since taken into a waiting pair", () => {
+  it("is refused, writing nothing: a waiting pair is answered in the inbox", async () => {
+    const { store, recorded, categoryWrites } = storeOf([oldCard, newCard], []);
+
+    expect(await undoTransaction("old", [oldCard, newCard], store)).toEqual({
+      error: REISSUED_CARD_UNDO_WAITING,
+    });
+
+    expect(recorded).toEqual([]);
     expect(categoryWrites).toEqual([]);
   });
 });

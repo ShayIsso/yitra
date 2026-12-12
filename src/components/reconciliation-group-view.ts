@@ -143,7 +143,7 @@ export function maskedAccount(accountNumber: string): string {
 export function reissuedCardConsequence(view: { kept: PendingMember; duplicate: PendingMember }) {
   const kept = cardEnding(view.kept.accountNumber);
   const duplicate = cardEnding(view.duplicate.accountNumber);
-  return `אותו תשלום נרשם פעמיים, בכרטיס ${duplicate} ובכרטיס ${kept}. אישור ישאיר אותו בכרטיס ${kept}, והרישום בכרטיס ${duplicate} יסומן כהעברה פנימית ולא ייספר בהוצאות.`;
+  return `אותו תשלום נרשם פעמיים, בכרטיס ${duplicate} ובכרטיס ${kept}. אישור ישאיר אותו בכרטיס ${kept}, והרישום בכרטיס ${duplicate} יסומן כהעברה פנימית ולא ייספר בסיכומים.`;
 }
 
 /**

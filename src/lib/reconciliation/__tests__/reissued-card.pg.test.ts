@@ -20,6 +20,7 @@ import {
   REISSUED_CARD_INCOMPLETE,
   REISSUED_CARD_KEPT_NOT_COUNTED,
   REISSUED_CARD_NO_TRANSFER_CATEGORY,
+  REISSUED_CARD_UNDO_WAITING,
   undoTransaction,
 } from "../inbox-ops";
 import { drizzleInboxStore, getPendingInboxRows } from "../inbox-store";
@@ -444,6 +445,49 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
       expect(await novemberFigures()).toEqual(before);
     });
 
+    it("is refused when the internal-transfer category is no longer a transfer type", async () => {
+      const { oldRow, newRow, groupId } = await seedWithKept(() => ({ categoryId: furnitureId }));
+      await db
+        .update(schema.categories)
+        .set({ type: "expense" })
+        .where(eq(schema.categories.id, transferId));
+      const before = await novemberFigures();
+
+      expect(await approveGroup(groupId, drizzleInboxStore)).toEqual({
+        error: REISSUED_CARD_NO_TRANSFER_CATEGORY,
+        refused: true,
+      });
+
+      expect(await novemberFigures()).toEqual(before);
+      await expectStillQueued(oldRow, newRow);
+    });
+
+    it("frees and records nothing when the duplicate left the group before the confirm's flip", async () => {
+      const { oldRow, newRow, groupId } = await seedWithKept(() => ({ categoryId: furnitureId }));
+      await drizzleInboxStore.clearRows([oldRow]);
+
+      await drizzleInboxStore.confirmGroup(
+        groupId,
+        new Date(),
+        [
+          {
+            txnId: oldRow,
+            categoryId: transferId,
+            categorySource: "user",
+            keepUserCategory: false,
+          },
+        ],
+        { txnIds: [newRow], rejections: [[newRow, oldRow]] },
+      );
+
+      expect(await reconciliationOf(newRow)).toMatchObject({
+        group: groupId,
+        role: "reissued_card_pair",
+      });
+      expect(await categoryOf(oldRow)).toBe(furnitureId);
+      expect(await db.select().from(schema.reconciliationRejections)).toEqual([]);
+    });
+
     it("is refused when there is no internal-transfer category to flip the duplicate to", async () => {
       const { oldRow, newRow, groupId } = await seedWithKept(() => ({ categoryId: furnitureId }));
       await db.delete(schema.categories).where(eq(schema.categories.id, transferId));
@@ -623,6 +667,9 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
       expect((await drizzleInboxStore.getGroupMembers(pairGroup)).map((m) => m.id)).toEqual([
         newRow,
       ]);
+      expect((await getPendingInboxRows()).map((r) => [r.id, r.reissuedCardKept])).toEqual([
+        [newRow, null],
+      ]);
       const before = await novemberFigures();
 
       expect(await approveGroup(pairGroup, drizzleInboxStore)).toEqual({
@@ -636,6 +683,24 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
         group: null,
         categoryId: furnitureId,
       });
+      expect(await novemberFigures()).toEqual(before);
+    });
+
+    it("refuses an undo the sheet offered for the bill's detail once a sync took it into a waiting pair", async () => {
+      const { oldRow, newRow, lump, settlement } = await settleTheOldRowFirst(autoSettledBill());
+      await sync();
+      const before = await novemberFigures();
+      // As the undo action does: the row's group as it stands now.
+      const groupId = (await reconciliationOf(oldRow)).group!;
+      const members = await drizzleInboxStore.getGroupMembers(groupId);
+
+      expect(await undoTransaction(oldRow, members, drizzleInboxStore)).toEqual({
+        error: REISSUED_CARD_UNDO_WAITING,
+      });
+
+      expect(await pendingIds()).toEqual([oldRow, newRow].sort());
+      expect(await db.select().from(schema.reconciliationRejections)).toEqual([]);
+      expect(await reconciliationOf(lump)).toEqual(settlement);
       expect(await novemberFigures()).toEqual(before);
     });
 

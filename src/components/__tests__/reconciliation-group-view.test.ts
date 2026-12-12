@@ -181,9 +181,9 @@ describe("a re-issued card pair, as the inbox presents it", () => {
     expect(reconciliationGroupView([newCard, oldCard])).toEqual(expected);
   });
 
-  it("says which card keeps the charge and which copy leaves the expenses", () => {
+  it("says which card keeps the charge and which copy leaves the totals", () => {
     expect(reissuedCardConsequence({ kept: newCard, duplicate: oldCard })).toBe(
-      "אותו תשלום נרשם פעמיים, בכרטיס 0001 ובכרטיס 0002. אישור ישאיר אותו בכרטיס 0002, והרישום בכרטיס 0001 יסומן כהעברה פנימית ולא ייספר בהוצאות.",
+      "אותו תשלום נרשם פעמיים, בכרטיס 0001 ובכרטיס 0002. אישור ישאיר אותו בכרטיס 0002, והרישום בכרטיס 0001 יסומן כהעברה פנימית ולא ייספר בסיכומים.",
     );
   });
 

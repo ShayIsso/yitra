@@ -87,7 +87,10 @@ async function readReissuedCardSides(txnIds: string[]): Promise<ReissuedCardSide
     .where(inArray(transactions.id, txnIds));
 }
 
-async function reissuedCardKeptIds(rows: { id: string; groupId: string }[]): Promise<Set<string>> {
+/** Kept (true) or duplicate (false) per row; a pair that has lost a row has neither. */
+async function reissuedCardKeptIds(
+  rows: { id: string; groupId: string }[],
+): Promise<Map<string, boolean>> {
   const sides = await readReissuedCardSides(rows.map((r) => r.id));
   const groupOf = new Map(rows.map((r) => [r.id, r.groupId]));
   const byGroup = new Map<string, ReissuedCardSide[]>();
@@ -95,9 +98,11 @@ async function reissuedCardKeptIds(rows: { id: string; groupId: string }[]): Pro
     const groupId = groupOf.get(side.id)!;
     byGroup.set(groupId, [...(byGroup.get(groupId) ?? []), side]);
   }
-  const kept = new Set<string>();
+  const kept = new Map<string, boolean>();
   for (const pair of byGroup.values()) {
-    if (pair.length === 2) kept.add(keptReissuedCardSide(pair[0], pair[1]).id);
+    if (pair.length !== 2) continue;
+    const keptId = keptReissuedCardSide(pair[0], pair[1]).id;
+    for (const side of pair) kept.set(side.id, side.id === keptId);
   }
   return kept;
 }
@@ -163,7 +168,7 @@ export async function getPendingInboxRows(): Promise<InboxRow[]> {
     reconciliationConfidence: Number(r.reconciliationConfidence),
     reconciliationConfirmedAt: r.reconciliationConfirmedAt,
     createdAt: r.createdAt,
-    reissuedCardKept: r.reconciliationRole === "reissued_card_pair" ? kept.has(r.id) : null,
+    reissuedCardKept: kept.get(r.id) ?? null,
   }));
 }
 
@@ -294,7 +299,9 @@ export const drizzleInboxStore: InboxStore = {
         flippedIds.push(...flipped.map((f) => f.id));
       }
       if (flippedIds.length > 0) await supersedeOpenSuggestions(flippedIds, tx);
-      if (release && release.txnIds.length > 0) {
+      // Only with its flip: a duplicate cleared by id since approval read it
+      // was not flipped, so releasing would leave both rows counting.
+      if (release && release.txnIds.length > 0 && flippedIds.length > 0) {
         await recordRejections(tx, release.rejections);
         await tx
           .update(transactions)

@@ -208,15 +208,24 @@ export const REISSUED_CARD_KEPT_CHANGED =
   "הכרטיס שהתשלום יישאר בו השתנה מאז שהעמוד נטען. בדקו שוב ואשרו מחדש.";
 
 export const REISSUED_CARD_KEPT_NOT_COUNTED =
-  "הרישום שיישאר אינו נספר בסיכומים, ולכן אישור היה מוציא את התשלום מהם לגמרי. סווגו את הרישום שיישאר ואשרו מחדש, או דחו את ההצעה אם כבר תיקנתם את הכפילות ידנית.";
+  "הרישום שיישאר אינו נספר בסיכומים, ולכן אי אפשר לאשר. סווגו אותו בעמוד התנועות ואשרו מחדש, או דחו את ההצעה אם כבר תיקנתם את הכפילות ידנית.";
 
 export const REISSUED_CARD_NO_TRANSFER_CATEGORY = `חסרה הקטגוריה "${TRANSFER_CATEGORY_NAME}", ולכן אי אפשר להוציא את הרישום הכפול מהסיכומים. הוסיפו אותה ואשרו מחדש.`;
+
+export const REISSUED_CARD_UNDO_WAITING =
+  "העסקה נמצאת עכשיו בהצעה ממתינה לתשלום שנרשם בשני כרטיסים. ענו עליה בעמוד ההתאמות.";
 
 export const REISSUED_CARD_INCOMPLETE =
   "אחד משני הרישומים כבר אינו בהצעה, ולכן אין מה לאשר. דחו אותה כדי להשאיר את הרישום כפי שהוא.";
 
 /** `refused`: the approval would leave a total wrong; `error` is the owner-facing reason. */
 export type ApproveResult = { error?: string; keptChanged?: true; refused?: true };
+
+/** The flip only takes the duplicate out of the totals if its target is still typed `transfer`. */
+async function hasTransferTypedCategory(store: InboxStore): Promise<boolean> {
+  const id = await store.getCategoryIdByName(TRANSFER_CATEGORY_NAME);
+  return id !== null && (await store.getCategoryType(id)) === "transfer";
+}
 
 /**
  * Transfer and ignore rows are invisible to every total (CONTEXT.md "category
@@ -266,7 +275,7 @@ export async function approveGroup(
   if (keptTxnId !== undefined && kept.id !== keptTxnId) {
     return { error: REISSUED_CARD_KEPT_CHANGED, keptChanged: true };
   }
-  if ((await store.getCategoryIdByName(TRANSFER_CATEGORY_NAME)) === null) {
+  if (!(await hasTransferTypedCategory(store))) {
     return { error: REISSUED_CARD_NO_TRANSFER_CATEGORY, refused: true };
   }
   if (!(await countsInTotals(kept, store))) {
@@ -340,9 +349,8 @@ export async function rejectGroups(
 
 /**
  * Which rows an undo resets. Of a re-issued card pair only the row approval
- * flipped to an internal transfer: reconciliation wrote nothing to any other
- * (a pair confirmed without a flip, which approval refuses now but could make
- * before), so a rule reset could only drop an `ai`-categorized row.
+ * flipped to an internal transfer: reconciliation wrote nothing to any other,
+ * so a rule reset could only drop an `ai`-categorized row.
  */
 async function releasesOnUndo(
   group: InboxTransaction[],
@@ -362,10 +370,16 @@ export async function undoTransaction(
   if (!txn) return { error: "עסקה לא נמצאה" };
   if (!txn.reconciliationGroupId) return { error: "העסקה אינה חלק מקבוצת התאמה" };
 
-  const rules = await store.getRulesOrderedByPriority();
   const group = allGroupMembers.filter(
     (m) => m.reconciliationGroupId === txn.reconciliationGroupId,
   );
+  // A sync can take a confirmed card-bill detail into a pair after the sheet
+  // offered its undo; undoing the pair instead would record it as rejected,
+  // leaving the charge counted twice. A waiting pair is answered in the inbox.
+  if (isReissuedCardPair(group) && txn.reconciliationConfirmedAt === null) {
+    return { error: REISSUED_CARD_UNDO_WAITING };
+  }
+  const rules = await store.getRulesOrderedByPriority();
   const release = await releasesOnUndo(group, store);
 
   await store.clearRows([txnId], pairsToRecordOnUndo(txnId, group));
