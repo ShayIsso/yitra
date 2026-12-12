@@ -60,7 +60,7 @@ export function AccountsSection({ load }: { load: SectionLoad<AccountBalance[]> 
                   <li key={account.id} className={ROW}>
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="text-body truncate font-medium">{account.displayName}</span>
-                      <span className="text-caption text-muted-foreground mt-0.5 truncate">
+                      <span className="text-caption text-muted-foreground mt-0.5">
                         {bankLabel(account.bankType)} ·{" "}
                         <span dir="ltr" className="tabular-nums">
                           ****{account.accountNumber.slice(-4)}

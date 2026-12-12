@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   computeChargedDebit,
+  type CardDebitRow,
   projectAccountBalances,
   type NextDebitTransaction,
   type ReportedAccountBalance,
@@ -159,9 +160,9 @@ describe("projectAccountBalances — an institution added to the registry", () =
 });
 
 describe("a card bill charged on a day no sync covers (#419)", () => {
-  const BILL: NextDebitTransaction[] = [
-    { processedDate: "2026-12-06", chargedAmount: -1000 },
-    { processedDate: "2026-12-06", chargedAmount: -500 },
+  const BILL: CardDebitRow[] = [
+    { processedDate: "2026-12-06", chargedAmount: -1000, status: "completed" },
+    { processedDate: "2026-12-06", chargedAmount: -500, status: "completed" },
   ];
 
   it("claims the bill once its debit date has passed after the data day", () => {
@@ -182,10 +183,10 @@ describe("a card bill charged on a day no sync covers (#419)", () => {
   });
 
   it("picks the debit date with the largest bill and ignores one that credits money", () => {
-    const rows: NextDebitTransaction[] = [
-      { processedDate: "2026-12-04", chargedAmount: -200 },
-      { processedDate: "2026-12-06", chargedAmount: -700 },
-      { processedDate: "2026-12-08", chargedAmount: 900 },
+    const rows: CardDebitRow[] = [
+      { processedDate: "2026-12-04", chargedAmount: -200, status: "completed" },
+      { processedDate: "2026-12-06", chargedAmount: -700, status: "completed" },
+      { processedDate: "2026-12-08", chargedAmount: 900, status: "completed" },
     ];
     expect(computeChargedDebit(rows, "2026-12-09", "2026-12-02")).toEqual({
       date: "2026-12-06",
@@ -194,8 +195,8 @@ describe("a card bill charged on a day no sync covers (#419)", () => {
   });
 
   it("puts it beside the unchanged next-debit estimate on a card account only", () => {
-    const upcoming = new Map([
-      ["a1", [...BILL, { processedDate: "2027-01-06", chargedAmount: -300 }]],
+    const upcoming = new Map<string, CardDebitRow[]>([
+      ["a1", [...BILL, { processedDate: "2027-01-06", chargedAmount: -300, status: "pending" }]],
       ["a3", BILL],
     ]);
     const [card, bank] = projectAccountBalances(
@@ -222,5 +223,34 @@ describe("a card bill charged on a day no sync covers (#419)", () => {
     );
     expect(card).not.toHaveProperty("chargedDebit");
     expect(card.balance).toBe(0);
+  });
+
+  it("never takes a pending purchase for the bill, however large and late", () => {
+    const rows: CardDebitRow[] = [
+      ...BILL,
+      { processedDate: "2026-12-08", chargedAmount: -2000, status: "pending" },
+    ];
+    expect(computeChargedDebit(rows, "2026-12-09", "2026-12-02")).toEqual({
+      date: "2026-12-06",
+      amount: 1500,
+    });
+  });
+
+  it("claims no bill from a pending row alone in the window", () => {
+    const rows: CardDebitRow[] = [
+      { processedDate: "2026-12-08", chargedAmount: -2000, status: "pending" },
+    ];
+    expect(computeChargedDebit(rows, "2026-12-09", "2026-12-02")).toBeNull();
+  });
+
+  it("estimates the next debit from a future-dated pending row as before", () => {
+    const [card] = projectAccountBalances(
+      [account("a1", "max", null)],
+      new Map([["a1", [{ processedDate: "2026-12-16", chargedAmount: -250, status: "pending" }]]]),
+      "2026-12-09",
+      "2026-12-02",
+    );
+    expect(card).toMatchObject({ balance: -250, nextDebitDate: "2026-12-16" });
+    expect(card).not.toHaveProperty("chargedDebit");
   });
 });

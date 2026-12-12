@@ -134,10 +134,11 @@ export type AccountBalance = {
    */
   nextDebitDate?: string | null;
   /**
-   * Only set for a card account: the latest bill whose debit date has passed
-   * while the data does not cover that date (CONTEXT.md "data day"). It stays
-   * until a sync covers the date. Independent of `balance`/`nextDebitDate`,
-   * which keep describing the bill still to come.
+   * Only set for a card account: among the debit dates that have passed while
+   * the data does not cover them (CONTEXT.md "data day"), the one with the
+   * largest summed charge, from completed rows only. It stays until a sync
+   * covers the date. Independent of `balance`/`nextDebitDate`, which keep
+   * describing the bill still to come.
    */
   chargedDebit?: ChargedDebit | null;
 };
@@ -156,6 +157,13 @@ export type NextDebitTransaction = {
   processedDate: string;
   chargedAmount: number;
 };
+
+/**
+ * A card row as the balances read selects it. `status` matters only to
+ * {@link computeChargedDebit}: a pending row's `processedDate` is its purchase
+ * date, not a debit date, so only a completed row can evidence a bill.
+ */
+export type CardDebitRow = NextDebitTransaction & { status?: "completed" | "pending" };
 
 export type NextDebitEstimate = {
   estimate: number;
@@ -520,14 +528,14 @@ export function computeNextDebitEstimate(
  * data covers anything and no bill is claimed.
  */
 export function computeChargedDebit(
-  transactions: NextDebitTransaction[],
+  transactions: CardDebitRow[],
   today: string,
   syncDay: string | null,
 ): ChargedDebit | null {
   if (syncDay === null) return null;
   const sumsByDate = new Map<string, number>();
   for (const t of transactions) {
-    if (t.processedDate > syncDay && t.processedDate <= today) {
+    if (t.status === "completed" && t.processedDate > syncDay && t.processedDate <= today) {
       sumsByDate.set(t.processedDate, (sumsByDate.get(t.processedDate) ?? 0) + t.chargedAmount);
     }
   }
@@ -993,7 +1001,7 @@ function nextDebitAccountIds(accounts: readonly ReportedAccountBalance[]): Reado
 /** `upcomingByAccount` needs entries only for card-kind accounts. */
 export function projectAccountBalances(
   accounts: readonly ReportedAccountBalance[],
-  upcomingByAccount: ReadonlyMap<string, NextDebitTransaction[]>,
+  upcomingByAccount: ReadonlyMap<string, CardDebitRow[]>,
   today: string,
   syncDay: string | null = null,
 ): AccountBalance[] {
@@ -1060,13 +1068,14 @@ export async function getAccountBalances(
   // rows after the data day.
   const readFrom = dataDay !== null && dataDay < today ? dataDay : today;
 
-  const txByAccount = new Map<string, NextDebitTransaction[]>();
+  const txByAccount = new Map<string, CardDebitRow[]>();
   if (cardAccountIds.length > 0) {
     const txRows = await db
       .select({
         bankAccountId: transactions.bankAccountId,
         processedDate: transactions.processedDate,
         chargedAmount: transactions.chargedAmount,
+        status: transactions.status,
       })
       .from(transactions)
       .where(
@@ -1078,7 +1087,11 @@ export async function getAccountBalances(
 
     for (const t of txRows) {
       const list = txByAccount.get(t.bankAccountId) ?? [];
-      list.push({ processedDate: t.processedDate, chargedAmount: Number(t.chargedAmount) });
+      list.push({
+        processedDate: t.processedDate,
+        chargedAmount: Number(t.chargedAmount),
+        status: t.status,
+      });
       txByAccount.set(t.bankAccountId, list);
     }
   }
