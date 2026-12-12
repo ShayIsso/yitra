@@ -87,8 +87,11 @@ async function readReissuedCardSides(txnIds: string[]): Promise<ReissuedCardSide
     .where(inArray(transactions.id, txnIds));
 }
 
+/** Thrown inside `confirmGroup`'s transaction to write nothing. */
+class NothingFlipped extends Error {}
+
 /** Kept (true) or duplicate (false) per row; a pair that has lost a row has neither. */
-async function reissuedCardKeptIds(
+async function reissuedCardKeptMarks(
   rows: { id: string; groupId: string }[],
 ): Promise<Map<string, boolean>> {
   const sides = await readReissuedCardSides(rows.map((r) => r.id));
@@ -145,7 +148,7 @@ export async function getPendingInboxRows(): Promise<InboxRow[]> {
   const pending = rows.filter(
     (r) => r.reconciliationGroupId && r.reconciliationRole && r.reconciliationConfidence,
   );
-  const kept = await reissuedCardKeptIds(
+  const kept = await reissuedCardKeptMarks(
     pending
       .filter((r) => r.reconciliationRole === "reissued_card_pair")
       .map((r) => ({ id: r.id, groupId: r.reconciliationGroupId! })),
@@ -273,52 +276,57 @@ export const drizzleInboxStore: InboxStore = {
     flips: TransferFlip[],
     release?: GroupRelease,
   ): Promise<void> {
-    await db.transaction(async (tx) => {
-      await tx
-        .update(transactions)
-        .set({ reconciliationConfirmedAt: now })
-        .where(eq(transactions.reconciliationGroupId, groupId));
-      const flippedIds: string[] = [];
-      for (const flip of flips) {
-        const flipped = await tx
-          .update(transactions)
-          .set({ categoryId: flip.categoryId, categorySource: flip.categorySource })
-          .where(
-            and(
-              eq(transactions.id, flip.txnId),
-              eq(transactions.reconciliationGroupId, groupId),
-              flip.keepUserCategory
-                ? or(
-                    isNull(transactions.categorySource),
-                    notInArray(transactions.categorySource, ["user", "memory"]),
-                  )
-                : undefined,
-            ),
-          )
-          .returning({ id: transactions.id });
-        flippedIds.push(...flipped.map((f) => f.id));
-      }
-      if (flippedIds.length > 0) await supersedeOpenSuggestions(flippedIds, tx);
-      // Only with its flip: a duplicate cleared by id since approval read it
-      // was not flipped, so releasing would leave both rows counting.
-      if (release && release.txnIds.length > 0 && flippedIds.length > 0) {
-        await recordRejections(tx, release.rejections);
+    await db
+      .transaction(async (tx) => {
         await tx
           .update(transactions)
-          .set({
-            reconciliationGroupId: null,
-            reconciliationRole: null,
-            reconciliationConfidence: null,
-            reconciliationConfirmedAt: null,
-          })
-          .where(
-            and(
-              inArray(transactions.id, release.txnIds),
-              eq(transactions.reconciliationGroupId, groupId),
-            ),
-          );
-      }
-    });
+          .set({ reconciliationConfirmedAt: now })
+          .where(eq(transactions.reconciliationGroupId, groupId));
+        const flippedIds: string[] = [];
+        for (const flip of flips) {
+          const flipped = await tx
+            .update(transactions)
+            .set({ categoryId: flip.categoryId, categorySource: flip.categorySource })
+            .where(
+              and(
+                eq(transactions.id, flip.txnId),
+                eq(transactions.reconciliationGroupId, groupId),
+                flip.keepUserCategory
+                  ? or(
+                      isNull(transactions.categorySource),
+                      notInArray(transactions.categorySource, ["user", "memory"]),
+                    )
+                  : undefined,
+              ),
+            )
+            .returning({ id: transactions.id });
+          flippedIds.push(...flipped.map((f) => f.id));
+        }
+        // A duplicate cleared by id since approval read it was not flipped:
+        // confirming or releasing the rest would leave both rows counting.
+        if (release && flippedIds.length === 0) throw new NothingFlipped();
+        if (flippedIds.length > 0) await supersedeOpenSuggestions(flippedIds, tx);
+        if (release && release.txnIds.length > 0) {
+          await recordRejections(tx, release.rejections);
+          await tx
+            .update(transactions)
+            .set({
+              reconciliationGroupId: null,
+              reconciliationRole: null,
+              reconciliationConfidence: null,
+              reconciliationConfirmedAt: null,
+            })
+            .where(
+              and(
+                inArray(transactions.id, release.txnIds),
+                eq(transactions.reconciliationGroupId, groupId),
+              ),
+            );
+        }
+      })
+      .catch((err: unknown) => {
+        if (!(err instanceof NothingFlipped)) throw err;
+      });
   },
 
   async clearGroup(groupIds: string[], rejections: RejectedPair[] = []): Promise<void> {

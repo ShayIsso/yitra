@@ -462,7 +462,7 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
       await expectStillQueued(oldRow, newRow);
     });
 
-    it("frees and records nothing when the duplicate left the group before the confirm's flip", async () => {
+    it("confirms, frees and records nothing when the duplicate left the group before the confirm's flip", async () => {
       const { oldRow, newRow, groupId } = await seedWithKept(() => ({ categoryId: furnitureId }));
       await drizzleInboxStore.clearRows([oldRow]);
 
@@ -483,6 +483,7 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
       expect(await reconciliationOf(newRow)).toMatchObject({
         group: groupId,
         role: "reissued_card_pair",
+        confirmed: false,
       });
       expect(await categoryOf(oldRow)).toBe(furnitureId);
       expect(await db.select().from(schema.reconciliationRejections)).toEqual([]);

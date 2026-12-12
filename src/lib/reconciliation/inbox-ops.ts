@@ -63,7 +63,8 @@ export type InboxStore = {
   /**
    * Confirms every member of the group and applies `flips` in one transaction;
    * `release` then takes rows out of the group and records `rejections`, in
-   * the same transaction.
+   * the same transaction. With a `release`, nothing at all is written unless a
+   * flip was: a re-issued card pair is confirmed whole or not at all.
    */
   confirmGroup(
     groupId: string,
@@ -210,7 +211,7 @@ export const REISSUED_CARD_KEPT_CHANGED =
 export const REISSUED_CARD_KEPT_NOT_COUNTED =
   "הרישום שיישאר אינו נספר בסיכומים, ולכן אי אפשר לאשר. סווגו אותו בעמוד התנועות ואשרו מחדש, או דחו את ההצעה אם כבר תיקנתם את הכפילות ידנית.";
 
-export const REISSUED_CARD_NO_TRANSFER_CATEGORY = `חסרה הקטגוריה "${TRANSFER_CATEGORY_NAME}", ולכן אי אפשר להוציא את הרישום הכפול מהסיכומים. הוסיפו אותה ואשרו מחדש.`;
+export const REISSUED_CARD_NO_TRANSFER_CATEGORY = `אין קטגוריה "${TRANSFER_CATEGORY_NAME}" מסוג העברה, ולכן אי אפשר להוציא את הרישום הכפול מהסיכומים. הוסיפו או תקנו אותה ואשרו מחדש.`;
 
 export const REISSUED_CARD_UNDO_WAITING =
   "העסקה נמצאת עכשיו בהצעה ממתינה לתשלום שנרשם בשני כרטיסים. ענו עליה בעמוד ההתאמות.";
