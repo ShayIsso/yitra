@@ -368,10 +368,10 @@ export const settlementLumpBesideAnotherCharge: RecurringWorld = {
 
 /**
  * #412: six refunds, each of its own merchant's purchase, the first purchase
- * on Feb 28 and each refund on or after the next merchant's purchase. Read
- * from Mar 1 without the Feb 28 purchase, the first refund takes the next
- * purchase, each later one the one after, and the last the series' Apr 4
- * charge; every reader pairs over the rows before the month too.
+ * on Feb 28 and each refund on or after the next merchant's purchase. Paired
+ * from Mar 1 on, without the Feb 28 purchase, each refund would take the next
+ * merchant's purchase and the last the series' Apr 4 charge; every reader
+ * pairs over the evidence before the month, so all hold that charge.
  */
 export const refundChainPastTheMonthBefore: RecurringWorld = (() => {
   const chain = [

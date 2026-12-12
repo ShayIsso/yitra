@@ -595,16 +595,17 @@ export type InsightTransactionRow = {
 export type PairingEvidenceRow = ReversalRow & { reconciliationRole: ReconciliationRole | null };
 
 /**
- * The rows before the month starting `monthStart` that pair with its own: the
- * evidence before it and the month before that the reader already holds, one
- * row per id, without the flagged lumps the insights never pair. A month older
- * than the evidence window still pairs with its month before, as it always did.
+ * The rows before `month` that pair with its own: the evidence before it and
+ * the month before that the reader already holds, one row per id, without the
+ * flagged lumps the insights never pair. The held month keeps a month older
+ * than the evidence window pairing with its month before.
  */
 function pairingRowsBefore(
-  monthStart: string,
+  month: InsightMonth,
   evidence: readonly PairingEvidenceRow[],
   held: readonly InsightTransactionRow[],
 ): ReversalRow[] {
+  const monthStart = monthDateRange(month.year, month.month).from;
   const byId = new Map<string, PairingEvidenceRow>();
   for (const r of evidence) if (r.date < monthStart) byId.set(r.id, r);
   for (const r of held) byId.set(r.id, r);
@@ -790,11 +791,7 @@ function recapFact(
   // Every row before the month pairs, not only the days a credit early in it
   // can reach: which debit a credit there took depends on the credits before
   // it (#412).
-  const earlier = pairingRowsBefore(
-    monthDateRange(month.year, month.month).from,
-    sources.reversalEvidence,
-    comparisonRows,
-  );
+  const earlier = pairingRowsBefore(month, sources.reversalEvidence, comparisonRows);
   const nodes = rollUpCategorySpend(rows, sources.categories);
   const byCategoryTotal = nodes.reduce((sum, n) => sum + n.amount, 0);
   const top = nodes[0];
@@ -855,11 +852,7 @@ export function buildInsightFacts(sources: InsightSources): InsightFacts {
   // its own merchant's debit there (#412).
   const charges = excludeSettlementLumps(countedThroughToday(month, today, sources.rows.month));
   const margins = excludeSettlementLumps(sources.reversalMarginRows).filter((r) => r.date <= today);
-  const earlier = pairingRowsBefore(
-    monthDateRange(month.year, month.month).from,
-    sources.reversalEvidence,
-    sources.rows.previous,
-  );
+  const earlier = pairingRowsBefore(month, sources.reversalEvidence, sources.rows.previous);
   const reversed = reversedPostingIds([...earlier, ...charges, ...margins]);
   const biggest = largestExpenseRow(charges.filter((r) => !reversed.has(r.id)));
   const spend = windowCategorySpend(window ?? { month: [], previous: [] }, categories);
