@@ -1028,7 +1028,7 @@ export function projectAccountBalances(
 
 /** `syncDay` is the data day (`getOldestSuccessfulSyncDay`), read by the caller. */
 export async function getAccountBalances(
-  syncDay: SyncDay | null = null,
+  syncDay: SyncDay | null,
   now: Date = new Date(),
 ): Promise<AccountBalance[]> {
   const rows = await db
