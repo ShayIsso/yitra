@@ -2,10 +2,10 @@ import { describe, it, expect } from "vitest";
 import {
   monthOutlook,
   type MonthOutlook,
-  type MonthOutlookInput,
   type OutlookRecurringCharge,
   type OutlookRow,
 } from "@/lib/budgets";
+import { outlookInput } from "./recurring-world";
 
 /**
  * The month outlook's projection over random months (#373): stale data days
@@ -33,7 +33,9 @@ const CATEGORIES = ["groceries", "utilities", "shopping"];
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-function randomMonth(seed: number): MonthOutlookInput {
+type OutlookWorld = Parameters<typeof outlookInput>[0];
+
+function randomMonth(seed: number): OutlookWorld {
   const random = rng(seed);
   const int = (lo: number, hi: number) => lo + Math.floor(random() * (hi - lo + 1));
   const pick = <T>(items: readonly T[]): T => items[int(0, items.length - 1)];
@@ -161,7 +163,7 @@ type Active = Extract<MonthOutlook, { state: "active" }>;
 function eachActive(check: (o: Active, seed: number) => void) {
   let projected = 0;
   for (let seed = 1; seed <= 3000; seed++) {
-    const outlook = monthOutlook(randomMonth(seed));
+    const outlook = monthOutlook(outlookInput(randomMonth(seed)));
     if (outlook.state !== "active" || outlook.projection === null) continue;
     projected += 1;
     check(outlook, seed);
@@ -209,7 +211,7 @@ describe("monthOutlook — projection properties over random months", () => {
  * that posting was reversed after the data day and the charge posted again,
  * in either order. Either way it was charged once.
  */
-function correctedCharge(seed: number): [MonthOutlookInput, MonthOutlookInput] | null {
+function correctedCharge(seed: number): [OutlookWorld, OutlookWorld] | null {
   const world = randomMonth(seed);
   const random = rng(seed * 7919);
   const int = (lo: number, hi: number) => lo + Math.floor(random() * (hi - lo + 1));
@@ -265,7 +267,7 @@ describe("monthOutlook — a corrected recurring charge over random stale months
     for (let seed = 1; seed <= 3000; seed++) {
       const pair = correctedCharge(seed);
       if (pair === null) continue;
-      const [once, corrected] = pair.map((input) => monthOutlook(input));
+      const [once, corrected] = pair.map((input) => monthOutlook(outlookInput(input)));
       if (once.state !== "active" || corrected.state !== "active") continue;
       if (once.projection === null || corrected.projection === null) continue;
       compared += 1;
@@ -285,7 +287,7 @@ describe("monthOutlook — a corrected recurring charge over random stale months
  * either order. Null when neither posting is nearer the series amount, since a tie
  * goes to the earlier posting by design.
  */
-function swappedPostings(seed: number): [MonthOutlookInput, MonthOutlookInput] | null {
+function swappedPostings(seed: number): [OutlookWorld, OutlookWorld] | null {
   const world = randomMonth(seed);
   const random = rng(seed * 104_729);
   const int = (lo: number, hi: number) => lo + Math.floor(random() * (hi - lo + 1));
@@ -348,7 +350,7 @@ describe("monthOutlook — two reversed postings of a series over random stale m
     for (let seed = 1; seed <= 3000; seed++) {
       const pair = swappedPostings(seed);
       if (pair === null) continue;
-      const [one, other] = pair.map((input) => monthOutlook(input));
+      const [one, other] = pair.map((input) => monthOutlook(outlookInput(input)));
       if (one.state !== "active" || other.state !== "active") continue;
       if (one.projection === null || other.projection === null) continue;
       compared += 1;

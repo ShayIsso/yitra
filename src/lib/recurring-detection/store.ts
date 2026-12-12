@@ -75,6 +75,7 @@ export async function readDetectionEvidence(
       date: transactions.date,
       categoryId: transactions.categoryId,
       categoryType: categories.type,
+      reconciliationRole: transactions.reconciliationRole,
     })
     .from(transactions)
     .leftJoin(categories, eq(transactions.categoryId, categories.id))
@@ -105,6 +106,7 @@ export async function readDetectionEvidence(
     date: row.date,
     categoryId: row.categoryId,
     categoryType: row.categoryType,
+    reconciliationRole: row.reconciliationRole ?? undefined,
   }));
 }
 

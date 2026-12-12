@@ -5,7 +5,7 @@
  * suite read the same fixtures. All names and figures are invented.
  */
 import type { RecurringDueInput, SuccessfulSyncStore } from "@/lib/budgets";
-import type { OutlookRow, YearMonth } from "@/lib/budgets";
+import type { MonthOutlookInput, OutlookRow, YearMonth } from "@/lib/budgets";
 import { syncDayOf, type SyncDay } from "@/lib/calendar";
 import type {
   Cadence,
@@ -98,6 +98,14 @@ export function debit(
   };
 }
 
+/** A month outlook's input, its recurring evidence read off its rows unless it brings its own. */
+export function outlookInput(
+  input: Omit<MonthOutlookInput, "reversalEvidence"> &
+    Partial<Pick<MonthOutlookInput, "reversalEvidence">>,
+): MonthOutlookInput {
+  return { ...input, reversalEvidence: input.reversalEvidence ?? evidenceOf(input.rows) };
+}
+
 /**
  * The evidence as the recurring store reads it (`readDetectionEvidence`): debits
  * that aren't internal flows, uncategorized kept, and expense-typed credits.
@@ -110,14 +118,17 @@ export function evidenceOf(rows: readonly OutlookRow[]): DetectionTransaction[] 
         ? !internal.includes(r.categoryType ?? "")
         : r.chargedAmount > 0 && r.categoryType === "expense",
     )
-    .map(({ id, description, date, chargedAmount, categoryId, categoryType }) => ({
-      id,
-      description,
-      date,
-      chargedAmount,
-      categoryId,
-      categoryType,
-    }));
+    .map(
+      ({ id, description, date, chargedAmount, categoryId, categoryType, reconciliationRole }) => ({
+        id,
+        description,
+        date,
+        chargedAmount,
+        categoryId,
+        categoryType,
+        reconciliationRole: reconciliationRole ?? undefined,
+      }),
+    );
 }
 
 const monthPrefix = ({ year, month }: YearMonth) => `${year}-${String(month).padStart(2, "0")}-`;
@@ -284,6 +295,111 @@ export const reversedAcrossMonths: RecurringWorld = {
   ],
 };
 
+const SHARED_CATEGORY = { categoryId: "cat-shared" };
+
+/**
+ * #412, the ticket's example: another merchant's purchase on the 5th, in the
+ * series' category and at its amount, refunded on the 8th beside the series'
+ * charge on the 6th. The refund takes back the purchase, so the series arrived.
+ */
+export const refundBesideSeriesCharge: RecurringWorld = june(
+  "2026-06-09",
+  [series("Invented Stream")],
+  [
+    debit("Invented Stream", "2026-04-06", 40, SHARED_CATEGORY),
+    debit("Invented Stream", "2026-05-06", 40, SHARED_CATEGORY),
+    debit("Invented Stream", "2026-06-06", 40, SHARED_CATEGORY),
+    debit("Invented Bookshop", "2026-06-05", 40, SHARED_CATEGORY),
+    {
+      ...debit("Invented Bookshop", "2026-06-08", -40, SHARED_CATEGORY),
+      id: "Invented Bookshop refund",
+    },
+  ],
+);
+
+/**
+ * #412 across the month boundary: the refunded purchase is dated in the
+ * month before, the series' charge on the 2nd is nearer to the refund on the
+ * 4th. A reader of the month alone would pair the refund with the charge.
+ */
+export const refundAcrossMonthBoundary: RecurringWorld = {
+  month: { year: 2026, month: 12 },
+  today: "2026-12-06",
+  now: new Date("2026-12-06T09:00:00Z"),
+  patterns: [series("Invented Stream")],
+  rows: [
+    debit("Invented Stream", "2026-10-02", 40, SHARED_CATEGORY),
+    debit("Invented Stream", "2026-11-02", 40, SHARED_CATEGORY),
+    debit("Invented Stream", "2026-12-02", 40, SHARED_CATEGORY),
+    debit("Invented Bookshop", "2026-11-28", 40, SHARED_CATEGORY),
+    {
+      ...debit("Invented Bookshop", "2026-12-04", -40, SHARED_CATEGORY),
+      id: "Invented Bookshop refund",
+    },
+  ],
+};
+
+/**
+ * #412: a flagged settlement lump that still carries the series' category, at
+ * its amount, the day after the series' charge, and a bank-worded credit
+ * three days later. Every month reader leaves the lump out of the pairing, so
+ * the credit takes back the series' charge on every month surface and another
+ * merchant's smaller charge is the month's biggest expense. Recurring
+ * detection's evidence pairs the lump instead and holds the charge as
+ * arrived, a difference that predates #412 (CONTEXT.md "reversed posting").
+ */
+export const settlementLumpBesideAnotherCharge: RecurringWorld = {
+  month: { year: 2026, month: 3 },
+  today: "2026-03-14",
+  now: new Date("2026-03-14T09:00:00Z"),
+  patterns: [series("Invented Stream")],
+  rows: [
+    debit("Invented Stream", "2026-01-04", 40, SHARED_CATEGORY),
+    debit("Invented Stream", "2026-02-04", 40, SHARED_CATEGORY),
+    debit("Invented Stream", "2026-03-04", 40, SHARED_CATEGORY),
+    debit("Invented Card Bill", "2026-03-05", 40, {
+      ...SHARED_CATEGORY,
+      reconciliationRole: "settlement_lump",
+    }),
+    debit("Invented Bakery", "2026-03-06", 25),
+    { ...debit("Invented Bank Reversal", "2026-03-08", -40, SHARED_CATEGORY), id: "bank reversal" },
+  ],
+};
+
+/**
+ * #412: six refunds, each of its own merchant's purchase, the first purchase
+ * on Feb 28 and each refund on or after the next merchant's purchase. Paired
+ * from Mar 1 on, without the Feb 28 purchase, each refund would take the next
+ * merchant's purchase and the last the series' Apr 4 charge; every reader
+ * pairs over the evidence before the month, so all hold that charge.
+ */
+export const refundChainPastTheMonthBefore: RecurringWorld = (() => {
+  const chain = [
+    ["Invented Pharmacy", "2026-02-28", "2026-03-07"],
+    ["Invented Garage", "2026-03-06", "2026-03-09"],
+    ["Invented Bakery", "2026-03-09", "2026-03-16"],
+    ["Invented Bookshop", "2026-03-16", "2026-03-23"],
+    ["Invented Florist", "2026-03-23", "2026-03-30"],
+    ["Invented Tailor", "2026-03-30", "2026-04-04"],
+  ] as const;
+  return {
+    month: { year: 2026, month: 4 },
+    today: "2026-04-05",
+    now: new Date("2026-04-05T09:00:00Z"),
+    patterns: [series("Invented Stream")],
+    rows: [
+      debit("Invented Stream", "2026-01-04", 40, SHARED_CATEGORY),
+      debit("Invented Stream", "2026-02-04", 40, SHARED_CATEGORY),
+      debit("Invented Stream", "2026-03-04", 40, SHARED_CATEGORY),
+      debit("Invented Stream", "2026-04-04", 40, SHARED_CATEGORY),
+      ...chain.flatMap(([merchant, bought, refunded]) => [
+        debit(merchant, bought, 40, SHARED_CATEGORY),
+        { ...debit(merchant, refunded, -40, SHARED_CATEGORY), id: `${merchant} refund` },
+      ]),
+    ],
+  };
+})();
+
 /** Rolling averages that don't end at the agora, so every surface must share one rounding. */
 export const unevenAmounts: RecurringWorld = june(
   "2026-06-15",
@@ -416,4 +532,7 @@ export const WORLDS = {
   smallRowBesideReversal,
   reversedAcrossMonths,
   unevenAmounts,
+  refundBesideSeriesCharge,
+  refundAcrossMonthBoundary,
+  settlementLumpBesideAnotherCharge,
 };

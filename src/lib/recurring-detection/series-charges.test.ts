@@ -9,6 +9,7 @@ import { syncDayOf } from "@/lib/calendar";
 import {
   assessSeries,
   indexChargesByMerchant,
+  reversalCreditsAsOf,
   reversedAsOf,
   seriesCharges,
   type DetectionTransaction,
@@ -166,6 +167,13 @@ describe("reversedAsOf", () => {
   it("pairs a debit with an expense credit in its category dated by the given day", () => {
     expect(reversedAsOf([debit, credit], "2026-01-08")).toEqual(new Set([debit.id]));
     expect(reversedAsOf([debit, credit], "2026-01-07")).toEqual(new Set());
+  });
+
+  it("names the credit that reversed each posting, on the same cut", () => {
+    expect(reversalCreditsAsOf([debit, credit], "2026-01-08")).toEqual(
+      new Map([[debit.id, credit.id]]),
+    );
+    expect(reversalCreditsAsOf([debit, credit], "2026-01-07")).toEqual(new Map());
   });
 
   it("pairs nothing without categories, as the old money-out read carried none", () => {
