@@ -18,6 +18,7 @@ function row(
   return {
     id: `row-${nextId}`,
     date,
+    description: "דירה לדוגמה",
     chargedAmount,
     categoryId: "rent",
     categoryType: "expense",
@@ -116,6 +117,81 @@ describe("reversedPostingIds", () => {
     const second = row("2026-06-10", -4000);
     expect(reversed([first, second, row("2026-06-11", 4000), row("2026-06-12", 4000)])).toEqual(
       [first.id, second.id].sort(),
+    );
+  });
+});
+
+describe("reversedPostingIds prefers the credit's own merchant", () => {
+  const series = (date: string) => row(date, -40, { description: "מנוי לדוגמה" });
+  const shop = (date: string, chargedAmount: number) =>
+    row(date, chargedAmount, { description: "חנות לדוגמה" });
+
+  it("reverses the credit's own merchant's purchase, not a nearer series charge", () => {
+    const purchase = shop("2026-06-05", -40);
+    expect(reversed([purchase, series("2026-06-06"), shop("2026-06-08", 40)])).toEqual([
+      purchase.id,
+    ]);
+  });
+
+  it("still reverses the nearest debit when no debit in the window is the credit's merchant", () => {
+    const earlier = series("2026-06-05");
+    const nearer = series("2026-06-06");
+    const bankWorded = row("2026-06-08", 40, { description: "ביטול עסקה" });
+    expect(reversed([earlier, nearer, bankWorded])).toEqual([nearer.id]);
+  });
+
+  it("ignores a same-merchant debit outside the window", () => {
+    const nearest = series("2026-06-14");
+    expect(reversed([shop("2026-06-05", -40), nearest, shop("2026-06-16", 40)])).toEqual([
+      nearest.id,
+    ]);
+  });
+
+  it("ignores a same-merchant debit of another amount or category", () => {
+    const nearest = series("2026-06-07");
+    expect(
+      reversed([
+        shop("2026-06-05", -45),
+        row("2026-06-05", -40, { description: "חנות לדוגמה", categoryId: "home" }),
+        nearest,
+        shop("2026-06-08", 40),
+      ]),
+    ).toEqual([nearest.id]);
+  });
+
+  it("reads the merchant through merchant identity, so a drifted descriptor is the same merchant", () => {
+    const purchase = row("2026-06-05", -40, { description: "WWW.SHOP-EXAMPLE.COM 4821" });
+    expect(
+      reversed([
+        purchase,
+        series("2026-06-06"),
+        row("2026-06-08", 40, { description: "shop-example.com" }),
+      ]),
+    ).toEqual([purchase.id]);
+  });
+
+  it("takes the nearest of the credit's own merchant's debits, equally near by row id", () => {
+    const far = shop("2026-06-02", -40);
+    const a = shop("2026-06-05", -40);
+    const b = shop("2026-06-05", -40);
+    const [lower] = [a, b].sort((x, y) => (x.id < y.id ? -1 : 1));
+    expect(reversed([b, far, a, series("2026-06-06"), shop("2026-06-08", 40)])).toEqual([lower.id]);
+  });
+
+  it("lets a later credit of the merchant fall back once its merchant's debit is taken", () => {
+    const purchase = shop("2026-06-05", -40);
+    const charge = series("2026-06-06");
+    expect(reversed([purchase, charge, shop("2026-06-07", 40), shop("2026-06-08", 40)])).toEqual(
+      [purchase.id, charge.id].sort(),
+    );
+  });
+
+  it("reads credits in date order, so an earlier credit's fallback can take a debit first", () => {
+    const purchase = shop("2026-06-05", -40);
+    const bankWorded = row("2026-06-06", 40, { description: "ביטול עסקה" });
+    const later = shop("2026-06-07", 40);
+    expect(reversalCredits([later, purchase, bankWorded])).toEqual(
+      new Map([[purchase.id, bankWorded.id]]),
     );
   });
 });

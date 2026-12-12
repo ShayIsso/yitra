@@ -67,6 +67,7 @@ export function reversedAsOf(txns: readonly DetectionTransaction[], day: string)
       .map((t) => ({
         id: t.id,
         date: t.date,
+        description: t.description,
         chargedAmount: t.chargedAmount,
         categoryId: t.categoryId ?? null,
         categoryType: t.categoryType ?? null,

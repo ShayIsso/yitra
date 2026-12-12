@@ -1,10 +1,12 @@
 /**
  * The one owner of CONTEXT.md "reversed posting", read by every reader that
- * treats a row as "this charge happened". Pure and dependency-free like
- * `month-window` — it must import nothing from the analytics index, not even
- * types — so client-safe code can import this file without pulling the DB
- * client into the bundle.
+ * treats a row as "this charge happened". Pure like `month-window` — it must
+ * import nothing from the analytics index, not even types — so client-safe
+ * code can import this file without pulling the DB client into the bundle.
+ * `transaction-matching` is the one import from outside analytics: it owns
+ * `merchant identity` and is itself dependency-free.
  */
+import { sameMerchant } from "@/lib/transaction-matching";
 import { toAgorot } from "./agorot";
 import { monthDateRange } from "./month-window";
 
@@ -15,6 +17,8 @@ export type ReversalRow = {
   id: string;
   /** YYYY-MM-DD. */
   date: string;
+  /** The bank's descriptor, never the user's custom one: it names the `merchant identity`. */
+  description: string;
   chargedAmount: number;
   categoryId: string | null;
   categoryType: string | null;
@@ -68,13 +72,20 @@ export const byDateThenId = (a: { id: string; date: string }, b: { id: string; d
   a.date.localeCompare(b.date) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**
- * Ids of the debits among `rows` that are reversed postings. Of two equally
- * near debits a credit cancels the one with the lower id. Amounts compare to
- * the agora. The credits themselves are never in the set.
+ * Ids of the debits among `rows` that are reversed postings. A credit cancels
+ * a debit of its own `merchant identity` when one is in reach, otherwise any
+ * (#412): a bank often words its reversal row unlike the charge it takes back,
+ * yet another merchant's refund must not take a series' charge when the
+ * refunded purchase is right there. Of two equally near debits a credit
+ * cancels the one with the lower id. Amounts compare to the agora. The
+ * credits themselves are never in the set.
  */
 export function reversedPostingIds(rows: readonly ReversalRow[]): Set<string> {
   return new Set(reversalCredits(rows).keys());
 }
+
+const nearerThan = (debit: ReversalRow, nearest: ReversalRow | null) =>
+  !nearest || debit.date > nearest.date || (debit.date === nearest.date && debit.id < nearest.id);
 
 /** Each reversed posting's id, mapped to the id of the credit that reversed it. */
 export function reversalCredits(rows: readonly ReversalRow[]): Map<string, string> {
@@ -86,18 +97,19 @@ export function reversalCredits(rows: readonly ReversalRow[]): Map<string, strin
   for (const credit of credits) {
     const amount = toAgorot(credit.chargedAmount);
     let nearest: ReversalRow | null = null;
+    let nearestOwn: ReversalRow | null = null;
     for (const debit of debits) {
       if (reversed.has(debit.id) || debit.categoryId !== credit.categoryId) continue;
       if (toAgorot(-debit.chargedAmount) !== amount) continue;
       const gap = daysBetween(debit.date, credit.date);
       if (gap < 0 || gap > REVERSAL_WINDOW_DAYS) continue;
-      const nearer =
-        !nearest ||
-        debit.date > nearest.date ||
-        (debit.date === nearest.date && debit.id < nearest.id);
-      if (nearer) nearest = debit;
+      if (nearerThan(debit, nearest)) nearest = debit;
+      if (nearerThan(debit, nearestOwn) && sameMerchant(debit.description, credit.description)) {
+        nearestOwn = debit;
+      }
     }
-    if (nearest) reversed.set(nearest.id, credit.id);
+    const paired = nearestOwn ?? nearest;
+    if (paired) reversed.set(paired.id, credit.id);
   }
   return reversed;
 }
