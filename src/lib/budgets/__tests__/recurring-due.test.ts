@@ -232,12 +232,9 @@ describe("recurringDueThisMonth", () => {
       ]);
     });
 
-    it("reads a past month's charge reversed after the month's end as not arrived, as the missed-payment view does", () => {
+    it("lists a past month's charge reversed after the month's end as due, not arrived, as the missed-payment view does", () => {
       const world: RecurringWorld = { ...reversedAcrossMonths, month: { year: 2026, month: 6 } };
-      const { charges, due } = ruleOf(world);
-      expect(charges.map((c) => ({ id: c.id, arrived: c.arrived }))).toEqual([
-        { id: "series-Invented Stream", arrived: true },
-      ]);
+      const { due } = ruleOf(world);
       expect(listed(due)).toEqual([
         { id: "series-Invented Stream", date: "2026-06-28", late: true, awaitingCategory: false },
       ]);
@@ -255,6 +252,66 @@ describe("recurringDueThisMonth", () => {
       const { charges, due } = ruleOf(world);
       expect(charges.map((c) => c.arrived)).toEqual([true]);
       expect(due.charges).toEqual([]);
+    });
+
+    describe("a past month reads every reversal over all the evidence (#413)", () => {
+      const viewedInJune = (...rows: RecurringWorld["rows"]): RecurringWorld => ({
+        month: { year: 2026, month: 6 },
+        today: "2026-07-08",
+        now: new Date("2026-07-08T09:00:00Z"),
+        patterns: [series("Invented Stream")],
+        rows,
+      });
+      const credit = (amount: number) => ({
+        ...debit("Invented Stream", "2026-07-02", -amount),
+        id: "Invented Stream reversal",
+      });
+      const allEvidence = (world: RecurringWorld) =>
+        assessSeries(world.patterns, evidenceOf(world.rows), world.now, syncDayOf(world.now))
+          .projections[0];
+
+      it("keeps a reversed posting out of the amount and the last charge", () => {
+        const world = viewedInJune(
+          debit("Invented Stream", "2026-04-28", 40),
+          debit("Invented Stream", "2026-05-28", 40),
+          debit("Invented Stream", "2026-06-28", 100),
+          credit(100),
+        );
+        const expected = allEvidence(world).evidence!;
+        expect(expected.observedAmount).toBe(40);
+        expect(expected.lastObservedChargeDate.toISOString().slice(0, 10)).toBe("2026-05-28");
+        const { due } = ruleOf(world);
+        expect(due.charges.map((c) => c.amount)).toEqual([expected.observedAmount]);
+      });
+
+      it("leaves a series dormant when the reversed posting was its only recent charge", () => {
+        const world = viewedInJune(
+          debit("Invented Stream", "2026-04-09", 40),
+          debit("Invented Stream", "2026-05-09", 40),
+          debit("Invented Stream", "2026-06-28", 40),
+          credit(40),
+        );
+        expect(allEvidence(world).isLive).toBe(false);
+        const { charges, due, later } = ruleOf(world);
+        expect(charges).toEqual([]);
+        expect(due.charges).toEqual([]);
+        expect(later.charges).toEqual([]);
+      });
+
+      it("dates the next charge from the last unreversed posting", () => {
+        const world = viewedInJune(
+          debit("Invented Stream", "2026-04-05", 40),
+          debit("Invented Stream", "2026-05-05", 40),
+          debit("Invented Stream", "2026-06-05", 40),
+          debit("Invented Stream", "2026-06-28", 40),
+          credit(40),
+        );
+        const expected = allEvidence(world).evidence!;
+        const { later } = ruleOf(world);
+        expect(later.charges.map((c) => c.date)).toEqual([
+          expected.projectedDate.toISOString().slice(0, 10),
+        ]);
+      });
     });
 
     const juneOn14 = (patterns: RecurringWorld["patterns"], rows: RecurringWorld["rows"]) =>

@@ -77,7 +77,7 @@ function addCalendarMonths(isoDate: string, months: number): string {
 const isoOf = (date: Date): string => date.toISOString().slice(0, 10);
 
 /**
- * The verdict half of the rule: arrival judged against the counted rows
+ * The verdict half of the rule: arrival judged against `rows`: the counted rows, plus any a caller adds that only pair
  * (CONTEXT.md "reversed posting"), then which charges are still due in the
  * month ending `monthEnd` and which of those are late on `today`. The month
  * outlook judges its charges here twice: as of today, and as of the data day
@@ -93,13 +93,13 @@ const isoOf = (date: Date): string => date.toISOString().slice(0, 10);
  */
 export function judgeRecurring(
   charges: readonly OutlookRecurringCharge[],
-  counted: readonly OutlookRow[],
+  rows: readonly OutlookRow[],
   monthEnd: string,
   today: string,
   oldestSyncDay: string | null,
 ): { arrived: JudgedRecurringCharge[]; due: DueRecurringCharge[]; arrivedInSpent: number } {
-  const reversed = reversedPostingIds(counted);
-  const outflowById = new Map(counted.map((r) => [r.id, outflowContribution(r.chargedAmount)]));
+  const reversed = reversedPostingIds(rows);
+  const outflowById = new Map(rows.map((r) => [r.id, outflowContribution(r.chargedAmount)]));
   let arrivedInSpent = 0;
   const judged = charges.map(({ postingIds = [], ...charge }) => {
     if (!charge.arrived) return charge;
@@ -211,13 +211,14 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
   const { from, to } = monthDateRange(month.year, month.month);
   const spendIds = spendRowIds(input.rows);
   const evidence = input.transactions.filter((t) => t.date <= to);
+  const reversedToday = reversedAsOf(input.transactions, today);
   const projections = projectSeries(
     input.patterns,
     evidence,
     dayAtUtcMidnight(today),
     input.syncDay,
+    reversedToday,
   );
-  const reversedToday = reversedAsOf(input.transactions, today);
   const index = indexChargesByMerchant(evidence);
   const series: SeriesMonth[] = [];
 
