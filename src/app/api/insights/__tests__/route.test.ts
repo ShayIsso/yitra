@@ -55,7 +55,11 @@ import {
   type MonthTransactionDetail,
 } from "@/lib/analytics";
 import { getBudgetStatuses, getSuccessfulSyncRange, recurringDueThisMonth } from "@/lib/budgets";
-import { projectUpcomingCharges } from "@/lib/recurring-detection";
+import {
+  drizzleRecurringStore,
+  projectUpcomingCharges,
+  type DetectionTransaction,
+} from "@/lib/recurring-detection";
 import { getUncategorizedTransactionCount } from "@/lib/transactions";
 import { GET } from "../route";
 
@@ -360,6 +364,89 @@ describe("GET /api/insights", () => {
           ]);
         });
       });
+    });
+  });
+
+  describe("a flagged settlement lump two months back in the recurring evidence", () => {
+    // Invented figures: April judged closed on May 5. Each credit takes back the
+    // ₪40 debit of its own merchant when one is still unpaired, else the
+    // nearest, so which debit the first credit takes decides the last one's.
+    // Without the lump, March 1's credit takes February 27's debit, and the
+    // chain ends with April 4's credit taking back April 2's.
+    const car = (
+      id: string,
+      date: string,
+      description: string,
+      chargedAmount: number,
+    ): MonthTransactionDetail => ({
+      id,
+      date,
+      description,
+      customDescription: null,
+      chargedAmount,
+      categoryId: "car",
+      categoryType: "expense",
+      categoryName: null,
+      categoryColor: null,
+      categoryIcon: null,
+      reconciliationRole: null,
+    });
+    const february = [
+      { ...car("lump", "2026-02-25", "Alphagarage", -40), reconciliationRole: "settlement_lump" },
+      car("d1", "2026-02-27", "Betaparking", -40),
+    ] satisfies MonthTransactionDetail[];
+    const march = [
+      car("c1", "2026-03-01", "Alphagarage", 40),
+      car("d2", "2026-03-02", "Gammawash", -40),
+      car("c2", "2026-03-06", "Betaparking", 40),
+      car("d3", "2026-03-07", "Deltatyres", -40),
+      car("c3", "2026-03-09", "Gammawash", 40),
+      car("d4", "2026-03-14", "Epsilonfuel", -40),
+      car("c4", "2026-03-14", "Deltatyres", 40),
+      car("d5", "2026-03-18", "Zetacover", -40),
+      car("c5", "2026-03-21", "Epsilonfuel", 40),
+      car("d6", "2026-03-24", "Etalicence", -40),
+      car("c6", "2026-03-25", "Zetacover", 40),
+      car("d7", "2026-03-28", "Thetatow", -40),
+      car("c7", "2026-03-31", "Etalicence", 40),
+    ];
+    const april = [
+      car("reversed-in-april", "2026-04-02", "Iotaoil", -40),
+      car("c8", "2026-04-04", "Thetatow", 40),
+      { ...car("kept", "2026-04-06", "Kappashop", -30), categoryId: "food" },
+    ];
+    const asEvidence = (rows: MonthTransactionDetail[]): DetectionTransaction[] =>
+      rows.map((r) => ({
+        id: r.id,
+        date: r.date,
+        description: r.description,
+        chargedAmount: r.chargedAmount,
+        categoryId: r.categoryId,
+        categoryType: r.categoryType,
+        reconciliationRole: r.reconciliationRole ?? undefined,
+      }));
+
+    beforeEach(() => {
+      vi.setSystemTime(new Date("2026-05-05T09:00:00Z"));
+      vi.mocked(getMonthTransactionDetails).mockImplementation(async (_, month) =>
+        month === 2 ? february : month === 3 ? march : month === 4 ? april : [],
+      );
+      vi.mocked(drizzleRecurringStore.getTransactionsForDetection).mockResolvedValue(
+        asEvidence([...february, ...march, ...april]),
+      );
+    });
+
+    afterEach(() => {
+      vi.mocked(drizzleRecurringStore.getTransactionsForDetection).mockResolvedValue([]);
+    });
+
+    it("leaves it out of the pairing, as the months the route reads do", async () => {
+      const { insights } = await (await get("?year=2026&month=4")).json();
+      expect(insights).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: "biggest-expense", transactionId: "kept", amount: 30 }),
+        ]),
+      );
     });
   });
 });
