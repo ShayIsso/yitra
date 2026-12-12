@@ -265,6 +265,10 @@ export function HomeScreen({
     shown?.outlook.state === "active" ? forecastView(shown.outlook, shown.month) : null;
   const sectionsShown = answered && !welcoming;
   const syncFact = monthSyncFact(outlook);
+  const outlookRead = React.useMemo(
+    () => ({ pending: outlook.pending, settledAt: outlook.settledAt }),
+    [outlook.pending, outlook.settledAt],
+  );
   const sectionsKey = `${version}:${sectionsNudge}`;
   const homeDay = nowMs === null ? null : israelCalendarDay(new Date(nowMs));
 
@@ -341,7 +345,7 @@ export function HomeScreen({
           refreshKey={sectionsKey}
           visible={sectionsShown}
           syncFact={syncFact}
-          outlookAnswered={!outlook.pending}
+          outlookRead={outlookRead}
           onSelect={select}
         />
       )}
@@ -356,7 +360,7 @@ export function HomeScreen({
           onMonthlyTargets={setTargets}
           today={homeDay}
           syncFact={syncFact}
-          outlookAnswered={!outlook.pending}
+          outlookRead={outlookRead}
         />
       )}
 

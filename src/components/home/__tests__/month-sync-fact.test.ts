@@ -224,40 +224,53 @@ describe("monthSyncFact and sectionFigures (#375)", () => {
 });
 
 describe("a section's re-read after a sync settles (#410)", () => {
-  // December had not synced; a sync then settles, so the outlook and a
-  // section both re-read (seq 2) and the outlook may answer first.
-  const before = [request(1, "2026-12"), answer(1, "2026-12", thin())];
-  const reread = [...before, request(2, "2026-12")];
+  // December had not synced. `at` is the load clock: a sync settles, the
+  // outlook (at 3) and a section (at 4) both re-read, and the outlook may
+  // answer first.
+  const stamp = (at: number, action: MonthLoadAction<Load>): MonthLoadAction<Load> => ({
+    ...action,
+    at,
+  });
+  const before = [stamp(1, request(1, "2026-12")), stamp(2, answer(1, "2026-12", thin()))];
+  const outlookReread = [...before, stamp(3, request(2, "2026-12"))];
   const section = (...more: MonthLoadAction<Load>[]) =>
-    monthLoadView(run(...before, request(2, "2026-12"), ...more));
+    monthLoadView(run(...before, stamp(4, request(2, "2026-12")), ...more));
   const figuresOf = (outlook: MonthLoadAction<Load>[], read: ReturnType<typeof section>) => {
     const view = monthLoadView(run(...outlook));
-    return sectionFigures(sectionFact(monthSyncFact(view), !view.pending, read), DEC);
+    return sectionFigures(sectionFact(monthSyncFact(view), view, read), DEC);
   };
+  const outlookAnswers = [...outlookReread, stamp(5, answer(2, "2026-12", synced))];
 
   it("keeps the old fact with the old data while the outlook is pending too", () => {
-    expect(figuresOf(reread, section())).toEqual({ kind: "show", notSynced: NOT_SYNCED });
+    expect(figuresOf(outlookReread, section())).toEqual({ kind: "show", notSynced: NOT_SYNCED });
   });
 
   it("holds the skeleton when the outlook answers before the section's read", () => {
-    expect(figuresOf([...reread, answer(2, "2026-12", synced)], section())).toEqual({
-      kind: "wait",
-    });
+    expect(figuresOf(outlookAnswers, section())).toEqual({ kind: "wait" });
   });
 
   it("holds it when the outlook's re-read failed too", () => {
-    expect(figuresOf([...reread, failure(2, "2026-12")], section())).toEqual({ kind: "wait" });
+    const failed = [...outlookReread, stamp(5, failure(2, "2026-12"))];
+    expect(figuresOf(failed, section())).toEqual({ kind: "wait" });
   });
 
   it("shows the new fact once the section's read lands", () => {
-    expect(
-      figuresOf([...reread, answer(2, "2026-12", synced)], section(answer(2, "2026-12", synced))),
-    ).toEqual({ kind: "show", notSynced: null });
+    expect(figuresOf(outlookAnswers, section(stamp(6, answer(2, "2026-12", synced))))).toEqual({
+      kind: "show",
+      notSynced: null,
+    });
+  });
+
+  it("keeps the data of a read begun after the outlook settled (a retry or a nudge)", () => {
+    const nudged = monthLoadView(run(...before, stamp(3, request(2, "2026-12"))));
+    expect(figuresOf(before, nudged)).toEqual({ kind: "show", notSynced: NOT_SYNCED });
   });
 
   it("leaves first load and a month switch to the existing hold", () => {
-    expect(sectionFact("synced", true, monthLoadView(run(request(1, "2026-12"))))).toBe("synced");
-    const switched = monthLoadView(run(...before, request(2, "2026-11")));
-    expect(sectionFact("synced", true, switched)).toBe("synced");
+    const settled = monthLoadView(run(...before));
+    const first = monthLoadView(run(request(1, "2026-12")));
+    expect(sectionFact("synced", settled, first)).toBe("synced");
+    const switched = monthLoadView(run(...before, stamp(4, request(2, "2026-11"))));
+    expect(sectionFact("synced", settled, switched)).toBe("synced");
   });
 });

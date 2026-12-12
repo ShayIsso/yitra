@@ -10,7 +10,7 @@ import { useMonthLoad } from "../month-load";
 import { monthName, sameMonth, shiftMonth, type HomeMonth, type MonthRange } from "../month";
 import { CategoryList, CategoryListSkeleton } from "./category-list";
 import { StatTiles, StatTilesSkeleton } from "./stat-tiles";
-import { sectionFact, sectionFigures, type MonthSyncFact } from "../outlook-view";
+import { sectionFact, sectionFigures, type MonthSyncFact, type OutlookRead } from "../outlook-view";
 import { categoriesView, comparisonLabel, statsCaption, yearChartView } from "./trends-view";
 import { YearChart, YearChartSkeleton } from "./year-chart";
 
@@ -35,7 +35,7 @@ export const HomeTrends = React.memo(function HomeTrends({
   refreshKey,
   visible,
   syncFact,
-  outlookAnswered,
+  outlookRead,
   onSelect,
 }: {
   month: HomeMonth;
@@ -48,8 +48,8 @@ export const HomeTrends = React.memo(function HomeTrends({
    * figures, and the categories no list.
    */
   syncFact: MonthSyncFact;
-  /** The outlook has no read in flight: figures still re-reading hold their skeleton (`sectionFact`). */
-  outlookAnswered: boolean;
+  /** Where the outlook's read stands: figures it answered ahead of hold their skeleton (`sectionFact`). */
+  outlookRead: OutlookRead;
   onSelect: (month: HomeMonth) => void;
 }) {
   const [attempt, setAttempt] = React.useState(0);
@@ -69,7 +69,7 @@ export const HomeTrends = React.memo(function HomeTrends({
   const comparedTo = data?.comparison.state === "shown" ? comparisonLabel(data.comparison) : null;
   const previous = shiftMonth(month, -1);
   const running = sameMonth(month, range.current);
-  const figures = sectionFigures(sectionFact(syncFact, outlookAnswered, load), month);
+  const figures = sectionFigures(sectionFact(syncFact, outlookRead, load), month);
   const notSynced = figures.kind === "show" ? figures.notSynced : null;
   // Held as the skeleton while the sync fact is unknown, so a month's ₪0 never flashes.
   const tiles = figures.kind === "show" ? data : null;

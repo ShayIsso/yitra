@@ -20,11 +20,14 @@ export type MonthLoad<T> = {
   last: { key: string; data: T } | null;
   /** The month whose latest answer was a failure. */
   failedKey: string | null;
+  /** {@link loadClock} readings of the latest request and of the latest answer that landed. */
+  requestedAt?: number;
+  settledAt?: number;
 };
 
 export type MonthLoadAction<T> =
-  | { type: "request"; seq: number; key: string }
-  | { type: "settle"; seq: number; key: string; result: MonthLoadResult<T> };
+  | { type: "request"; seq: number; key: string; at?: number }
+  | { type: "settle"; seq: number; key: string; result: MonthLoadResult<T>; at?: number };
 
 export const INITIAL_MONTH_LOAD: MonthLoad<never> = {
   seq: 0,
@@ -33,6 +36,13 @@ export const INITIAL_MONTH_LOAD: MonthLoad<never> = {
   last: null,
   failedKey: null,
 };
+
+/**
+ * One order over every load on the screen, so a section can tell whether the
+ * outlook answered after its own read began (`sectionFact`).
+ */
+let clock = 0;
+export const loadClock = () => ++clock;
 
 export function monthLoadReducer<T>(state: MonthLoad<T>, action: MonthLoadAction<T>): MonthLoad<T> {
   switch (action.type) {
@@ -43,6 +53,7 @@ export function monthLoadReducer<T>(state: MonthLoad<T>, action: MonthLoadAction
         ...state,
         seq: action.seq,
         key: action.key,
+        requestedAt: action.at ?? state.requestedAt,
         failedKey: action.key === state.key ? state.failedKey : null,
       };
     case "settle":
@@ -51,10 +62,16 @@ export function monthLoadReducer<T>(state: MonthLoad<T>, action: MonthLoadAction
         ? {
             ...state,
             settledSeq: action.seq,
+            settledAt: action.at ?? state.settledAt,
             last: { key: action.key, data: action.result.data },
             failedKey: null,
           }
-        : { ...state, settledSeq: action.seq, failedKey: action.key };
+        : {
+            ...state,
+            settledSeq: action.seq,
+            settledAt: action.at ?? state.settledAt,
+            failedKey: action.key,
+          };
   }
 }
 
@@ -67,6 +84,9 @@ export type MonthLoadView<T> = {
   failed: boolean;
   /** A request has not been answered yet. */
   pending: boolean;
+  /** Load-clock readings; absent until a load carries them. */
+  requestedAt?: number;
+  settledAt?: number;
 };
 
 export function monthLoadView<T>(state: MonthLoad<T>): MonthLoadView<T> {
@@ -75,6 +95,8 @@ export function monthLoadView<T>(state: MonthLoad<T>): MonthLoadView<T> {
     current: state.last !== null && state.last.key === state.key,
     failed: state.failedKey !== null && state.failedKey === state.key,
     pending: state.settledSeq !== state.seq,
+    requestedAt: state.requestedAt,
+    settledAt: state.settledAt,
   };
 }
 
@@ -98,12 +120,12 @@ export function useMonthLoad<T>(
   useEffect(() => {
     const seq = ++seqRef.current;
     const controller = new AbortController();
-    dispatch({ type: "request", seq, key });
+    dispatch({ type: "request", seq, key, at: loadClock() });
     loadRef.current(controller.signal).then(
-      (data) => dispatch({ type: "settle", seq, key, result: { ok: true, data } }),
+      (data) => dispatch({ type: "settle", seq, key, result: { ok: true, data }, at: loadClock() }),
       () => {
         if (!controller.signal.aborted) {
-          dispatch({ type: "settle", seq, key, result: { ok: false } });
+          dispatch({ type: "settle", seq, key, result: { ok: false }, at: loadClock() });
         }
       },
     );
