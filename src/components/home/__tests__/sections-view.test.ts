@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
+  accountBalanceView,
+  accountDebitLine,
   attentionItems,
   balanceTone,
   budgetRing,
@@ -20,6 +22,7 @@ import {
   UPCOMING_SHOWN,
   type UpcomingCharge,
 } from "@/components/home/sections/view";
+import type { AccountBalance } from "@/lib/analytics";
 import type { BudgetPace, SavingsTargetStatus } from "@/lib/budgets";
 
 function charge(overrides: Partial<UpcomingCharge> = {}): UpcomingCharge {
@@ -282,6 +285,56 @@ describe("debitDayHint", () => {
   it("reads an ISO date as an unpadded day.month", () => {
     expect(debitDayHint("2026-08-09")).toBe("9.8");
     expect(debitDayHint("2026-12-15")).toBe("15.12");
+  });
+});
+
+describe("account figure and line (#419)", () => {
+  const card = (overrides: Partial<AccountBalance> = {}): AccountBalance => ({
+    id: "c1",
+    accountNumber: "1111",
+    balance: -1500,
+    bankType: "max",
+    displayName: "כרטיס לדוגמה",
+    nextDebitDate: "2026-12-16",
+    ...overrides,
+  });
+  const bank = (balance: number | null): AccountBalance => ({
+    id: "b1",
+    accountNumber: "2222",
+    balance,
+    bankType: "discount",
+    displayName: "עו״ש לדוגמה",
+  });
+  const charged = { date: "2026-12-06", amount: 1500 };
+
+  it("shows a card's upcoming bill as a plain amount with its debit day, never overdrawn", () => {
+    expect(accountBalanceView(card())).toEqual({ tone: "bill", balance: 1500 });
+    expect(accountDebitLine(card())).toBe("חיוב קרוב 16.12");
+  });
+
+  it("keeps a passed, unsynced bill as the card's figure with the charged line", () => {
+    const passed = card({ balance: 0, nextDebitDate: null, chargedDebit: charged });
+    expect(accountBalanceView(passed)).toEqual({ tone: "bill-charged", balance: 1500 });
+    expect(accountDebitLine(passed)).toBe("חויב ב-6.12, עוד לא סונכרן");
+  });
+
+  it("shows the charged bill rather than the next one when both exist", () => {
+    const both = card({ chargedDebit: charged });
+    expect(accountBalanceView(both)).toEqual({ tone: "bill-charged", balance: 1500 });
+    expect(accountDebitLine(both)).toBe("חויב ב-6.12, עוד לא סונכרן");
+  });
+
+  it("shows an empty card as zero with no line", () => {
+    const empty = card({ balance: 0, nextDebitDate: null });
+    expect(accountBalanceView(empty)).toEqual({ tone: "bill", balance: 0 });
+    expect(accountDebitLine(empty)).toBeNull();
+  });
+
+  it("leaves a bank account as it was: negative flagged, no debit line", () => {
+    expect(accountBalanceView(bank(-400))).toEqual({ tone: "negative", balance: -400 });
+    expect(accountBalanceView(bank(8300))).toEqual({ tone: "neutral", balance: 8300 });
+    expect(accountBalanceView(bank(null))).toEqual({ tone: "unknown" });
+    expect(accountDebitLine(bank(-400))).toBeNull();
   });
 });
 

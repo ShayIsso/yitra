@@ -72,7 +72,7 @@ export async function GET(request: Request) {
       // Read apart from the month rows so no total can take them in.
       getTransactionDetailsBetween(margin.from, margin.to),
       getRollupCategories(),
-      getAccountBalances(),
+      pendingSyncDay.then((syncDay) => getAccountBalances(syncDay, now)),
       getBudgetStatuses(year, month, today),
       getMonthlyTargets(),
       drizzleRecurringStore.getPersistedPatterns(),
