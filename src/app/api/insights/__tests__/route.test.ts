@@ -16,7 +16,13 @@ vi.mock("@/lib/budgets", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/budgets")>();
   return {
     recurringDueThisMonth: vi.fn(original.recurringDueThisMonth),
-    getOldestSuccessfulSyncDay: vi.fn(async () => null),
+    isMonthClosed: original.isMonthClosed,
+    getSuccessfulSyncRange: vi.fn(
+      async (): Promise<{ oldest: Date | null; freshest: Date | null }> => ({
+        oldest: null,
+        freshest: null,
+      }),
+    ),
     getBudgetStatuses: vi.fn(async () => []),
     getMonthlyTargets: vi.fn(async () => ({ expenseTarget: null, savingsTarget: null })),
   };
@@ -48,12 +54,9 @@ import {
   getTransactionDetailsBetween,
   type MonthTransactionDetail,
 } from "@/lib/analytics";
-import {
-  getBudgetStatuses,
-  getOldestSuccessfulSyncDay,
-  recurringDueThisMonth,
-} from "@/lib/budgets";
+import { getBudgetStatuses, getSuccessfulSyncRange, recurringDueThisMonth } from "@/lib/budgets";
 import { projectUpcomingCharges } from "@/lib/recurring-detection";
+import { getUncategorizedTransactionCount } from "@/lib/transactions";
 import { GET } from "../route";
 
 const get = (query: string) => GET(new Request(`http://localhost:3000/api/insights${query}`));
@@ -94,20 +97,124 @@ describe("GET /api/insights", () => {
     vi.setSystemTime(new Date("2026-06-15T09:00:00Z"));
     const res = await get("?year=2026&month=6");
     const body = await res.json();
-    expect(Object.keys(body).sort()).toEqual(["insights", "today"]);
+    expect(Object.keys(body).sort()).toEqual(["insights", "today", "unsynced"]);
     expect(body.today).toBe("2026-06-15");
     expect(body.insights).toEqual([]);
   });
 
   it("compares the month through the sync day it reads once for every judgement", async () => {
     vi.setSystemTime(new Date("2026-12-14T09:00:00Z"));
-    vi.mocked(getOldestSuccessfulSyncDay)
+    vi.mocked(getSuccessfulSyncRange)
       .mockClear()
-      .mockResolvedValueOnce({ israelDay: "2026-12-04" });
+      .mockResolvedValueOnce({
+        oldest: new Date("2026-12-04T09:00:00Z"),
+        freshest: new Date("2026-12-04T09:00:00Z"),
+      });
     await get("?year=2026&month=12");
-    expect(getOldestSuccessfulSyncDay).toHaveBeenCalledTimes(1);
+    expect(getSuccessfulSyncRange).toHaveBeenCalledTimes(1);
     expect(vi.mocked(buildInsightFacts).mock.calls[0][0].syncDay).toEqual({
       israelDay: "2026-12-04",
+    });
+  });
+
+  describe("a month that holds a row a bank listed ahead", () => {
+    // Invented: today is 6 December; the last sync was on 27 November and a
+    // furniture installment dated 2 December is already listed.
+    const row = (id: string, date: string): MonthTransactionDetail => ({
+      id,
+      date,
+      description: "ריהוט לדוגמה",
+      customDescription: null,
+      chargedAmount: -260,
+      categoryId: "furniture",
+      categoryType: "expense",
+      categoryName: null,
+      categoryColor: null,
+      categoryIcon: null,
+      reconciliationRole: null,
+    });
+    const day = (iso: string) => new Date(`${iso}T09:00:00Z`);
+    const syncedAt = (oldest: string, freshest: string) =>
+      vi.mocked(getSuccessfulSyncRange).mockResolvedValue({
+        oldest: day(oldest),
+        freshest: day(freshest),
+      });
+    const kindsOf = async (query: string): Promise<string[]> =>
+      ((await (await get(query)).json()) as { insights: { kind: string }[] }).insights.map(
+        (i) => i.kind,
+      );
+
+    beforeEach(() => {
+      vi.setSystemTime(new Date("2026-12-06T09:00:00Z"));
+      vi.mocked(getMonthTransactionDetails).mockImplementation(async (year, month) =>
+        month === 12
+          ? [row("listed-ahead", "2026-12-02")]
+          : year === 2026 && month === 11
+            ? [row("november", "2026-11-02")]
+            : [],
+      );
+      vi.mocked(getBudgetStatuses).mockResolvedValue([
+        {
+          budget: { id: "b1", categoryId: "furniture" },
+          pace: { verdict: "over", spent: 260, limit: 200 },
+        },
+      ] as unknown as Awaited<ReturnType<typeof getBudgetStatuses>>);
+      vi.mocked(getUncategorizedTransactionCount).mockResolvedValue(2);
+    });
+
+    afterEach(() => {
+      vi.mocked(getSuccessfulSyncRange).mockResolvedValue({ oldest: null, freshest: null });
+      vi.mocked(getBudgetStatuses).mockResolvedValue([]);
+      vi.mocked(getUncategorizedTransactionCount).mockResolvedValue(0);
+    });
+
+    const SPENDING = ["biggest-expense", "budget-risk", "category-jump"];
+
+    it("is silent about its spending when nothing of it has synced, and says so", async () => {
+      syncedAt("2026-11-27", "2026-11-28");
+      const body = await (await get("?year=2026&month=12")).json();
+      expect(body.unsynced).toBe(true);
+      expect(body.insights.map((i: { kind: string }) => i.kind)).toEqual([
+        "uncategorized",
+        "recap",
+      ]);
+    });
+
+    it("keeps its insights when only some institutions have synced it", async () => {
+      syncedAt("2026-11-27", "2026-12-04");
+      expect(await kindsOf("?year=2026&month=12")).toEqual(
+        expect.arrayContaining(["biggest-expense", "budget-risk"]),
+      );
+    });
+
+    it("keeps its insights when every institution has synced it", async () => {
+      syncedAt("2026-12-05", "2026-12-05");
+      const body = await (await get("?year=2026&month=12")).json();
+      expect(body.unsynced).toBe(false);
+      expect(body.insights.map((i: { kind: string }) => i.kind)).toEqual(
+        expect.arrayContaining(["biggest-expense", "budget-risk"]),
+      );
+    });
+
+    it("leaves the other kinds exactly as a synced month has them", async () => {
+      syncedAt("2026-12-05", "2026-12-05");
+      const synced = await kindsOf("?year=2026&month=12");
+      syncedAt("2026-11-27", "2026-11-28");
+      const unsynced = await kindsOf("?year=2026&month=12");
+      expect(unsynced).toEqual(synced.filter((kind) => !SPENDING.includes(kind)));
+    });
+
+    it("never calls a closed month unsynced, whatever its institutions last synced", async () => {
+      syncedAt("2026-10-27", "2026-10-28");
+      const body = await (await get("?year=2026&month=11")).json();
+      expect(body.unsynced).toBe(false);
+      expect(body.insights.map((i: { kind: string }) => i.kind)).toContain("biggest-expense");
+    });
+
+    it("never calls a first-run install unsynced", async () => {
+      vi.mocked(getSuccessfulSyncRange).mockResolvedValue({ oldest: null, freshest: null });
+      const body = await (await get("?year=2026&month=12")).json();
+      expect(body.unsynced).toBe(false);
     });
   });
 
