@@ -3,7 +3,7 @@ import { countedThroughToday, monthToDateWindow } from "../month-to-date";
 
 const MARCH = { year: 2026, month: 3 };
 const at = (date: string) => ({ date });
-/** The window as of a sync on `today`: the comparison main made before the data day (#415). */
+/** The window as of a sync on `today`: every day through today is a data day. */
 const syncedToday = <R extends { date: string }>(
   month: { year: number; month: number },
   today: string,

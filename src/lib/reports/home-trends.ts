@@ -333,7 +333,9 @@ function quietCategories(
   spent: CategorySpendingNode[],
   previousWhole: () => CategorySpendingNode[],
 ): QuietCategory[] {
-  if (!areQuietCategoriesVisible(input.month, window.through)) return [];
+  // Judged as of the last day compared (the data day), not the calendar day.
+  const knownThrough = window.through;
+  if (!areQuietCategoriesVisible(input.month, knownThrough)) return [];
   if (comparison.state === "incomplete-history" || comparison.state === "no-history") return [];
   const spentIds = new Set(spent.map((n) => n.categoryId));
   return previousWhole()

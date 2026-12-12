@@ -512,3 +512,44 @@ describe("buildHomeTrends — a running month compared through the data day (#41
     expect(closed(SYNCED_4TH)).toBe(closed({ israelDay: TODAY }));
   });
 });
+
+describe("buildHomeTrends — a sync on today changes nothing (#415)", () => {
+  // Generated invented months, their days drawn from a fixed list.
+  const DAYS = [1, 2, 4, 5, 6, 7, 8, 9, 14, 16, 17, 18, 21, 22, 23, 24, 25, 27, 28];
+  const LEAVES = ["grocery", "dining", "transport", "salary", "fund"];
+  const AMOUNTS = [50, 100, 250, 400, 600, 1000, 2500];
+  const pad = (n: number) => String(n).padStart(2, "0");
+
+  function world(seed: number) {
+    let s = seed;
+    const next = () => {
+      s = (s * 1103515245 + 12345) % 2147483648;
+      return s / 2147483648;
+    };
+    const pick = <T>(xs: readonly T[]) => xs[Math.floor(next() * xs.length)];
+    const monthAt = (index: number) => ({ year: Math.floor(index / 12), month: (index % 12) + 1 });
+    const todayIndex = 2026 * 12 + Math.floor(next() * 12);
+    const todayMonth = monthAt(todayIndex);
+    const today = `${todayMonth.year}-${pad(todayMonth.month)}-${pad(pick(DAYS))}`;
+    const rows: HomeTrendRow[] = [];
+    for (let back = 0; back < 14; back++) {
+      const m = monthAt(todayIndex - back);
+      for (let i = Math.floor(next() * 9); i > 0; i--) {
+        const leaf = pick(LEAVES);
+        const sign = leaf === "salary" || next() < 0.1 ? 1 : -1;
+        rows.push(row(`${m.year}-${pad(m.month)}-${pad(pick(DAYS))}`, leaf, sign * pick(AMOUNTS)));
+      }
+    }
+    return { selected: monthAt(todayIndex - pick([0, 0, 0, 1, 2, 11])), today, rows };
+  }
+
+  it("draws every figure and caption field as the comparison through today did", () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const { selected, today, rows } = world(seed);
+      const asOf = (syncDay: SyncDay | null) =>
+        JSON.stringify(buildHomeTrends(input(selected, today, rows, ALL_HISTORY, syncDay)));
+      // No data day is the path every month took before #415: through today.
+      expect(asOf({ israelDay: today }), `seed ${seed}`).toBe(asOf(null));
+    }
+  });
+});

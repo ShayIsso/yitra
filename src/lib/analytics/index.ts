@@ -16,7 +16,6 @@ import {
 import { bankKindOf } from "@/lib/bank-registry";
 import { israelCalendarDay, type SyncDay } from "@/lib/calendar";
 import type { Cadence } from "@/lib/recurring-detection";
-import type { SyncDay } from "@/lib/calendar";
 import {
   monthPosition,
   previousMonth,
@@ -812,8 +811,9 @@ export function buildInsightFacts(sources: InsightSources): InsightFacts {
   const started = position.phase !== "not-started";
   const window = monthToDateWindow(month, today, sources.rows, sources.syncDay);
   // The month's own rows, a row after the data day included: only the
-  // category comparison stops at the data day. Lumps are filtered here for the row-level biggest-expense read; category
-  // spend drops them on its own. A reversed posting never happened, so it is
+  // category comparison stops at the data day. Lumps are filtered here for
+  // the row-level biggest-expense read; category spend drops them on its
+  // own. A reversed posting never happened, so it is
   // never the month's biggest expense, even when the reversal lands in the
   // next month's first days; a margin row dated after today is not in yet.
   const charges = excludeSettlementLumps(countedThroughToday(month, today, sources.rows.month));

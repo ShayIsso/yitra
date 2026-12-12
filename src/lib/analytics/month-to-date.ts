@@ -6,12 +6,13 @@
  */
 import { monthDataDay, type SyncDay } from "@/lib/calendar";
 import { monthPosition, previousMonth, type InsightMonth } from "./insights";
+import { monthDateRange } from "./month-window";
 
 const dayOf = (row: { date: string }) => Number(row.date.slice(8, 10));
 
-const pad = (n: number) => String(n).padStart(2, "0");
+const lastDateOf = ({ year, month }: InsightMonth) => monthDateRange(year, month).to;
 
-const daysIn = ({ year, month }: InsightMonth) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+const daysIn = (month: InsightMonth) => Number(lastDateOf(month).slice(8, 10));
 
 /**
  * Where `month` stands as of `today`, as the predicate a row of it (or of the
@@ -103,7 +104,7 @@ export function monthToDateWindow<R extends { date: string }>(
   if (cut === null) return null;
   const window = {
     basis: cut.basis,
-    through: `${month.year}-${pad(month.month)}-${pad(cut.through)}`,
+    through: `${lastDateOf(month).slice(0, 8)}${String(cut.through).padStart(2, "0")}`,
     month: rows.month.filter(cut.counts),
     previous: rows.previous.filter(cut.counts),
   };
