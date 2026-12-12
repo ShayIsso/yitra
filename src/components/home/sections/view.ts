@@ -11,10 +11,12 @@ import type {
   SavingsTargetStatus,
   SavingsTargetVerdict,
 } from "@/lib/budgets";
-import type { TopMerchant } from "@/lib/analytics";
+import type { AccountBalance, TopMerchant } from "@/lib/analytics";
+import { bankKindOf } from "@/lib/bank-registry";
 import type { OnboardingPathFacts } from "@/lib/onboarding/path";
 import type { SyncRunStatus } from "@/lib/sync/runs";
 import { toLocalDate } from "@/components/transactions/days";
+import { HEBREW_MONTHS, type YearMonth } from "@/components/reports/format";
 import { verdictNeedsAttention } from "@/lib/budgets/verdict";
 import { transactionsHref } from "@/lib/transactions/view-params";
 import type { SectionFigures } from "../outlook-view";
@@ -40,31 +42,45 @@ export const UPCOMING_SECTION_ID = "upcoming-charges";
 
 // The subscriptions and reconciliation pages compute their whole alert and
 // inbox state on every load, so landing on the page is the filter.
-const ATTENTION_DEFS: readonly Omit<AttentionItem, "count">[] = [
+type AttentionDef = Omit<AttentionItem, "count" | "label"> & {
+  /** Hebrew counts one in the singular, with the noun's gender, not "1" before a plural. */
+  label: { one: string; many: string };
+};
+
+const ATTENTION_DEFS: readonly AttentionDef[] = [
   {
     key: "uncategorized",
-    label: "תנועות בלי קטגוריה",
+    label: { one: "תנועה אחת בלי קטגוריה", many: "תנועות בלי קטגוריה" },
     href: transactionsHref({ uncategorized: true }),
   },
   {
     key: "needsReview",
-    label: "הצעות סיווג לאישור",
+    label: { one: "הצעת סיווג אחת לאישור", many: "הצעות סיווג לאישור" },
     href: transactionsHref({ needsReview: true }),
   },
   {
     key: "lateRecurring",
-    label: "חיובים קבועים באיחור",
+    label: { one: "חיוב קבוע אחד באיחור", many: "חיובים קבועים באיחור" },
     href: `#${UPCOMING_SECTION_ID}`,
   },
-  { key: "anomalies", label: "חריגות במנויים", href: "/subscriptions" },
-  { key: "reviewQueue", label: "התאמות לבדיקה", href: "/reconciliation" },
+  {
+    key: "anomalies",
+    label: { one: "חריגה אחת במנויים", many: "חריגות במנויים" },
+    href: "/subscriptions",
+  },
+  {
+    key: "reviewQueue",
+    label: { one: "התאמה אחת לבדיקה", many: "התאמות לבדיקה" },
+    href: "/reconciliation",
+  },
 ];
 
 /** The queues that hold something, real counts uncapped; an empty queue needs nothing. */
 export function attentionItems(counts: AttentionCounts): AttentionItem[] {
-  return ATTENTION_DEFS.map((def) => ({ ...def, count: counts[def.key] })).filter(
-    (item) => item.count > 0,
-  );
+  return ATTENTION_DEFS.flatMap(({ label, ...def }) => {
+    const count = counts[def.key];
+    return count > 0 ? [{ ...def, label: count === 1 ? label.one : label.many, count }] : [];
+  });
 }
 
 /** One `/api/recurring-upcoming` charge, as the shared "due this month" rule listed it. */
@@ -80,7 +96,8 @@ export type UpcomingForecast = { today: string; thisMonth: RecurringGroup; later
 export const UPCOMING_SHOWN = 5;
 
 export type UpcomingWhen =
-  | { kind: "late" }
+  /** `date` is the day the due rule expected the charge on. */
+  | { kind: "late"; date: string }
   | { kind: "awaiting-category" }
   | { kind: "on"; inDays: number }
   /** The list was judged on another day than the screen's: its plain date. */
@@ -99,7 +116,7 @@ function dayIndex(iso: string): number {
  * `dueCharges[]` carries the same two); only the distance is counted here.
  */
 export function upcomingWhen(charge: UpcomingCharge, today: string): UpcomingWhen {
-  if (charge.late) return { kind: "late" };
+  if (charge.late) return { kind: "late", date: charge.date };
   if (charge.awaitingCategory) return { kind: "awaiting-category" };
   return { kind: "on", inDays: Math.round(dayIndex(charge.date) - dayIndex(today)) };
 }
@@ -140,6 +157,18 @@ const GROUP_LABEL: Record<UpcomingGroupView["key"], string> = {
 };
 
 /**
+ * The list describes now whatever month home shows, and "עוד החודש" is the
+ * month it was judged in. Read against another selected month that would
+ * name the wrong one, so the header names the group's own month (#422).
+ */
+function thisMonthLabel(judgedDay: string, selected: YearMonth | undefined): string {
+  if (selected === undefined) return GROUP_LABEL["this-month"];
+  const [year, month] = judgedDay.split("-").map(Number);
+  if (selected.year === year && selected.month === month) return GROUP_LABEL["this-month"];
+  return `עוד ב${HEBREW_MONTHS[month - 1]}`;
+}
+
+/**
  * The section's two groups, this month's first; a group with no charges is
  * left out. Each keeps the endpoint's order (earliest first, so late charges
  * lead) and its full count and subtotal. One cap covers both groups, filled
@@ -156,6 +185,7 @@ const GROUP_LABEL: Record<UpcomingGroupView["key"], string> = {
 export function upcomingGroups(
   forecast: UpcomingForecast,
   screenDay: string,
+  selectedMonth?: YearMonth,
 ): { groups: UpcomingGroupView[]; hidden: number } {
   const onJudgedDay = forecast.today === screenDay;
   const when = (charge: UpcomingCharge): UpcomingWhen => {
@@ -179,13 +209,19 @@ export function upcomingGroups(
     hidden += group.charges.length - shown.length;
     groups.push({
       key,
-      label: GROUP_LABEL[key],
+      label:
+        key === "this-month" ? thisMonthLabel(forecast.today, selectedMonth) : GROUP_LABEL[key],
       count: group.charges.length,
       total: group.total,
       rows: shown.map((c) => ({ ...c, when: when(c) })),
     });
   }
   return { groups, hidden };
+}
+
+/** A card lists charges ahead of their date; `date` may carry a time, so only its day is compared. */
+export function isFutureDated(date: string, today: string): boolean {
+  return date.slice(0, 10) > today;
 }
 
 export type BalanceTone = { tone: "unknown" } | { tone: "neutral" | "negative"; balance: number };
@@ -200,6 +236,38 @@ export function balanceTone(balance: number | null): BalanceTone {
 export function debitDayHint(isoDate: string): string {
   const date = toLocalDate(isoDate);
   return `${date.getDate()}.${date.getMonth() + 1}`;
+}
+
+export type AccountBalanceView =
+  | BalanceTone
+  | { tone: "bill"; balance: number }
+  | { tone: "bill-charged"; balance: number };
+
+/**
+ * An account's figure. A card account's is a bill, a plain amount: never
+ * "במינוס", never the negative colour (its estimate is stored as an outflow,
+ * the bill is the magnitude). A bill whose debit date has passed without a
+ * sync covering it stays the figure, marked by its line (see
+ * {@link accountDebitLine}). A bank or prepaid account reads by
+ * {@link balanceTone}, an overdrawn one unchanged.
+ */
+export function accountBalanceView(account: AccountBalance): AccountBalanceView {
+  if (bankKindOf(account.bankType) !== "card") return balanceTone(account.balance);
+  if (account.chargedDebit) return { tone: "bill-charged", balance: account.chargedDebit.amount };
+  if (account.balance === null) return { tone: "unknown" };
+  return { tone: "bill", balance: account.balance === 0 ? 0 : -account.balance };
+}
+
+/** The line under a card account: its charged-and-unsynced bill, else its next debit day. */
+export function accountDebitLine(account: AccountBalance): string | null {
+  if (bankKindOf(account.bankType) !== "card") return null;
+  if (account.chargedDebit) {
+    return `חויב ב-${debitDayHint(account.chargedDebit.date)}, עוד לא סונכרן`;
+  }
+  if (account.nextDebitDate && account.balance !== 0) {
+    return `חיוב קרוב ${debitDayHint(account.nextDebitDate)}`;
+  }
+  return null;
 }
 
 export type BudgetRing = {

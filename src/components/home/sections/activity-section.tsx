@@ -8,18 +8,32 @@ import type { RecentTransaction } from "@/lib/analytics";
 import type { Category } from "@/lib/categories";
 import { transactionsHref } from "@/lib/transactions/view-params";
 import type { SectionLoad } from "./load";
+import { isFutureDated } from "./view";
 import { Bone, ListCard, ListSkeleton, ROW, Section, SectionBody, SectionEmpty } from "./parts";
 
 /** How many of the latest rows the feed reads; the transactions page carries the rest. */
 export const ACTIVITY_LIMIT = 8;
 
-function ActivityRow({ tx, category }: { tx: RecentTransaction; category: Category | undefined }) {
+function ActivityRow({
+  tx,
+  category,
+  today,
+}: {
+  tx: RecentTransaction;
+  category: Category | undefined;
+  today: string;
+}) {
   return (
     <li className={ROW}>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="text-body truncate font-medium">{displayName(tx)}</span>
         <span className="text-caption text-muted-foreground mt-0.5 flex min-w-0 items-center">
           <CategoryName category={category} />
+          {isFutureDated(tx.date, today) && (
+            <span className="bg-muted text-muted-foreground text-caption ms-2 shrink-0 rounded-full px-2 font-medium">
+              עתידי
+            </span>
+          )}
         </span>
       </span>
       <ChargedAmount
@@ -95,6 +109,7 @@ export function ActivitySection({
                         <ActivityRow
                           key={tx.id}
                           tx={tx}
+                          today={today}
                           category={tx.categoryId ? categoriesById.get(tx.categoryId) : undefined}
                         />
                       ))}

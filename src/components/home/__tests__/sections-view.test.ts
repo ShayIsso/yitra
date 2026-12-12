@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
+  accountBalanceView,
+  accountDebitLine,
   attentionItems,
   balanceTone,
   budgetRing,
@@ -15,11 +17,13 @@ import {
   relativeDayLabel,
   savingsTargetView,
   upcomingGroups,
+  isFutureDated,
   upcomingWhen,
   UPCOMING_SECTION_ID,
   UPCOMING_SHOWN,
   type UpcomingCharge,
 } from "@/components/home/sections/view";
+import type { AccountBalance } from "@/lib/analytics";
 import type { BudgetPace, SavingsTargetStatus } from "@/lib/budgets";
 
 function charge(overrides: Partial<UpcomingCharge> = {}): UpcomingCharge {
@@ -96,6 +100,7 @@ describe("upcomingWhen", () => {
   it("takes the rule's late verdict as sent", () => {
     expect(upcomingWhen(charge({ date: "2026-11-11", late: true }), TODAY)).toEqual({
       kind: "late",
+      date: "2026-11-11",
     });
   });
 
@@ -282,6 +287,56 @@ describe("debitDayHint", () => {
   it("reads an ISO date as an unpadded day.month", () => {
     expect(debitDayHint("2026-08-09")).toBe("9.8");
     expect(debitDayHint("2026-12-15")).toBe("15.12");
+  });
+});
+
+describe("account figure and line (#419)", () => {
+  const card = (overrides: Partial<AccountBalance> = {}): AccountBalance => ({
+    id: "c1",
+    accountNumber: "1111",
+    balance: -1500,
+    bankType: "max",
+    displayName: "כרטיס לדוגמה",
+    nextDebitDate: "2026-12-16",
+    ...overrides,
+  });
+  const bank = (balance: number | null): AccountBalance => ({
+    id: "b1",
+    accountNumber: "2222",
+    balance,
+    bankType: "discount",
+    displayName: "עו״ש לדוגמה",
+  });
+  const charged = { date: "2026-12-06", amount: 1500 };
+
+  it("shows a card's upcoming bill as a plain amount with its debit day, never overdrawn", () => {
+    expect(accountBalanceView(card())).toEqual({ tone: "bill", balance: 1500 });
+    expect(accountDebitLine(card())).toBe("חיוב קרוב 16.12");
+  });
+
+  it("keeps a passed, unsynced bill as the card's figure with the charged line", () => {
+    const passed = card({ balance: 0, nextDebitDate: null, chargedDebit: charged });
+    expect(accountBalanceView(passed)).toEqual({ tone: "bill-charged", balance: 1500 });
+    expect(accountDebitLine(passed)).toBe("חויב ב-6.12, עוד לא סונכרן");
+  });
+
+  it("shows the charged bill rather than the next one when both exist", () => {
+    const both = card({ chargedDebit: charged });
+    expect(accountBalanceView(both)).toEqual({ tone: "bill-charged", balance: 1500 });
+    expect(accountDebitLine(both)).toBe("חויב ב-6.12, עוד לא סונכרן");
+  });
+
+  it("shows an empty card as zero with no line", () => {
+    const empty = card({ balance: 0, nextDebitDate: null });
+    expect(accountBalanceView(empty)).toEqual({ tone: "bill", balance: 0 });
+    expect(accountDebitLine(empty)).toBeNull();
+  });
+
+  it("leaves a bank account as it was: negative flagged, no debit line", () => {
+    expect(accountBalanceView(bank(-400))).toEqual({ tone: "negative", balance: -400 });
+    expect(accountBalanceView(bank(8300))).toEqual({ tone: "neutral", balance: 8300 });
+    expect(accountBalanceView(bank(null))).toEqual({ tone: "unknown" });
+    expect(accountDebitLine(bank(-400))).toBeNull();
   });
 });
 
@@ -524,5 +579,121 @@ describe("expectsOnboarding", () => {
 
   it("does not when the runs are unknown (a failed read hands [])", () => {
     expect(expectsOnboarding([])).toBe(false);
+  });
+});
+
+describe("home wording (#422)", () => {
+  const TODAY = "2026-12-14";
+
+  describe("a late charge keeps its expected date", () => {
+    it("carries the date the due rule returned, not today's", () => {
+      expect(upcomingWhen(charge({ date: "2026-12-04", late: true }), TODAY)).toEqual({
+        kind: "late",
+        date: "2026-12-04",
+      });
+    });
+
+    it("keeps it on the row of the group", () => {
+      const { groups } = upcomingGroups(
+        {
+          today: TODAY,
+          thisMonth: group([charge({ id: "a", date: "2026-12-04", late: true })], 100),
+          later: NONE,
+        },
+        TODAY,
+      );
+      expect(groups[0].rows[0].when).toEqual({ kind: "late", date: "2026-12-04" });
+    });
+  });
+
+  describe("attention labels count one in the singular", () => {
+    const one = {
+      uncategorized: 1,
+      needsReview: 1,
+      anomalies: 1,
+      reviewQueue: 1,
+      lateRecurring: 1,
+    };
+    const labelsOf = (counts: typeof one) =>
+      Object.fromEntries(attentionItems(counts).map((i) => [i.key, i.label]));
+
+    it("words a single item of every queue in the singular", () => {
+      expect(labelsOf(one)).toEqual({
+        uncategorized: "תנועה אחת בלי קטגוריה",
+        needsReview: "הצעת סיווג אחת לאישור",
+        lateRecurring: "חיוב קבוע אחד באיחור",
+        anomalies: "חריגה אחת במנויים",
+        reviewQueue: "התאמה אחת לבדיקה",
+      });
+    });
+
+    it("keeps the plural from two up, with the count unchanged", () => {
+      const items = attentionItems({
+        uncategorized: 2,
+        needsReview: 5,
+        anomalies: 2,
+        reviewQueue: 4,
+        lateRecurring: 2,
+      });
+      expect(items.map((i) => [i.label, i.count])).toEqual([
+        ["תנועות בלי קטגוריה", 2],
+        ["הצעות סיווג לאישור", 5],
+        ["חיובים קבועים באיחור", 2],
+        ["חריגות במנויים", 2],
+        ["התאמות לבדיקה", 4],
+      ]);
+    });
+  });
+
+  describe("isFutureDated", () => {
+    it("marks only a row dated after the home calendar day", () => {
+      expect(isFutureDated("2026-12-18", TODAY)).toBe(true);
+      expect(isFutureDated("2026-12-14", TODAY)).toBe(false);
+      expect(isFutureDated("2026-12-05", TODAY)).toBe(false);
+    });
+
+    it("compares the calendar day of a timestamped date", () => {
+      expect(isFutureDated("2026-12-14T00:00:00.000Z", TODAY)).toBe(false);
+      expect(isFutureDated("2026-12-18T00:00:00.000Z", TODAY)).toBe(true);
+    });
+
+    it("compares across a month and year end", () => {
+      expect(isFutureDated("2027-01-04", "2026-12-28")).toBe(true);
+    });
+  });
+
+  describe("the upcoming group's month", () => {
+    const forecast = {
+      today: TODAY,
+      thisMonth: group([charge({ id: "a", date: "2026-12-22" })], 100),
+      later: group([charge({ id: "b", date: "2027-01-04" })], 50),
+    };
+    const labels = (month?: { year: number; month: number }) =>
+      upcomingGroups(forecast, TODAY, month).groups.map((g) => g.label);
+
+    it("stays 'עוד החודש' on the running month", () => {
+      expect(labels({ year: 2026, month: 12 })).toEqual(["עוד החודש", "בהמשך"]);
+      expect(labels()).toEqual(["עוד החודש", "בהמשך"]);
+    });
+
+    it("names the group's own month, not the selected one, when another is selected", () => {
+      expect(labels({ year: 2026, month: 11 })).toEqual(["עוד בדצמבר", "בהמשך"]);
+      expect(labels({ year: 2025, month: 12 })).toEqual(["עוד בדצמבר", "בהמשך"]);
+    });
+
+    it("names the month the forecast was judged in, not the screen's day", () => {
+      const lastDay = { ...forecast, today: "2026-11-30" };
+      const [first] = upcomingGroups(lastDay, "2026-12-04", { year: 2026, month: 12 }).groups;
+      expect(first.label).toBe("עוד בנובמבר");
+    });
+
+    it("leaves the group's rows, count and total as they are", () => {
+      const running = upcomingGroups(forecast, TODAY, { year: 2026, month: 12 });
+      const closed = upcomingGroups(forecast, TODAY, { year: 2026, month: 11 });
+      const content = (groups: typeof running.groups) =>
+        groups.map((g) => [g.key, g.count, g.total, g.rows]);
+      expect(content(closed.groups)).toEqual(content(running.groups));
+      expect(closed.hidden).toBe(running.hidden);
+    });
   });
 });

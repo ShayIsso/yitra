@@ -136,7 +136,7 @@ export const HomeSections = React.memo(function HomeSections({
             onboarding={onboardingFacts(attention.data, balances, lastSyncRuns)}
             expectOnboarding={expectsOnboarding(lastSyncRuns)}
           />
-          <UpcomingSection load={upcoming} today={day} />
+          <UpcomingSection load={upcoming} today={day} month={month} />
           <AccountsSection load={accounts} />
         </div>
       </div>

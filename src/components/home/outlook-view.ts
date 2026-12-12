@@ -191,7 +191,7 @@ export function projectedOverLine(o: ActiveOutlook, month: HomeMonth): Projected
   const distance = targetDistance(view);
   if (distance.side !== "over") return null;
   return {
-    excludes: "לא כולל הוצאות שעוד יבואו",
+    excludes: "לא כולל הוצאות שוטפות שעוד יבואו",
     basis: forecastWording(view).basisPhrase,
     amount: distance.amount,
     words: distance.words,
