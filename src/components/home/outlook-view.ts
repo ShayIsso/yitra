@@ -88,9 +88,7 @@ export type DataAge = "fresh" | "held" | "failed";
  * - if its latest read failed it is `failed`: the error and retry, which wins
  *   over `held` so a retry in flight keeps the error card;
  * - otherwise, and always for data not behind the outlook, it is `fresh`:
- *   drawn with the live fact, as it was before the generation existed. A same-month
- *   refetch therefore keeps its figures on screen unless the outlook answered
- *   for a newer generation first.
+ *   drawn with the live fact.
  */
 export function dataAge(
   outlookGeneration: number | undefined,
