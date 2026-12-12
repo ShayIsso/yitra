@@ -1,5 +1,5 @@
 import type { MonthOutlook } from "@/lib/budgets";
-import { israelCalendarDay } from "@/lib/calendar";
+import { isUnsyncedReach, israelCalendarDay } from "@/lib/calendar";
 import { monthKey } from "@/components/reports/format";
 import { forecastView, forecastWording, targetDistance } from "./forecast-view";
 import { monthName, type HomeMonth } from "./month";
@@ -55,7 +55,7 @@ export function closedVerdict(o: ClosedOutlook): ClosedVerdict {
  * Rows can't tell, since a bank lists installments ahead (#375).
  */
 export function isMonthUnsynced(o: OutlookResponse | null): boolean {
-  return o !== null && "dataDay" in o && o.dataDay === null && !o.anySyncedThisMonth;
+  return o !== null && "dataDay" in o && isUnsyncedReach(o);
 }
 
 /** Whether the shown month has synced, as far as home knows yet. */

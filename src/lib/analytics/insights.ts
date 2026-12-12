@@ -109,6 +109,12 @@ export type InsightFacts = {
   month: InsightMonth;
   /** YYYY-MM-DD. */
   today: string;
+  /**
+   * A running month with nothing of it synced (CONTEXT.md "month outlook"):
+   * the insights that describe its spending stay silent, since its rows can
+   * only be ones a bank listed ahead.
+   */
+  unsynced?: true;
   cardDebits: CardDebitFact[];
   attention: { uncategorized: number; needsReview: number };
   budgets: BudgetFact[];
@@ -258,16 +264,17 @@ export function selectInsights(facts: InsightFacts): Insight[] {
   const phase = monthPosition(facts.month, facts.today).phase;
   if (phase === "not-started") return [];
   const current = phase === "current";
+  const speaks = !facts.unsynced;
   const candidates: (Insight | null)[] = [
     current ? cardDebitInsight(facts.cardDebits) : null,
     countInsight("uncategorized", facts.attention.uncategorized),
     countInsight("needs-review", facts.attention.needsReview),
-    current ? budgetRiskInsight(facts.budgets) : null,
+    current && speaks ? budgetRiskInsight(facts.budgets) : null,
     current ? upcomingRecurringInsight(facts.upcomingRecurring) : null,
-    isMonthOverMonthChangeVisible(facts.month, facts.today)
+    speaks && isMonthOverMonthChangeVisible(facts.month, facts.today)
       ? categoryJumpInsight(facts.categoryChanges, facts.comparedThrough)
       : null,
-    facts.biggestExpense ? { kind: "biggest-expense", ...facts.biggestExpense } : null,
+    speaks && facts.biggestExpense ? { kind: "biggest-expense", ...facts.biggestExpense } : null,
     facts.recap ? { kind: "recap", ...facts.recap } : null,
   ];
   return candidates.filter((i): i is Insight => i !== null);
