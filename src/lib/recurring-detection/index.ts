@@ -32,6 +32,7 @@ export {
   projectUpcomingCharges,
   DEFAULT_HORIZON_DAYS,
   indexChargesByMerchant,
+  reversalCreditsAsOf,
   reversedAsOf,
   seriesCharges,
 } from "./project";

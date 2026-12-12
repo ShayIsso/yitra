@@ -403,6 +403,40 @@ describe("buildInsightFacts", () => {
       });
     });
 
+    describe("pairs a refund with its own merchant's purchase (#412)", () => {
+      // Rows default to one shop; the series is another merchant. Invented figures.
+      const seriesCharge = (date: string) => row(date, -40, "car", { description: "מנוי לדוגמה" });
+      const biggestOf = (
+        today: string,
+        month: InsightTransactionRow[],
+        previous: InsightTransactionRow[] = [],
+      ) =>
+        buildInsightFacts(sources({ today, rows: { month, previous, beforePrevious: [] } }))
+          .biggestExpense;
+
+      it("names the series' charge when the refund beside it takes back the shop's purchase", () => {
+        const charge = seriesCharge("2026-03-06");
+        expect(
+          biggestOf("2026-03-09", [
+            row("2026-03-05", -40, "car"),
+            charge,
+            row("2026-03-08", 40, "car"),
+          ]),
+        ).toMatchObject({ transactionId: charge.id, amount: 40 });
+      });
+
+      it("names it when the refunded purchase is dated in the month before", () => {
+        const charge = seriesCharge("2026-03-02");
+        expect(
+          biggestOf(
+            "2026-03-06",
+            [charge, row("2026-03-04", 40, "car")],
+            [row("2026-02-27", -40, "car")],
+          ),
+        ).toMatchObject({ transactionId: charge.id, amount: 40 });
+      });
+    });
+
     describe("across the month boundary", () => {
       // March 2026 judged closed in April; invented figures.
       const closedMarch = (
@@ -764,6 +798,20 @@ describe("buildInsightFacts", () => {
           date: "2026-03-20",
           amount: 700,
         });
+      });
+
+      it("keeps another merchant's charge standing when the credit is its own merchant's refund (#412)", () => {
+        expect(
+          day(
+            [
+              row("2026-03-02", -2400, "car", { description: "מנוי לדוגמה" }),
+              row("2026-03-04", 2400, "car"),
+              row("2026-03-21", -700, "super"),
+            ],
+            [],
+            [row("2026-02-27", -2400, "car")],
+          ),
+        ).toMatchObject({ date: "2026-03-02", amount: 2400 });
       });
 
       it("nets it on its own day when the month before's charge was reversed there already", () => {

@@ -6,6 +6,7 @@ import {
   type OutlookRecurringCharge,
   type OutlookRow,
 } from "@/lib/budgets";
+import { evidenceOf } from "./recurring-world";
 
 /** All figures and names invented. Rent is a confirmed monthly series of ₪4,000. */
 const NOW = new Date("2026-06-20T09:00:00Z");
@@ -215,5 +216,48 @@ describe("monthOutlook — a reversed posting is not an arrival", () => {
     const judged = monthOutlook(input({ rows, recurring: [rent("2026-06-10", [rentDebit.id])] }));
     expect(judged).toEqual(before);
     expect(judged).toMatchObject({ spent: 4600, dueRecurring: 0, remaining: 15400 });
+  });
+
+  describe("judges reversals on the due rule's evidence (#412)", () => {
+    const rentEarly = row("rent-2", "2026-06-02", -4000, "rent");
+    const furniture = { description: "רהיטים לדוגמה" };
+    const purchase = row("furniture-28", "2026-05-28", -4000, "rent", furniture);
+    const refund = row("furniture-refund-4", "2026-06-04", 4000, "rent", furniture);
+    const recurring = [rent("2026-06-02", [rentEarly.id])];
+    const syncedOn = (day: string) => ({
+      today: "2026-06-07",
+      lastSuccessfulSyncAt: new Date(`${day}T06:00:00Z`),
+      freshestSuccessfulSyncAt: new Date(`${day}T06:00:00Z`),
+    });
+
+    it.each(["2026-06-07", "2026-06-05", "2026-06-02"])(
+      "with the data day on %s, leaves the rent arrived when the refund takes back its own purchase from the month before, as a refund that pairs with nothing would",
+      (day) => {
+        const judged = monthOutlook(
+          input({
+            ...syncedOn(day),
+            rows: [rentEarly, refund],
+            reversalEvidence: evidenceOf([purchase, rentEarly, refund]),
+            recurring,
+          }),
+        );
+        const unpaired = monthOutlook(
+          input({
+            ...syncedOn(day),
+            rows: [rentEarly, { ...refund, categoryId: "furniture" }],
+            recurring,
+          }),
+        );
+        expect(judged).toEqual(unpaired);
+        expect(active(judged).dueCharges).toEqual([]);
+      },
+    );
+
+    it("pairs over the month's counted rows alone without reversalEvidence, so the refund reverses the rent", () => {
+      const outlook = active(
+        monthOutlook(input({ ...syncedOn("2026-06-07"), rows: [rentEarly, refund], recurring })),
+      );
+      expect(outlook.dueCharges.map((c) => c.id)).toEqual(["series-rent"]);
+    });
   });
 });

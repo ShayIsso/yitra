@@ -1,3 +1,5 @@
+import type { ReconciliationRole } from "@/lib/analytics";
+
 /** The three cadences we detect. Annual = once per year. */
 export type Cadence = "monthly" | "quarterly" | "annual";
 
@@ -39,6 +41,8 @@ export type DetectionTransaction = {
   /** Pairs a reversed posting with its credit. Absent: uncategorized, never reversed. */
   categoryId?: string | null;
   categoryType?: string | null;
+  /** Detection never reads it (CONTEXT.md "reversed posting"). */
+  reconciliationRole?: ReconciliationRole;
 };
 
 /**

@@ -32,10 +32,12 @@ import {
   syncDayOf,
   type MonthDataReach,
 } from "@/lib/calendar";
+import type { DetectionTransaction } from "@/lib/recurring-detection";
 import { isMonthClosed, monthElapsed, type YearMonth } from "./pace";
 import { countedRows, type OutlookRow } from "./outlook-rows";
 import {
   judgeRecurring,
+  monthReversalsAsOf,
   recurringTotal,
   type DueRecurringCharge,
   type OutlookRecurringCharge,
@@ -86,6 +88,18 @@ export type MonthOutlookInput = {
   target: number | null;
   /** Every stored row dated inside `month`, any category type and status. */
   rows: OutlookRow[];
+  /**
+   * The recurring evidence `recurring` was judged on (`recurringDueThisMonth`'s
+   * `transactions`). Reversals are judged on it as the due rule judges them
+   * ({@link monthReversalsAsOf}), as of today and as of the data day, so the
+   * hero and the due list pair alike (#412, #353). No figure reads it.
+   *
+   * The store always passes it. Only unit tests omit it, and then the month's
+   * counted rows pair alone, without the month before: the reading #412
+   * replaced. It stays optional because the outlook suites build their
+   * inputs in several local helpers, not one.
+   */
+  reversalEvidence?: readonly DetectionTransaction[];
   recurring: OutlookRecurringCharge[];
   history: PriorMonthExpenses[];
   /**
@@ -303,7 +317,7 @@ function spendAfterDataDay(daily: readonly number[], dataDay: number) {
  * base never hangs on which posted first. None when every reversal is dated
  * on or before the data day.
  */
-function standInPosting<P extends { row: OutlookRow; reversal: OutlookRow }>(
+function standInPosting<P extends { row: OutlookRow; reversal: { id: string; date: string } }>(
   postings: readonly P[],
   seriesAmount: number,
   dataDate: string,
@@ -316,6 +330,38 @@ function standInPosting<P extends { row: OutlookRow; reversal: OutlookRow }>(
     .at(0);
 }
 
+/** The reversal pairing the outlook judges on (CONTEXT.md "reversed posting"). */
+type ReversalPairing = {
+  /** The postings reversed as of `day`: only credits dated by then reverse anything. */
+  reversedAsOf(day: string): ReadonlySet<string>;
+  /** Each posting reversed as of today, with the credit that reversed it. */
+  creditsToday: ReadonlyMap<string, { id: string; date: string }>;
+};
+
+/**
+ * The due rule's own pairing over its evidence, so the hero and the due list
+ * agree by construction (#353); without it, the month's counted rows alone.
+ */
+function reversalPairing(
+  evidence: readonly DetectionTransaction[] | undefined,
+  counted: readonly OutlookRow[],
+  today: string,
+  monthEnd: string,
+): ReversalPairing {
+  const creditsAsOf = evidence
+    ? (day: string) => monthReversalsAsOf(evidence, day, monthEnd)
+    : (day: string) => reversalCredits(counted.filter((r) => r.date <= day));
+  const dateOf = new Map([...(evidence ?? []), ...counted].map((r) => [r.id, r.date]));
+  const onToday = creditsAsOf(today);
+  return {
+    reversedAsOf: (day) =>
+      day === today ? new Set(onToday.keys()) : new Set(creditsAsOf(day).keys()),
+    creditsToday: new Map(
+      [...onToday].map(([posting, credit]) => [posting, { id: credit, date: dateOf.get(credit)! }]),
+    ),
+  };
+}
+
 /**
  * The projection stands on the data day (CONTEXT.md "data day"): this month's
  * pace and the recurring charges still to land are judged on the rows through
@@ -326,6 +372,7 @@ function standInPosting<P extends { row: OutlookRow; reversal: OutlookRow }>(
 function project(args: {
   /** The month's counted rows through today. */
   counted: OutlookRow[];
+  pairing: ReversalPairing;
   spent: number;
   usualMonth: number;
   recurring: readonly OutlookRecurringCharge[];
@@ -336,7 +383,7 @@ function project(args: {
   dayOfMonth: number;
   daysInMonth: number;
 }): { projection: Projection; basis: ProjectionBasis } {
-  const { counted, spent, usualMonth, month, dataDay, dayOfMonth, daysInMonth } = args;
+  const { counted, pairing, spent, usualMonth, month, dataDay, dayOfMonth, daysInMonth } = args;
   const daysWithData = dataDay ?? 0;
   const dataDate = dataDay === null ? null : isoDay(month, dataDay);
   const monthStart = isoDay(month, 1);
@@ -355,6 +402,7 @@ function project(args: {
     monthEnd,
     dataDate ?? monthStart,
     dataDate,
+    dataDate === null ? new Set() : pairing.reversedAsOf(dataDate),
   );
 
   // A series the data day saw arrive, every posting it saw reversed since
@@ -366,15 +414,12 @@ function project(args: {
   // posted again after the data day is not due, yet still needs its stand-in.
   const standInReversals = new Set<string>();
   if (dataDate !== null) {
-    const reversedBy = reversalCredits(counted);
+    const reversedBy = pairing.creditsToday;
     const rowById = new Map(counted.map((r) => [r.id, r]));
     for (const c of chargesAsOfDataDay) {
       const seen = c.postingIds ?? [];
       if (!c.arrived || seen.length === 0 || !seen.every((id) => reversedBy.has(id))) continue;
-      const postings = seen.map((id) => ({
-        row: rowById.get(id)!,
-        reversal: rowById.get(reversedBy.get(id)!)!,
-      }));
+      const postings = seen.map((id) => ({ row: rowById.get(id)!, reversal: reversedBy.get(id)! }));
       const standIn = standInPosting(postings, c.amount, dataDate);
       if (standIn) standInReversals.add(standIn.reversal.id);
     }
@@ -533,12 +578,14 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
   }
 
   const monthEnd = isoDay(month, elapsed.daysInMonth);
+  const pairing = reversalPairing(input.reversalEvidence, counted, today, monthEnd);
   const { due: dueCharges } = judgeRecurring(
     input.recurring,
     counted,
     monthEnd,
     today,
     syncDayOf(asOf).israelDay,
+    pairing.reversedAsOf(today),
   );
   const dueRecurring = recurringTotal(dueCharges);
 
@@ -550,6 +597,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
       ? null
       : project({
           counted,
+          pairing,
           spent,
           usualMonth,
           recurring: input.recurring,
