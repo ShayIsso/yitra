@@ -1,6 +1,6 @@
 import * as React from "react";
-import { useMonthLoad } from "../month-load";
-import { behindOutlook } from "../outlook-view";
+import { useMonthLoad, type MonthLoadView } from "../month-load";
+import type { DataAge } from "../outlook-view";
 
 /** Data read for every month alike (balances, queues, the latest rows): a month change keeps it. */
 export const ANY_MONTH = "any";
@@ -14,11 +14,8 @@ export type SectionLoad<T> = {
   failed: boolean;
   /** A read has not been answered yet. */
   pending: boolean;
-  /** `data` is the key's own, kept on screen while a re-read is pending. */
-  current: boolean;
-  /** The latest read failed, whether or not `data` is still on screen. */
-  readFailed: boolean;
-  dataAt?: number;
+  /** The underlying read, for `dataAge`. */
+  read: Pick<MonthLoadView<T>, "current" | "pending" | "failed" | "dataGeneration">;
   retry: () => void;
 };
 
@@ -28,42 +25,45 @@ export type SectionLoad<T> = {
  * Each section reads and retries on its own, so one failure blanks only that
  * section.
  */
-export function useSectionLoad<T>(url: string, key: string, refreshKey: string): SectionLoad<T> {
+export function useSectionLoad<T>(
+  url: string,
+  key: string,
+  refreshKey: string,
+  generation: number,
+): SectionLoad<T> {
   const [attempt, setAttempt] = React.useState(0);
-  const load = useMonthLoad<T>(key, `${refreshKey}:${attempt}`, (signal) =>
-    // A microtask later: child effects run before their parent's, and the
-    // hero's outlook request (first on screen) must not queue behind the
-    // sections on the browser's per-host connection limit.
-    Promise.resolve().then(async () => {
-      const res = await fetch(url, { signal });
-      if (!res.ok) throw new Error(String(res.status));
-      return (await res.json()) as T;
-    }),
+  const load = useMonthLoad<T>(
+    key,
+    `${refreshKey}:${attempt}`,
+    (signal) =>
+      // A microtask later: child effects run before their parent's, and the
+      // hero's outlook request (first on screen) must not queue behind the
+      // sections on the browser's per-host connection limit.
+      Promise.resolve().then(async () => {
+        const res = await fetch(url, { signal });
+        if (!res.ok) throw new Error(String(res.status));
+        return (await res.json()) as T;
+      }),
+    { read: () => generation, at: "request" },
   );
   const retry = React.useCallback(() => setAttempt((a) => a + 1), []);
+  return sectionLoadOf(load, retry);
+}
+
+/** A read's view as a section's load. */
+export function sectionLoadOf<T>(load: MonthLoadView<T>, retry: () => void): SectionLoad<T> {
   const data = load.current ? load.data : null;
   return {
     data,
     last: load.data,
     failed: data === null && load.failed,
     pending: load.pending,
-    current: load.current,
-    readFailed: load.failed,
-    dataAt: load.dataAt,
+    read: load,
     retry,
   };
 }
 
-/**
- * A section whose latest read failed while its data is behind the outlook
- * answer draws its error with a retry, not that data under the new sync fact.
- * Data not behind the outlook stays on screen through a failed re-read.
- */
-export function failedBehind<T>(
-  load: SectionLoad<T>,
-  outlookDataAt: number | undefined,
-): SectionLoad<T> {
-  return load.readFailed && behindOutlook(outlookDataAt, load)
-    ? { ...load, data: null, failed: true }
-    : load;
+/** A section whose data is `failed` behind the outlook draws its error with a retry, not that data. */
+export function failedBehind<T>(load: SectionLoad<T>, age: DataAge): SectionLoad<T> {
+  return age === "failed" ? { ...load, data: null, failed: true } : load;
 }

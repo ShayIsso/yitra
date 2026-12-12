@@ -3,11 +3,12 @@ import {
   INITIAL_MONTH_LOAD,
   monthLoadReducer,
   monthLoadView,
-  settleAction,
   type MonthLoad,
   type MonthLoadAction,
 } from "@/components/home/month-load";
 import {
+  dataAge,
+  drawnData,
   monthSyncFact,
   notSyncedYetLine,
   sectionFact,
@@ -15,7 +16,7 @@ import {
   type OutlookOf,
   type OutlookResponse,
 } from "@/components/home/outlook-view";
-import { failedBehind, type SectionLoad } from "@/components/home/sections/load";
+import { failedBehind, sectionLoadOf } from "@/components/home/sections/load";
 import { budgetTileView, merchantsView } from "@/components/home/sections/view";
 import {
   categoriesView,
@@ -70,20 +71,20 @@ const answer = (
   seq: number,
   key: string,
   outlook: OutlookResponse,
-  at = seq,
+  generation = 0,
 ): MonthLoadAction<Load> => ({
   type: "settle",
   seq,
   key,
   result: { ok: true, data: { outlook } },
-  at,
+  generation,
 });
-const failure = (seq: number, key: string, at = seq): MonthLoadAction<Load> => ({
+const failure = (seq: number, key: string, generation = 0): MonthLoadAction<Load> => ({
   type: "settle",
   seq,
   key,
   result: { ok: false },
-  at,
+  generation,
 });
 const figuresAfter = (...actions: MonthLoadAction<Load>[]) =>
   sectionFigures(monthSyncFact(monthLoadView(run(...actions))), DEC);
@@ -233,140 +234,235 @@ describe("monthSyncFact and sectionFigures (#375)", () => {
   });
 });
 
-describe("a section's data older than the outlook answer (#410)", () => {
-  // December had not synced. `at` is the load clock: the outlook answered at 2
-  // and a section at 3. Then the data under the screen changes.
-  const outlookBefore = [request(1, "2026-12"), answer(1, "2026-12", thin(), 2)];
-  const sectionBefore = [request(1, "2026-12", "0"), answer(1, "2026-12", thin(), 3)];
-  const outlookReread = [...outlookBefore, request(2, "2026-12")];
-  const outlookAnswers = [...outlookReread, answer(2, "2026-12", synced, 6)];
-  const sectionReread = [...sectionBefore, request(2, "2026-12", "1")];
-  const WANTS = { key: "2026-12", revision: "1" };
+describe("a section's data against the outlook's generation (#410)", () => {
+  // The screen starts at generation 0. A sync or a target save raises it to 1
+  // (a second quick one to 2). Data is tagged with the generation it was
+  // requested under; the outlook's answer with the one current when it landed.
+  const DECEMBER = "2026-12";
+  const NEW_FACT = { kind: "show", notSynced: null };
+  const OLD_FACT = { kind: "show", notSynced: NOT_SYNCED };
+  const at0 = (): MonthLoadAction<Load>[] => [
+    request(1, DECEMBER, "0"),
+    answer(1, DECEMBER, thin(), 0),
+  ];
+  const outlookBefore = at0();
+  const sectionBefore = at0();
+  const reread = (revision: string) => request(2, DECEMBER, revision);
+  /** The outlook answered the generation-1 re-read (as synced). */
+  const outlookAnswers1 = [...outlookBefore, reread("1"), answer(2, DECEMBER, synced, 1)];
+  const sectionReread1 = [...sectionBefore, reread("1")];
+  const sectionLanded1 = [...sectionReread1, answer(2, DECEMBER, synced, 1)];
+  const WANTS_1 = { key: DECEMBER, revision: "1" };
 
+  const age = (
+    outlook: MonthLoadAction<Load>[],
+    section: MonthLoadAction<Load>[],
+    wanted?: { key: string; revision: string },
+  ) =>
+    dataAge(monthLoadView(run(...outlook)).dataGeneration, monthLoadView(run(...section), wanted));
   const draws = (
     outlook: MonthLoadAction<Load>[],
     section: MonthLoadAction<Load>[],
     wanted?: { key: string; revision: string },
-  ) => {
-    const outlookView = monthLoadView(run(...outlook));
-    const read = monthLoadView(run(...section), wanted);
-    return sectionFigures(sectionFact(monthSyncFact(outlookView), outlookView.dataAt, read), DEC);
-  };
-  const NEW_FACT = { kind: "show", notSynced: null };
-  const OLD_FACT = { kind: "show", notSynced: NOT_SYNCED };
-
-  it("holds the skeleton when a sync settles and the outlook answers before the section's read", () => {
-    expect(draws(outlookAnswers, sectionReread, WANTS)).toEqual({ kind: "wait" });
-  });
-
-  it("shows the new fact once the section's read lands", () => {
-    const landed = [...sectionReread, answer(2, "2026-12", synced, 7)];
-    expect(draws(outlookAnswers, landed, WANTS)).toEqual(NEW_FACT);
-  });
-
-  it("holds a re-read that begins after the outlook answered (a first sync driven elsewhere ends)", () => {
-    // The section's request is dispatched only after the outlook's answer (clock 6).
-    const late = [...sectionBefore, request(2, "2026-12", "1")];
-    expect(draws(outlookAnswers, late, WANTS)).toEqual({ kind: "wait" });
-    const landed = [...late, answer(2, "2026-12", synced, 8)];
-    expect(draws(outlookAnswers, landed, WANTS)).toEqual(NEW_FACT);
-  });
-
-  it("holds in the render that wants a new revision, before its request is dispatched", () => {
-    const settled = monthLoadView(run(...sectionBefore));
-    expect(settled.pending).toBe(false);
-    expect(draws(outlookAnswers, sectionBefore, { key: "2026-12", revision: "0" })).toEqual(
-      NEW_FACT,
+  ) =>
+    sectionFigures(
+      sectionFact(monthSyncFact(monthLoadView(run(...outlook))), age(outlook, section, wanted)),
+      DEC,
     );
-    expect(draws(outlookAnswers, sectionBefore, WANTS)).toEqual({ kind: "wait" });
-  });
+  const sectionOf = (
+    section: MonthLoadAction<Load>[],
+    wanted?: { key: string; revision: string },
+  ) => sectionLoadOf(monthLoadView(run(...section), wanted), () => {});
 
-  it("is pending in the first render of a load that has asked for nothing yet", () => {
-    expect(monthLoadView(INITIAL_MONTH_LOAD, WANTS).pending).toBe(true);
-    expect(monthLoadView(INITIAL_MONTH_LOAD).pending).toBe(false);
-  });
-
-  it("keeps the old fact with the old data when the outlook's re-read failed", () => {
-    const failed = [...outlookReread, failure(2, "2026-12", 6)];
-    expect(draws(failed, sectionReread, WANTS)).toEqual(OLD_FACT);
-  });
-
-  it("keeps the old fact with the old data while both are still pending", () => {
-    expect(draws(outlookReread, sectionReread, WANTS)).toEqual(OLD_FACT);
-  });
-
-  it("shows as before when the outlook re-reads alone and no section read is pending", () => {
-    expect(draws(outlookAnswers, sectionBefore, { key: "2026-12", revision: "0" })).toEqual(
-      NEW_FACT,
-    );
-  });
-
-  it("draws new data under the old fact when the section's read lands first", () => {
-    // The not-synced line stands in place of the new list until the outlook
-    // answers: no figure is drawn from the wrong side of the sync.
-    const landed = [...sectionReread, answer(2, "2026-12", synced, 5)];
-    expect(draws(outlookReread, landed, WANTS)).toEqual(OLD_FACT);
-  });
-
-  it("leaves first load and a month switch to the existing hold", () => {
-    const outlook = monthLoadView(run(...outlookBefore));
-    const first = monthLoadView(run(request(1, "2026-12")));
-    expect(sectionFact("synced", outlook.dataAt, first)).toBe("synced");
-    const switched = monthLoadView(run(...sectionBefore, request(2, "2026-11", "1")));
-    expect(sectionFact("synced", outlook.dataAt, switched)).toBe("synced");
-  });
-
-  it("holds after a quick December, November, December before November's read lands", () => {
-    const back = [...sectionBefore, request(2, "2026-11", "1"), request(3, "2026-12", "2")];
-    const read = monthLoadView(run(...back));
-    expect(read).toMatchObject({ current: true, pending: true });
-    expect(sectionFact("synced", 6, read)).toBe("unknown");
-  });
-
-  describe("a section re-read that failed", () => {
-    const failedRead = [...sectionReread, failure(2, "2026-12", 8)];
-    const asSection = (actions: MonthLoadAction<Load>[]): SectionLoad<Load> => {
-      const view = monthLoadView(run(...actions));
-      return {
-        data: view.current ? view.data : null,
-        last: view.data,
-        failed: view.current ? false : view.failed,
-        pending: view.pending,
-        current: view.current,
-        readFailed: view.failed,
-        dataAt: view.dataAt,
-        retry: () => {},
-      };
-    };
-
-    it("draws its error with a retry when its data is older than the outlook's answer", () => {
-      expect(failedBehind(asSection(failedRead), 6)).toMatchObject({ data: null, failed: true });
+  describe("the order the ticket describes (1)", () => {
+    it("keeps the old data with the old fact until the outlook answers", () => {
+      const outlookPending = [...outlookBefore, reread("1")];
+      expect(draws(outlookPending, sectionReread1, WANTS_1)).toEqual(OLD_FACT);
     });
 
-    it("keeps its data on screen when that data is not older than the outlook's answer", () => {
-      const load = failedBehind(asSection(failedRead), 2);
-      expect(load.data).not.toBeNull();
-      expect(load.failed).toBe(false);
+    it("holds the skeleton once the outlook answers, until the section lands", () => {
+      expect(draws(outlookAnswers1, sectionReread1, WANTS_1)).toEqual({ kind: "wait" });
     });
 
-    it("clears once a retry lands", () => {
-      const retried = [...failedRead, request(3, "2026-12", "2"), answer(3, "2026-12", synced, 9)];
-      const load = failedBehind(asSection(retried), 6);
-      expect(load.data).not.toBeNull();
-      expect(load.failed).toBe(false);
-    });
-
-    it("keeps the error while the retry is pending", () => {
-      const retrying = [...failedRead, request(3, "2026-12", "2")];
-      expect(failedBehind(asSection(retrying), 6)).toMatchObject({ data: null, failed: true });
+    it("shows the new data with the new fact when the section lands", () => {
+      expect(draws(outlookAnswers1, sectionLanded1, WANTS_1)).toEqual(NEW_FACT);
     });
   });
-});
 
-describe("settleAction", () => {
-  it("stamps answers from one clock, so a later answer is newer", () => {
-    const first = settleAction(1, "2026-12", { ok: true, data: 1 });
-    const second = settleAction(2, "2026-12", { ok: false });
-    expect(second.type === "settle" && first.type === "settle" && second.at > first.at).toBe(true);
+  it("holds from the render that sets a sectionsNudge alone (2)", () => {
+    // The outlook's loader saw a first sync elsewhere end: its answer is tagged
+    // generation 1 and the sections' revision moves with the nudge, before
+    // their request is dispatched.
+    const outlook = [...outlookBefore, request(2, DECEMBER, "0"), answer(2, DECEMBER, synced, 1)];
+    expect(age(outlook, sectionBefore, WANTS_1)).toBe("held");
+    expect(draws(outlook, sectionBefore, WANTS_1)).toEqual({ kind: "wait" });
+  });
+
+  it("holds when a version bump and a sectionsNudge land in one batch (3)", () => {
+    // The outlook's answer to the older request is tagged with the new generation, 2.
+    const outlook = [...outlookBefore, reread("1"), answer(2, DECEMBER, synced, 2)];
+    const section = [...sectionBefore, reread("2")];
+    expect(age(outlook, section, { key: DECEMBER, revision: "2" })).toBe("held");
+    const landed = [...section, answer(2, DECEMBER, synced, 2)];
+    expect(draws(outlook, landed, { key: DECEMBER, revision: "2" })).toEqual(NEW_FACT);
+  });
+
+  describe("two quick version bumps (4)", () => {
+    // The outlook answered generation 1; generation 2 arrives before the section lands.
+    const outlook = [
+      ...outlookBefore,
+      reread("1"),
+      answer(2, DECEMBER, synced, 1),
+      request(3, DECEMBER, "2"),
+    ];
+    const section = [...sectionBefore, request(2, DECEMBER, "2")];
+    const WANTS_2 = { key: DECEMBER, revision: "2" };
+
+    it("is still held", () => {
+      expect(age(outlook, section, WANTS_2)).toBe("held");
+    });
+
+    it("draws the error, not the old data, if the second read then fails", () => {
+      const failed = [...section, failure(2, DECEMBER, 2)];
+      expect(age(outlook, failed, WANTS_2)).toBe("failed");
+      expect(failedBehind(sectionOf(failed, WANTS_2), "failed")).toMatchObject({
+        data: null,
+        failed: true,
+      });
+    });
+  });
+
+  describe("steady state, the outlook having answered last on first load (5)", () => {
+    // Outlook and section both at generation 0: nothing is behind.
+    it("keeps the figures on screen through a re-read until the outlook answers", () => {
+      const outlookPending = [...outlookBefore, reread("1")];
+      expect(draws(outlookPending, sectionReread1, WANTS_1)).toEqual(OLD_FACT);
+    });
+
+    it("holds only when the outlook answers before the section, until it lands", () => {
+      expect(draws(outlookAnswers1, sectionReread1, WANTS_1)).toEqual({ kind: "wait" });
+      expect(draws(outlookAnswers1, sectionLanded1, WANTS_1)).toEqual(NEW_FACT);
+    });
+  });
+
+  it("keeps the data when both re-reads fail: the fact did not move (6)", () => {
+    const outlook = [...outlookBefore, reread("1"), failure(2, DECEMBER, 1)];
+    const section = [...sectionReread1, failure(2, DECEMBER, 1)];
+    expect(age(outlook, section, WANTS_1)).toBe("fresh");
+    expect(draws(outlook, section, WANTS_1)).toEqual(OLD_FACT);
+    expect(failedBehind(sectionOf(section, WANTS_1), "fresh").data).not.toBeNull();
+  });
+
+  it("keeps the old data with the old fact when the outlook's re-read fails, section pending (7)", () => {
+    const outlook = [...outlookBefore, reread("1"), failure(2, DECEMBER, 1)];
+    expect(draws(outlook, sectionReread1, WANTS_1)).toEqual(OLD_FACT);
+  });
+
+  it("draws new data under the old fact when the section lands first (8)", () => {
+    // Benign: the old fact is the not-synced line standing in place of the new
+    // list, so no figure is drawn across the sync; the outlook's answer then
+    // swaps it for the list, which the section already holds.
+    const outlookPending = [...outlookBefore, reread("1")];
+    expect(age(outlookPending, sectionLanded1, WANTS_1)).toBe("fresh");
+    expect(draws(outlookPending, sectionLanded1, WANTS_1)).toEqual(OLD_FACT);
+  });
+
+  it("draws the live fact on an outlook-only re-read, a poll or a hero retry (9)", () => {
+    const afterSync = [...outlookAnswers1];
+    const polled = [...afterSync, request(3, DECEMBER, "1:poll"), answer(3, DECEMBER, synced, 1)];
+    expect(age(polled, sectionLanded1, WANTS_1)).toBe("fresh");
+    expect(draws(polled, sectionLanded1, WANTS_1)).toEqual(NEW_FACT);
+  });
+
+  it("is as on main after a quick December, November, December (10)", () => {
+    const back = [...sectionBefore, request(2, "2026-11", "0"), request(3, DECEMBER, "0")];
+    const view = monthLoadView(run(...back));
+    expect(view).toMatchObject({ current: true, pending: true });
+    expect(age(outlookBefore, back)).toBe("fresh");
+    // And a generation-1 outlook answer waiting on that same behind data holds, as it should.
+    expect(age(outlookAnswers1, back)).toBe("held");
+  });
+
+  describe("first load and a month switch (11)", () => {
+    it("never hold on first load: nothing has arrived", () => {
+      const first = [request(1, DECEMBER, "0")];
+      expect(age(outlookAnswers1, first, { key: DECEMBER, revision: "0" })).toBe("fresh");
+    });
+
+    it("never hold another month's data, however new the outlook's answer", () => {
+      const switched = [...sectionBefore, request(2, "2026-11", "1")];
+      expect(monthLoadView(run(...switched)).current).toBe(false);
+      expect(age(outlookAnswers1, switched, { key: "2026-11", revision: "1" })).toBe("fresh");
+    });
+
+    it("is pending in the first render of a load, and when only the key differs", () => {
+      expect(monthLoadView(INITIAL_MONTH_LOAD, WANTS_1).pending).toBe(true);
+      expect(monthLoadView(INITIAL_MONTH_LOAD).pending).toBe(false);
+      const settled = monthLoadView(run(...sectionBefore), { key: DECEMBER, revision: "0" });
+      expect(settled.pending).toBe(false);
+      expect(monthLoadView(run(...sectionBefore), { key: "2026-11", revision: "0" }).pending).toBe(
+        true,
+      );
+    });
+  });
+
+  describe("a section's own retry (12)", () => {
+    // Generation 1 was answered by the outlook; the section's read of it failed.
+    const failedRead = [...sectionReread1, failure(2, DECEMBER, 1)];
+
+    it("draws the error with a retry for failed data behind the outlook", () => {
+      expect(age(outlookAnswers1, failedRead, WANTS_1)).toBe("failed");
+      expect(failedBehind(sectionOf(failedRead, WANTS_1), "failed")).toMatchObject({
+        data: null,
+        failed: true,
+        pending: false,
+      });
+    });
+
+    it("keeps the error, retrying, while the retry is pending (the attempt does not move the generation)", () => {
+      const retrying = [...failedRead, request(3, DECEMBER, "1:1")];
+      const wanted = { key: DECEMBER, revision: "1:1" };
+      expect(age(outlookAnswers1, retrying, wanted)).toBe("failed");
+      expect(failedBehind(sectionOf(retrying, wanted), "failed")).toMatchObject({
+        failed: true,
+        pending: true,
+      });
+    });
+
+    it("clears when the retry lands, tagged with the same generation", () => {
+      const landed = [...failedRead, request(3, DECEMBER, "1:1"), answer(3, DECEMBER, synced, 1)];
+      const wanted = { key: DECEMBER, revision: "1:1" };
+      expect(age(outlookAnswers1, landed, wanted)).toBe("fresh");
+      expect(failedBehind(sectionOf(landed, wanted), "fresh").data).not.toBeNull();
+    });
+
+    it("draws the error again, enabled, when the retry fails", () => {
+      const failedAgain = [...failedRead, request(3, DECEMBER, "1:1"), failure(3, DECEMBER, 1)];
+      const wanted = { key: DECEMBER, revision: "1:1" };
+      expect(age(outlookAnswers1, failedAgain, wanted)).toBe("failed");
+      expect(failedBehind(sectionOf(failedAgain, wanted), "failed")).toMatchObject({
+        failed: true,
+        pending: false,
+      });
+    });
+  });
+
+  it("keeps the data of a section behind the outlook whose latest read did not fail", () => {
+    // Settled fine at generation 0 while the outlook answered 1, and no re-read has begun.
+    const wanted = { key: DECEMBER, revision: "0" };
+    expect(age(outlookAnswers1, sectionBefore, wanted)).toBe("fresh");
+    expect(failedBehind(sectionOf(sectionBefore, wanted), "fresh").data).not.toBeNull();
+  });
+
+  describe("the trends block's mapping", () => {
+    it("draws no data for failed behind data, its own data otherwise", () => {
+      const failedRead = [...sectionReread1, failure(2, DECEMBER, 1)];
+      const view = monthLoadView(run(...failedRead), WANTS_1);
+      expect(drawnData(view, "failed")).toBeNull();
+      expect(drawnData(view, "fresh")).not.toBeNull();
+      expect(
+        drawnData(monthLoadView(run(...sectionBefore, request(2, "2026-11", "0"))), "fresh"),
+      ).toBeNull();
+    });
   });
 });

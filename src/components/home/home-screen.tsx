@@ -118,6 +118,18 @@ export function HomeScreen({
   const [outlookNudge, setOutlookNudge] = React.useState(0);
   /** Re-reads everything but the outlook: it just answered that a run elsewhere ended. */
   const [sectionsNudge, setSectionsNudge] = React.useState(0);
+  /**
+   * The data generation (`Generation` in month-load): raised by every bump
+   * that makes the sections re-read, never by `outlookNudge` or a section's
+   * retry. The ref is raised where the state is, so an outlook answer that
+   * lands in the same batch as a bump is tagged with the new generation.
+   */
+  const generation = version + sectionsNudge;
+  const generationRef = React.useRef(0);
+  const bumpVersion = React.useCallback(() => {
+    generationRef.current += 1;
+    setVersion((v) => v + 1);
+  }, []);
   const [runs, setRuns] = React.useState<SyncRunSummary[] | null>(null);
   /** The monthly targets as the sections last read them; the target dialog writes them back. */
   const [targets, setTargets] = React.useState<MonthlyTargetsData | null>(null);
@@ -146,12 +158,14 @@ export function HomeScreen({
       // re-reads through `onSettled` instead, hence the live check). Global,
       // not per month, so an answer later dropped as stale still tells it.
       if (!liveRef.current && firstSyncRunEnded(lastOutlookRef.current, data)) {
+        generationRef.current += 1;
         setSectionsNudge((n) => n + 1);
         refreshServer();
       }
       lastOutlookRef.current = data;
       return { month, outlook: data };
     },
+    { read: () => generationRef.current, at: "answer" },
   );
 
   const sync = useSyncStream({
@@ -160,7 +174,7 @@ export function HomeScreen({
     // outlook's progress (and its polling) shows.
     onSettled: () => {
       lastOutlookRef.current = null;
-      setVersion((v) => v + 1);
+      bumpVersion();
       refreshServer();
     },
   });
@@ -341,7 +355,8 @@ export function HomeScreen({
           refreshKey={sectionsKey}
           visible={sectionsShown}
           syncFact={syncFact}
-          outlookDataAt={outlook.dataAt}
+          generation={generation}
+          outlookGeneration={outlook.dataGeneration}
           onSelect={select}
         />
       )}
@@ -356,7 +371,8 @@ export function HomeScreen({
           onMonthlyTargets={setTargets}
           today={homeDay}
           syncFact={syncFact}
-          outlookDataAt={outlook.dataAt}
+          generation={generation}
+          outlookGeneration={outlook.dataGeneration}
         />
       )}
 
@@ -371,7 +387,7 @@ export function HomeScreen({
           onClose={() => setTargetOpen(false)}
           onSaved={() => {
             setTargetOpen(false);
-            setVersion((v) => v + 1);
+            bumpVersion();
           }}
         />
       )}

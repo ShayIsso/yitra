@@ -23,14 +23,14 @@ const ok = (seq: number, key: string, data: string): MonthLoadAction<string> => 
   seq,
   key,
   result: { ok: true, data },
-  at: seq,
+  generation: 0,
 });
 const fail = (seq: number, key: string): MonthLoadAction<string> => ({
   type: "settle",
   seq,
   key,
   result: { ok: false },
-  at: seq,
+  generation: 0,
 });
 
 describe("monthLoadView", () => {
@@ -49,7 +49,7 @@ describe("monthLoadView", () => {
       current: true,
       failed: false,
       pending: false,
-      dataAt: expect.any(Number),
+      dataGeneration: 0,
     });
   });
 
@@ -74,7 +74,7 @@ describe("monthLoadView", () => {
       current: true,
       failed: false,
       pending: true,
-      dataAt: expect.any(Number),
+      dataGeneration: 0,
     });
   });
 
@@ -99,7 +99,7 @@ describe("monthLoadView", () => {
       current: false,
       failed: false,
       pending: true,
-      dataAt: expect.any(Number),
+      dataGeneration: 0,
     });
   });
 
@@ -122,7 +122,7 @@ describe("monthLoadView", () => {
       current: true,
       failed: true,
       pending: false,
-      dataAt: expect.any(Number),
+      dataGeneration: 0,
     });
   });
 
@@ -147,7 +147,7 @@ describe("monthLoadView", () => {
       current: true,
       failed: false,
       pending: false,
-      dataAt: expect.any(Number),
+      dataGeneration: 0,
     });
   });
 

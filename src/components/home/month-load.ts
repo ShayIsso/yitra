@@ -22,13 +22,13 @@ export type MonthLoad<T> = {
   last: { key: string; data: T } | null;
   /** The month whose latest answer was a failure. */
   failedKey: string | null;
-  /** {@link loadClock} reading of the answer `last` came from; a failed answer leaves it. */
-  lastAt?: number;
+  /** The generation of the request `last` came from; a failed answer leaves it. */
+  lastGeneration?: number;
 };
 
 export type MonthLoadAction<T> =
   | { type: "request"; seq: number; key: string; revision?: string }
-  | { type: "settle"; seq: number; key: string; result: MonthLoadResult<T>; at: number };
+  | { type: "settle"; seq: number; key: string; result: MonthLoadResult<T>; generation: number };
 
 export const INITIAL_MONTH_LOAD: MonthLoad<never> = {
   seq: 0,
@@ -39,20 +39,20 @@ export const INITIAL_MONTH_LOAD: MonthLoad<never> = {
 };
 
 /**
- * One order over every answer on the screen, so a section can tell whether its
- * data is older than the outlook answer it is drawn with (`sectionFact`).
+ * The screen's data generation: raised by every change that makes the sections
+ * re-read (a sync settled, a target saved, a first sync elsewhere ended), never
+ * by a retry or a poll. Data is tagged with the generation of the request that
+ * produced it, so "older than the outlook answer" is a fact about the data's
+ * generation, not about when answers arrived (`dataAge`).
  */
-let clock = 0;
-const loadClock = () => ++clock;
+export type Generation = {
+  read: () => number;
+  /** Tagged with the generation the request began under, or the one current when it is answered. */
+  at: "request" | "answer";
+};
 
-/** The settle for an answer that lands now, stamped from the shared clock. */
-export function settleAction<T>(
-  seq: number,
-  key: string,
-  result: MonthLoadResult<T>,
-): MonthLoadAction<T> {
-  return { type: "settle", seq, key, result, at: loadClock() };
-}
+/** For a read that never compares ages. */
+export const NO_GENERATION: Generation = { read: () => 0, at: "request" };
 
 export function monthLoadReducer<T>(state: MonthLoad<T>, action: MonthLoadAction<T>): MonthLoad<T> {
   switch (action.type) {
@@ -73,7 +73,7 @@ export function monthLoadReducer<T>(state: MonthLoad<T>, action: MonthLoadAction
             ...state,
             settledSeq: action.seq,
             last: { key: action.key, data: action.result.data },
-            lastAt: action.at,
+            lastGeneration: action.generation,
             failedKey: null,
           }
         : { ...state, settledSeq: action.seq, failedKey: action.key };
@@ -89,8 +89,8 @@ export type MonthLoadView<T> = {
   failed: boolean;
   /** A request has not been answered yet. */
   pending: boolean;
-  /** Load-clock reading of the answer `data` came from; absent until a load carries one. */
-  dataAt?: number;
+  /** The generation `data` was requested under; absent before any answer. */
+  dataGeneration?: number;
 };
 
 /**
@@ -109,7 +109,7 @@ export function monthLoadView<T>(
     pending:
       state.settledSeq !== state.seq ||
       (wanted !== undefined && (wanted.key !== state.key || wanted.revision !== state.revision)),
-    dataAt: state.lastAt,
+    dataGeneration: state.lastGeneration,
   };
 }
 
@@ -121,25 +121,36 @@ export function useMonthLoad<T>(
   key: string,
   revision: string | number,
   load: (signal: AbortSignal) => Promise<T>,
+  generation: Generation,
 ): MonthLoadView<T> {
   const [state, dispatch] = useReducer(monthLoadReducer<T>, INITIAL_MONTH_LOAD as MonthLoad<T>);
   const seqRef = useRef(0);
   const loadRef = useRef(load);
+  const generationRef = useRef(generation);
 
   useEffect(() => {
     loadRef.current = load;
+    generationRef.current = generation;
   });
 
   useEffect(() => {
     const seq = ++seqRef.current;
     const controller = new AbortController();
+    const requested = generationRef.current.read();
+    const settle = (result: MonthLoadResult<T>) =>
+      dispatch({
+        type: "settle",
+        seq,
+        key,
+        result,
+        generation:
+          generationRef.current.at === "answer" ? generationRef.current.read() : requested,
+      });
     dispatch({ type: "request", seq, key, revision: String(revision) });
     loadRef.current(controller.signal).then(
-      (data) => dispatch(settleAction(seq, key, { ok: true, data })),
+      (data) => settle({ ok: true, data }),
       () => {
-        if (!controller.signal.aborted) {
-          dispatch(settleAction(seq, key, { ok: false }));
-        }
+        if (!controller.signal.aborted) settle({ ok: false });
       },
     );
     return () => controller.abort();
