@@ -24,6 +24,7 @@ import {
   octoberSyncedWithoutSeptember,
   refundAcrossMonthBoundary,
   refundBesideSeriesCharge,
+  refundBesideSettlementLump,
   refundChainPastTheMonthBefore,
   series,
   successfulSyncStoreOf,
@@ -469,15 +470,29 @@ describe("recurring still due this month, across the home surfaces", () => {
       },
     );
 
-    it("accepted consequence: a chain of five refunds reaching back past the month before still reverses the series' charge in the hero and the biggest-expense read alone", async () => {
+    it("pairs a flagged settlement lump in the hero as the due rule and detection do", async () => {
+      const w = refundBesideSettlementLump;
+      const chargeId = "Invented Stream@2026-12-02";
+      expect(reversedAsOf(evidenceOf(w.rows), w.today).has(chargeId)).toBe(false);
+
+      const { outlook, insight, thisMonth, later } = await surfaces(w);
+      for (const figure of [outlook, insight, thisMonth]) {
+        expect(figure).toEqual({ ids: [], count: 0, total: 0, late: [] });
+      }
+      expect(later).toEqual(["series-Invented Stream"]);
+      expect(await subscriptionsPage(w)).toMatchObject({ missed: [], dormant: [] });
+    });
+
+    it("accepted consequence: a chain of five refunds reaching back past the month before still reverses the series' charge in the biggest-expense read alone", async () => {
       const w = refundChainPastTheMonthBefore;
       const chargeId = "Invented Stream@2026-12-01";
       expect(reversedAsOf(evidenceOf(w.rows), w.today).has(chargeId)).toBe(false);
 
-      const { outlook, insight, thisMonth } = await surfaces(w);
-      expect(insight.ids).toEqual([]);
-      expect(thisMonth.ids).toEqual([]);
-      expect(outlook.ids).toEqual(["series-Invented Stream"]);
+      const { outlook, insight, thisMonth, later } = await surfaces(w);
+      for (const figure of [outlook, insight, thisMonth]) {
+        expect(figure).toEqual({ ids: [], count: 0, total: 0, late: [] });
+      }
+      expect(later).toEqual(["series-Invented Stream"]);
 
       expect(await biggestExpenseCard(w)).toBeUndefined();
     });

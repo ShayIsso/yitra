@@ -329,11 +329,35 @@ export const refundAcrossMonthBoundary: RecurringWorld = {
 };
 
 /**
+ * #412: a flagged settlement lump that still carries the series' category, at
+ * its amount, on the 4th, and a bank-worded credit on the 5th. Recurring
+ * evidence holds the lump, so the credit takes it back, the nearer debit, and
+ * the series' charge on the 2nd stands on every surface.
+ */
+export const refundBesideSettlementLump: RecurringWorld = {
+  month: { year: 2026, month: 12 },
+  today: "2026-12-07",
+  now: new Date("2026-12-07T09:00:00Z"),
+  patterns: [series("Invented Stream")],
+  rows: [
+    debit("Invented Stream", "2026-10-02", 40, SHARED_CATEGORY),
+    debit("Invented Stream", "2026-11-02", 40, SHARED_CATEGORY),
+    debit("Invented Stream", "2026-12-02", 40, SHARED_CATEGORY),
+    debit("Invented Card Bill", "2026-12-04", 40, {
+      ...SHARED_CATEGORY,
+      reconciliationRole: "settlement_lump",
+    }),
+    { ...debit("Invented Bank Reversal", "2026-12-05", -40, SHARED_CATEGORY), id: "bank reversal" },
+  ],
+};
+
+/**
  * #412's accepted consequence, the shortest chain that reaches a month reader
- * holding the month before: five refunds, each of its own merchant's purchase
- * seven days earlier, the first purchase on Oct 31. A reader starting on Nov 1
- * pairs the first refund with the next purchase, each later refund with the
- * one after, and the last with the series' charge on Dec 1.
+ * holding the month before (the biggest-expense insight): five refunds, each
+ * of its own merchant's purchase seven days earlier, the first purchase on
+ * Oct 31. A reader starting on Nov 1 pairs the first refund with the next
+ * purchase, each later refund with the one after, and the last with the
+ * series' charge on Dec 1.
  */
 export const refundChainPastTheMonthBefore: RecurringWorld = (() => {
   const chain = [
@@ -495,4 +519,5 @@ export const WORLDS = {
   unevenAmounts,
   refundBesideSeriesCharge,
   refundAcrossMonthBoundary,
+  refundBesideSettlementLump,
 };

@@ -217,12 +217,21 @@ describe("monthOutlook — a reversed posting is not an arrival", () => {
     expect(judged).toMatchObject({ spent: 4600, dueRecurring: 0, remaining: 15400 });
   });
 
-  describe("a refund early in the month of its own merchant's purchase in the month before (#412)", () => {
+  describe("judges reversals on the due rule's evidence (#412)", () => {
     const rentEarly = row("rent-2", "2026-06-02", -4000, "rent");
     const furniture = { description: "רהיטים לדוגמה" };
     const purchase = row("furniture-28", "2026-05-28", -4000, "rent", furniture);
     const refund = row("furniture-refund-4", "2026-06-04", 4000, "rent", furniture);
     const recurring = [rent("2026-06-02", [rentEarly.id])];
+    const evidence = (rows: OutlookRow[]) =>
+      rows.map(({ id, date, description, chargedAmount, categoryId, categoryType }) => ({
+        id,
+        date,
+        description,
+        chargedAmount,
+        categoryId,
+        categoryType,
+      }));
     const syncedOn = (day: string) => ({
       today: "2026-06-07",
       lastSuccessfulSyncAt: new Date(`${day}T06:00:00Z`),
@@ -230,13 +239,13 @@ describe("monthOutlook — a reversed posting is not an arrival", () => {
     });
 
     it.each(["2026-06-07", "2026-06-05", "2026-06-02"])(
-      "with the data day on %s, leaves the rent arrived, as a refund that pairs with nothing would",
+      "with the data day on %s, leaves the rent arrived when the refund takes back its own purchase from the month before, as a refund that pairs with nothing would",
       (day) => {
         const judged = monthOutlook(
           input({
             ...syncedOn(day),
             rows: [rentEarly, refund],
-            previousMonthRows: [purchase],
+            reversalEvidence: evidence([purchase, rentEarly, refund]),
             recurring,
           }),
         );
@@ -252,7 +261,7 @@ describe("monthOutlook — a reversed posting is not an arrival", () => {
       },
     );
 
-    it("needs the month before's rows: without them the refund reverses the rent", () => {
+    it("pairs over the month's counted rows alone without it, so the refund reverses the rent", () => {
       const outlook = active(
         monthOutlook(input({ ...syncedOn("2026-06-07"), rows: [rentEarly, refund], recurring })),
       );

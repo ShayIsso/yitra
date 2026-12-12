@@ -20,13 +20,13 @@
 import {
   byDateThenId,
   computeMonthlySummary,
-  excludeSettlementLumps,
   outflowContribution,
   reversalCredits,
   toAgorot,
 } from "@/lib/analytics";
 import { isMonthHistoryComplete } from "@/lib/analytics/history-coverage";
 import { israelCalendarDay, monthDataDay, monthFullySynced, syncDayOf } from "@/lib/calendar";
+import { reversalCreditsAsOf, type DetectionTransaction } from "@/lib/recurring-detection";
 import { isMonthClosed, monthElapsed, type YearMonth } from "./pace";
 import { countedRows, type OutlookRow } from "./outlook-rows";
 import {
@@ -82,11 +82,13 @@ export type MonthOutlookInput = {
   /** Every stored row dated inside `month`, any category type and status. */
   rows: OutlookRow[];
   /**
-   * Every stored row dated in the month before `month`. They only pair: a
-   * credit early in the month can take back a debit of its own merchant from
-   * the month before (CONTEXT.md "reversed posting"). No figure reads them.
+   * The recurring evidence `recurring` was judged on (`recurringDueThisMonth`'s
+   * `transactions`). Reversals are judged on it, as of today and as of the
+   * data day, so the hero pairs exactly as the due rule and recurring
+   * detection do (#412, #353). No figure reads it. Absent: the month's counted
+   * rows pair alone.
    */
-  previousMonthRows?: OutlookRow[];
+  reversalEvidence?: readonly DetectionTransaction[];
   recurring: OutlookRecurringCharge[];
   history: PriorMonthExpenses[];
   /**
@@ -317,7 +319,7 @@ function spendAfterDataDay(daily: readonly number[], dataDay: number) {
  * base never hangs on which posted first. None when every reversal is dated
  * on or before the data day.
  */
-function standInPosting<P extends { row: OutlookRow; reversal: OutlookRow }>(
+function standInPosting<P extends { row: OutlookRow; reversal: { id: string; date: string } }>(
   postings: readonly P[],
   seriesAmount: number,
   dataDate: string,
@@ -330,6 +332,32 @@ function standInPosting<P extends { row: OutlookRow; reversal: OutlookRow }>(
     .at(0);
 }
 
+/** The reversal pairing the outlook judges on (CONTEXT.md "reversed posting"). */
+type ReversalPairing = {
+  /** Each posting reversed as of today, mapped to the credit that reversed it. */
+  today: ReadonlyMap<string, string>;
+  /** The same, as of an earlier day: only credits dated by then reverse anything. */
+  asOf(day: string): ReadonlyMap<string, string>;
+  /** A paired row's date. */
+  dateOf(id: string): string | undefined;
+};
+
+/**
+ * The due rule's own pairing over its evidence, so the hero and the due list
+ * agree by construction (#353); without it, the month's counted rows alone.
+ */
+function reversalPairing(
+  evidence: readonly DetectionTransaction[] | undefined,
+  counted: readonly OutlookRow[],
+  today: string,
+): ReversalPairing {
+  const asOf = evidence
+    ? (day: string) => reversalCreditsAsOf(evidence, day)
+    : (day: string) => reversalCredits(counted.filter((r) => r.date <= day));
+  const dates = new Map([...(evidence ?? []), ...counted].map((r) => [r.id, r.date]));
+  return { today: asOf(today), asOf, dateOf: (id) => dates.get(id) };
+}
+
 /**
  * The projection stands on the data day (CONTEXT.md "data day"): this month's
  * pace and the recurring charges still to land are judged on the rows through
@@ -340,8 +368,7 @@ function standInPosting<P extends { row: OutlookRow; reversal: OutlookRow }>(
 function project(args: {
   /** The month's counted rows through today. */
   counted: OutlookRow[];
-  /** The month before's rows, which only pair. */
-  earlier: OutlookRow[];
+  pairing: ReversalPairing;
   spent: number;
   usualMonth: number;
   recurring: readonly OutlookRecurringCharge[];
@@ -352,7 +379,7 @@ function project(args: {
   dayOfMonth: number;
   daysInMonth: number;
 }): { projection: Projection; basis: ProjectionBasis } {
-  const { counted, earlier, spent, usualMonth, month, dataDay, dayOfMonth, daysInMonth } = args;
+  const { counted, pairing, spent, usualMonth, month, dataDay, dayOfMonth, daysInMonth } = args;
   const daysWithData = dataDay ?? 0;
   const dataDate = dataDay === null ? null : isoDay(month, dataDay);
   const monthStart = isoDay(month, 1);
@@ -367,10 +394,11 @@ function project(args: {
   const chargesAsOfDataDay = asOfDataDay(args.recurring, counted, dataDate);
   const { arrived, due, arrivedInSpent } = judgeRecurring(
     chargesAsOfDataDay,
-    [...earlier, ...counted.filter((r) => dataDate !== null && r.date <= dataDate)],
+    counted.filter((r) => dataDate !== null && r.date <= dataDate),
     monthEnd,
     dataDate ?? monthStart,
     dataDate,
+    new Set(dataDate === null ? [] : pairing.asOf(dataDate).keys()),
   );
 
   // A series the data day saw arrive, every posting it saw reversed since
@@ -382,15 +410,15 @@ function project(args: {
   // posted again after the data day is not due, yet still needs its stand-in.
   const standInReversals = new Set<string>();
   if (dataDate !== null) {
-    const reversedBy = reversalCredits([...earlier, ...counted]);
+    const reversedBy = pairing.today;
     const rowById = new Map(counted.map((r) => [r.id, r]));
     for (const c of chargesAsOfDataDay) {
       const seen = c.postingIds ?? [];
       if (!c.arrived || seen.length === 0 || !seen.every((id) => reversedBy.has(id))) continue;
-      const postings = seen.map((id) => ({
-        row: rowById.get(id)!,
-        reversal: rowById.get(reversedBy.get(id)!)!,
-      }));
+      const postings = seen.map((id) => {
+        const credit = reversedBy.get(id)!;
+        return { row: rowById.get(id)!, reversal: { id: credit, date: pairing.dateOf(credit)! } };
+      });
       const standIn = standInPosting(postings, c.amount, dataDate);
       if (standIn) standInReversals.add(standIn.reversal.id);
     }
@@ -525,9 +553,6 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
   }
 
   const counted = countedRows(input.rows, month, today);
-  const earlier = excludeSettlementLumps(input.previousMonthRows ?? []).filter(
-    (r) => r.date < isoDay(month, 1),
-  );
   const spent = computeMonthlySummary(counted).expenses;
   const usualMonth = usualMonthOf(input);
   const dataDay = monthDataDay(month, today, syncDayOf(asOf));
@@ -552,12 +577,14 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
   }
 
   const monthEnd = isoDay(month, elapsed.daysInMonth);
+  const pairing = reversalPairing(input.reversalEvidence, counted, today);
   const { due: dueCharges } = judgeRecurring(
     input.recurring,
-    [...earlier, ...counted],
+    counted,
     monthEnd,
     today,
     syncDayOf(asOf).israelDay,
+    new Set(pairing.today.keys()),
   );
   const dueRecurring = recurringTotal(dueCharges);
 
@@ -569,7 +596,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
       ? null
       : project({
           counted,
-          earlier,
+          pairing,
           spent,
           usualMonth,
           recurring: input.recurring,

@@ -82,11 +82,10 @@ const isoOf = (date: Date): string => date.toISOString().slice(0, 10);
  * late on `today`. The month outlook judges its charges here twice: as of
  * today, and as of the data day for its projection.
  *
- * `rows` are the counted rows plus every earlier row the caller holds, which
- * only pair: a credit can take back a debit from before the month (CONTEXT.md
- * "reversed posting"). A caller holding the reversal view over all the
- * evidence passes it as `reversed`, and `rows` then only weigh what the
- * arrived postings hold.
+ * `reversed` is the reversal view as of the day judged. Both callers hand the
+ * one view over the recurring evidence, so the hero and the due list pair
+ * alike (CONTEXT.md "reversed posting"); `rows` then only weigh what the
+ * arrived postings hold. Absent, `rows` pair alone.
  *
  * Late needs `oldestSyncDay` too: only data that covers a due date can say the
  * charge missed it (CONTEXT.md "recurring due this month", #400).

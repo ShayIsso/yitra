@@ -1,6 +1,6 @@
-// Direct, as the file allows: it is dependency-free, and the analytics index
-// would load the DB client into this pure core.
-import { byDateThenId, reversedPostingIds } from "@/lib/analytics/reversed-posting";
+// Direct, as the file allows: it imports nothing that reaches the DB client,
+// and the analytics index would load that client into this pure core.
+import { byDateThenId, reversalCredits } from "@/lib/analytics/reversed-posting";
 import { dayAtUtcMidnight, type SyncDay } from "@/lib/calendar";
 import { merchantKey, sameMerchant } from "@/lib/transaction-matching";
 import type { Cadence, DetectionTransaction, PersistedRecurringPattern } from "./types";
@@ -56,12 +56,20 @@ export function indexChargesByMerchant(txns: readonly DetectionTransaction[]): M
 
 /**
  * Ids of the `reversed posting`s among `txns` as of `day` (YYYY-MM-DD): only
- * credits dated by then reverse anything. The pairing is analytics' own
- * (`reversedPostingIds`), so a series and the month outlook never disagree
- * about which posting was taken back.
+ * credits dated by then reverse anything. The pairing is analytics' own, so a
+ * series, the due rule and the month outlook never disagree about which
+ * posting was taken back.
  */
 export function reversedAsOf(txns: readonly DetectionTransaction[], day: string): Set<string> {
-  return reversedPostingIds(
+  return new Set(reversalCreditsAsOf(txns, day).keys());
+}
+
+/** {@link reversedAsOf}'s pairing: each reversed posting's id, mapped to its credit's. */
+export function reversalCreditsAsOf(
+  txns: readonly DetectionTransaction[],
+  day: string,
+): Map<string, string> {
+  return reversalCredits(
     txns
       .filter((t) => t.date <= day)
       .map((t) => ({
