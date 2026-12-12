@@ -76,22 +76,23 @@ export function monthSyncFact(
   return load.failed ? "synced" : "unknown";
 }
 
-export type OutlookRead = Pick<MonthLoadView<unknown>, "pending" | "settledAt">;
+export type OutlookRead = Pick<MonthLoadView<unknown>, "dataAt">;
 
 /**
- * The fact a section draws with. A section re-reading the month it shows still
- * holds data read before an outlook answer that landed after that read began,
- * so that data must not meet the answer's fact: it waits (a skeleton) for its
- * own answer. A read begun after the outlook settled (a retry, a nudge) and
- * one begun while the outlook is still pending keep the data on screen.
+ * The fact a section draws with. A section re-reading the month it shows
+ * still holds data older than the outlook answer the fact comes from, and that
+ * data must not meet that fact: the section waits (a skeleton) for its own
+ * answer. The age of the data decides, not when the re-read began, so a re-read
+ * started after the outlook answered (a first sync driven elsewhere ends)
+ * holds too. A failed outlook re-read leaves the answer, and so the hold, as it was.
  */
 export function sectionFact(
   fact: MonthSyncFact,
   outlook: OutlookRead,
-  read: Pick<MonthLoadView<unknown>, "current" | "pending" | "requestedAt">,
+  read: Pick<MonthLoadView<unknown>, "current" | "pending" | "dataAt">,
 ): MonthSyncFact {
-  const answeredSince = !outlook.pending && (outlook.settledAt ?? 0) > (read.requestedAt ?? 0);
-  return answeredSince && read.current && read.pending ? "unknown" : fact;
+  const olderThanOutlook = (outlook.dataAt ?? 0) > (read.dataAt ?? 0);
+  return read.current && read.pending && olderThanOutlook ? "unknown" : fact;
 }
 
 /** How home's month figures below the hero draw: held as a skeleton, or shown. */

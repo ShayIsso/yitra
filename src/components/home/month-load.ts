@@ -20,9 +20,8 @@ export type MonthLoad<T> = {
   last: { key: string; data: T } | null;
   /** The month whose latest answer was a failure. */
   failedKey: string | null;
-  /** {@link loadClock} readings of the latest request and of the latest answer that landed. */
-  requestedAt?: number;
-  settledAt?: number;
+  /** {@link loadClock} reading of the answer `last` came from; a failed answer leaves it. */
+  lastAt?: number;
 };
 
 export type MonthLoadAction<T> =
@@ -53,7 +52,6 @@ export function monthLoadReducer<T>(state: MonthLoad<T>, action: MonthLoadAction
         ...state,
         seq: action.seq,
         key: action.key,
-        requestedAt: action.at ?? state.requestedAt,
         failedKey: action.key === state.key ? state.failedKey : null,
       };
     case "settle":
@@ -62,16 +60,11 @@ export function monthLoadReducer<T>(state: MonthLoad<T>, action: MonthLoadAction
         ? {
             ...state,
             settledSeq: action.seq,
-            settledAt: action.at ?? state.settledAt,
             last: { key: action.key, data: action.result.data },
+            lastAt: action.at ?? state.lastAt,
             failedKey: null,
           }
-        : {
-            ...state,
-            settledSeq: action.seq,
-            settledAt: action.at ?? state.settledAt,
-            failedKey: action.key,
-          };
+        : { ...state, settledSeq: action.seq, failedKey: action.key };
   }
 }
 
@@ -84,9 +77,8 @@ export type MonthLoadView<T> = {
   failed: boolean;
   /** A request has not been answered yet. */
   pending: boolean;
-  /** Load-clock readings; absent until a load carries them. */
-  requestedAt?: number;
-  settledAt?: number;
+  /** Load-clock reading of the answer `data` came from; absent until a load carries one. */
+  dataAt?: number;
 };
 
 export function monthLoadView<T>(state: MonthLoad<T>): MonthLoadView<T> {
@@ -95,8 +87,7 @@ export function monthLoadView<T>(state: MonthLoad<T>): MonthLoadView<T> {
     current: state.last !== null && state.last.key === state.key,
     failed: state.failedKey !== null && state.failedKey === state.key,
     pending: state.settledSeq !== state.seq,
-    requestedAt: state.requestedAt,
-    settledAt: state.settledAt,
+    dataAt: state.lastAt,
   };
 }
 
