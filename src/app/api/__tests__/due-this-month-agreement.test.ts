@@ -442,29 +442,24 @@ describe("recurring still due this month, across the home surfaces", () => {
   });
 
   describe("a refund takes back its own merchant's purchase on every surface (#412)", () => {
-    async function biggestExpenseCard(w: RecurringWorld) {
+    async function insightCard(w: RecurringWorld, kind: Insight["kind"]) {
       world = w;
       vi.setSystemTime(w.now);
       const query = `?year=${w.month.year}&month=${w.month.month}`;
       const { insights } = (await (
         await getInsights(new Request(`http://localhost:3000/api/insights${query}`))
       ).json()) as { insights: Insight[] };
-      return insights.find((i) => i.kind === "biggest-expense");
+      return insights.find((i) => i.kind === kind);
     }
 
-    /** The recap of `w`'s month, read on `nextMonthDay`, a day of the month after. */
-    async function recapCard(w: RecurringWorld, nextMonthDay: string) {
-      const [year, month] = nextMonthDay.split("-").map(Number);
-      world = { ...w, month: { year, month }, today: nextMonthDay };
-      world.now = new Date(`${nextMonthDay}T09:00:00Z`);
-      vi.setSystemTime(world.now);
-      const { insights } = (await (
-        await getInsights(
-          new Request(`http://localhost:3000/api/insights?year=${year}&month=${month}`),
-        )
-      ).json()) as { insights: Insight[] };
-      return insights.find((i) => i.kind === "recap");
-    }
+    const biggestExpenseCard = (w: RecurringWorld) => insightCard(w, "biggest-expense");
+
+    /** `w`'s month's recap, as the month after shows it on `day`. */
+    const recapCard = (w: RecurringWorld, day: string) => {
+      const [year, month] = day.split("-").map(Number);
+      const now = new Date(`${day}T09:00:00Z`);
+      return insightCard({ ...w, month: { year, month }, today: day, now }, "recap");
+    };
 
     it.each([
       ["beside the series' charge", refundBesideSeriesCharge, "Invented Stream@2026-06-06"],
@@ -486,16 +481,12 @@ describe("recurring still due this month, across the home surfaces", () => {
     );
 
     it.each([
-      ["in December", refundBesideSettlementLump, "Invented Stream@2026-12-02", "2027-01-06"],
-      [
-        "beside another charge",
-        settlementLumpBesideAnotherCharge,
-        "Invented Stream@2026-03-04",
-        "2026-04-06",
-      ],
+      ["in December", refundBesideSettlementLump, "2026-12-02", "2027-01-06"],
+      ["beside another charge", settlementLumpBesideAnotherCharge, "2026-03-04", "2026-04-06"],
     ])(
       "%s: pairs a flagged settlement lump on every surface as detection does",
-      async (_, w, chargeId, nextMonthDay) => {
+      async (_, w, chargeDate, nextMonthDay) => {
+        const chargeId = `Invented Stream@${chargeDate}`;
         expect(reversedAsOf(evidenceOf(w.rows), w.today).has(chargeId)).toBe(false);
 
         const { outlook, insight, thisMonth, later } = await surfaces(w);
@@ -520,9 +511,16 @@ describe("recurring still due this month, across the home surfaces", () => {
         expect(await hero(w)).toEqual(await hero(creditPairingNothing));
 
         expect(await biggestExpenseCard(w)).toMatchObject({ transactionId: chargeId });
-        expect(await recapCard(w, nextMonthDay)).toMatchObject({
-          mostExpensiveDay: { date: chargeId.split("@")[1], amount: 40 },
-        });
+        const recap = await recapCard(w, nextMonthDay);
+        expect(recap).toMatchObject({ mostExpensiveDay: { date: chargeDate, amount: 40 } });
+        const figures = (card: typeof recap) => {
+          if (card?.kind !== "recap") throw new Error("expected a recap");
+          const { income, expenses, netSavings, savingsRate } = card;
+          return { income, expenses, netSavings, savingsRate };
+        };
+        expect(figures(recap)).toEqual(
+          figures(await recapCard(creditPairingNothing, nextMonthDay)),
+        );
       },
     );
 
