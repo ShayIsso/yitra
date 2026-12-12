@@ -7,12 +7,14 @@ export async function applyReissuedCardPair(
   candidates: ReissuedCardCandidate[],
   store: ReconciliationStore,
 ): Promise<ApplyResult> {
+  let queued = 0;
   for (const { sides, confidence } of candidates) {
-    await store.queueReissuedCardPair({
+    const taken = await store.queueReissuedCardPair({
       groupId: randomUUID(),
       txnIds: [sides[0].id, sides[1].id],
       confidence,
     });
+    if (taken) queued++;
   }
-  return { autoApplied: 0, queued: candidates.length };
+  return { autoApplied: 0, queued };
 }

@@ -24,7 +24,9 @@ function emptyReconciliationStore(): ReconciliationStore {
     async queueMirror() {},
     async applyAutoInterAccount() {},
     async queueInterAccount() {},
-    async queueReissuedCardPair() {},
+    async queueReissuedCardPair() {
+      return true;
+    },
   };
 }
 

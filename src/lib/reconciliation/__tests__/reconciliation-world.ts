@@ -65,6 +65,7 @@ export function createWorld(seed: WorldRow[], options: { transferCategory?: bool
         description: r.description,
         categoryId: r.categoryId,
         reconciliationGroupId: r.reconciliationGroupId,
+        reconciliationRole: r.role,
         status: r.status,
         installmentNumber: r.installmentNumber,
         installmentTotal: r.installmentTotal,
@@ -103,7 +104,14 @@ export function createWorld(seed: WorldRow[], options: { transferCategory?: bool
       assign(a.groupId, [a.outgoingSideId, a.incomingSideId], () => "transfer_pair", a.confidence);
     },
     async queueReissuedCardPair(a) {
+      const free = a.txnIds.every((id) => {
+        const r = byId(id);
+        return r.reconciliationGroupId === null || r.role === "settlement_detail";
+      });
+      if (!free) return false;
       assign(a.groupId, a.txnIds, () => "reissued_card_pair", a.confidence);
+      for (const id of a.txnIds) byId(id).confirmedAt = null;
+      return true;
     },
   };
 
@@ -130,8 +138,18 @@ export function createWorld(seed: WorldRow[], options: { transferCategory?: bool
     async getGroupMembersByIds() {
       return new Map();
     },
-    async confirmGroup(groupId) {
+    async confirmGroup(groupId, _now, flips, release) {
       confirm(groupId);
+      for (const flip of flips) byId(flip.txnId).categoryId = flip.categoryId;
+      if (!release) return;
+      rejections.push(...release.rejections);
+      for (const id of release.txnIds) {
+        const r = byId(id);
+        r.reconciliationGroupId = null;
+        r.role = null;
+        r.confidence = null;
+        r.confirmedAt = null;
+      }
     },
     async clearGroup(groupIds, recordRejections = []) {
       rejections.push(...recordRejections);

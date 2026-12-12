@@ -257,7 +257,12 @@ export const drizzleInboxStore: InboxStore = {
     return map;
   },
 
-  async confirmGroup(groupId: string, now: Date, flips: TransferFlip[]): Promise<void> {
+  async confirmGroup(
+    groupId: string,
+    now: Date,
+    flips: TransferFlip[],
+    release?: { txnIds: string[]; rejections: RejectedPair[] },
+  ): Promise<void> {
     await db.transaction(async (tx) => {
       await tx
         .update(transactions)
@@ -284,6 +289,23 @@ export const drizzleInboxStore: InboxStore = {
         flippedIds.push(...flipped.map((f) => f.id));
       }
       if (flippedIds.length > 0) await supersedeOpenSuggestions(flippedIds, tx);
+      if (release && release.txnIds.length > 0) {
+        await recordRejections(tx, release.rejections);
+        await tx
+          .update(transactions)
+          .set({
+            reconciliationGroupId: null,
+            reconciliationRole: null,
+            reconciliationConfidence: null,
+            reconciliationConfirmedAt: null,
+          })
+          .where(
+            and(
+              inArray(transactions.id, release.txnIds),
+              eq(transactions.reconciliationGroupId, groupId),
+            ),
+          );
+      }
     });
   },
 

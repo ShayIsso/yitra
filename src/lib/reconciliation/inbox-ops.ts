@@ -61,8 +61,17 @@ export type ReleaseIntent = "reject" | "undo";
 export type InboxStore = {
   getGroupMembers(groupId: string): Promise<InboxTransaction[]>;
   getGroupMembersByIds(groupIds: string[]): Promise<Map<string, InboxTransaction[]>>;
-  /** Confirms every member of the group and applies `flips` in one transaction. */
-  confirmGroup(groupId: string, now: Date, flips: TransferFlip[]): Promise<void>;
+  /**
+   * Confirms every member of the group and applies `flips` in one transaction;
+   * `release` then takes rows out of the group and records `rejections`, in
+   * the same transaction.
+   */
+  confirmGroup(
+    groupId: string,
+    now: Date,
+    flips: TransferFlip[],
+    release?: { txnIds: string[]; rejections: RejectedPair[] },
+  ): Promise<void>;
   /** Clears the groups and persists `rejections` in the same transaction. */
   clearGroup(groupIds: string[], rejections?: RejectedPair[]): Promise<void>;
   /** Clears the rows and persists `rejections` in the same transaction. */
@@ -161,7 +170,12 @@ function legsToFlip(members: InboxTransaction[]): FlipPlan {
   return { legs: [bankSide], keepUserCategory: isSuspected };
 }
 
-async function confirmWithFlips(groupId: string, plan: FlipPlan, store: InboxStore): Promise<void> {
+async function confirmWithFlips(
+  groupId: string,
+  plan: FlipPlan,
+  store: InboxStore,
+  release?: { txnIds: string[]; rejections: RejectedPair[] },
+): Promise<void> {
   const categoryId = plan && (await store.getCategoryIdByName(TRANSFER_CATEGORY_NAME));
   const flips: TransferFlip[] =
     plan && categoryId
@@ -175,7 +189,7 @@ async function confirmWithFlips(groupId: string, plan: FlipPlan, store: InboxSto
   // Approving never writes merchant memory: a memory entry mapping a
   // "העברה מ…" key to an internal transfer would swallow every later credit
   // with that descriptor, salaries included (#303).
-  await store.confirmGroup(groupId, new Date(), flips);
+  await store.confirmGroup(groupId, new Date(), flips, release);
 }
 
 async function reissuedCardKeptId(
@@ -198,6 +212,11 @@ export const REISSUED_CARD_KEPT_CHANGED =
  * arrived since on one of the cards is seen; when that answer is not the row
  * the card named, the approval is refused (`keptChanged`) rather than flip the
  * row the owner was told would stay.
+ *
+ * The kept row leaves the group and the pair is recorded as a `rejected pair`
+ * (owner decision on #418): free again, a card-bill group can settle it, and
+ * no sync proposes the pair again. The flipped row stays a confirmed group of
+ * one, which an undo releases like any other.
  */
 export async function approveGroup(
   groupId: string,
@@ -214,12 +233,15 @@ export async function approveGroup(
   if (keptTxnId !== undefined && keptId !== keptTxnId) {
     return { error: REISSUED_CARD_KEPT_CHANGED, keptChanged: true };
   }
+  if (keptId === null) {
+    await confirmWithFlips(groupId, null, store);
+    return {};
+  }
   const duplicate = members.filter((m) => m.id !== keptId);
-  await confirmWithFlips(
-    groupId,
-    keptId === null ? null : { legs: duplicate, keepUserCategory: false },
-    store,
-  );
+  await confirmWithFlips(groupId, { legs: duplicate, keepUserCategory: false }, store, {
+    txnIds: [keptId],
+    rejections: duplicate.map((d): RejectedPair => [keptId, d.id]),
+  });
   return {};
 }
 
@@ -281,21 +303,6 @@ export async function rejectGroups(
   return {};
 }
 
-/**
- * Which rows an undo resets. Of a re-issued card pair only the row approval
- * flipped to an internal transfer, back to its rule result (its category
- * before the flip is not kept, as for a P2 bank side); the kept row's category
- * is the one it was imported with, and undo is a rejection.
- */
-async function releasesOnUndo(
-  group: InboxTransaction[],
-  store: InboxStore,
-): Promise<(member: InboxTransaction) => boolean> {
-  if (!isReissuedCardPair(group)) return () => true;
-  const transferCategoryId = await store.getCategoryIdByName(TRANSFER_CATEGORY_NAME);
-  return (member) => member.categoryId !== null && member.categoryId === transferCategoryId;
-}
-
 export async function undoTransaction(
   txnId: string,
   allGroupMembers: InboxTransaction[],
@@ -309,10 +316,8 @@ export async function undoTransaction(
   const group = allGroupMembers.filter(
     (m) => m.reconciliationGroupId === txn.reconciliationGroupId,
   );
-  const release = await releasesOnUndo(group, store);
-
   await store.clearRows([txnId], pairsToRecordOnUndo(txnId, group));
-  if (release(txn)) await store.setCategory(txnId, categorize(txn.description, rules), "undo");
+  await store.setCategory(txnId, categorize(txn.description, rules), "undo");
 
   const remaining = group.filter((m) => m.id !== txnId);
 
@@ -320,7 +325,7 @@ export async function undoTransaction(
     // Group has become a singleton (or is empty) — clear the remaining member too
     for (const rem of remaining) {
       await store.clearRows([rem.id]);
-      if (release(rem)) await store.setCategory(rem.id, categorize(rem.description, rules), "undo");
+      await store.setCategory(rem.id, categorize(rem.description, rules), "undo");
     }
   }
 

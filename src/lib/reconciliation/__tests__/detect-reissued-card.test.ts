@@ -81,13 +81,34 @@ describe("detectReissuedCardPair", () => {
     ).toEqual([]);
   });
 
-  it("leaves a row another reconciliation group holds alone", () => {
-    expect(
-      detectReissuedCardPair([
-        installment("a", "card-1", { reconciliationGroupId: "group-1" }),
-        installment("b", "card-2"),
-      ]),
-    ).toEqual([]);
+  it.each(["settlement_lump", "transfer_pair", "reissued_card_pair"] as const)(
+    "leaves a row held as a %s alone",
+    (role) => {
+      expect(
+        detectReissuedCardPair([
+          installment("a", "card-1", {
+            reconciliationGroupId: "group-1",
+            reconciliationRole: role,
+          }),
+          installment("b", "card-2"),
+        ]),
+      ).toEqual([]);
+    },
+  );
+
+  it("takes a row a card-bill group holds as a detail, so a pair P1 reached first still surfaces", () => {
+    const oldCard = installment("old", "card-old", {
+      reconciliationGroupId: "bill-old",
+      reconciliationRole: "settlement_detail",
+    });
+    const newCard = installment("new", "card-new", {
+      reconciliationGroupId: "bill-new",
+      reconciliationRole: "settlement_detail",
+    });
+
+    expect(detectReissuedCardPair([oldCard, newCard])).toEqual([
+      { kind: "reissued_card", sides: [oldCard, newCard], confidence: 0.9 },
+    ]);
   });
 
   it("never re-proposes a rejected pair", () => {

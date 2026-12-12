@@ -7,9 +7,19 @@ const CONFIDENCE = 0.9;
 const OVERLAP_PENALTY = 0.25;
 const MIN_CONFIDENCE = 0.7;
 
+/**
+ * A card-bill (P1) group's detail row may be taken, queued or confirmed (owner
+ * decision on #418): P1 claims every card row of a cycle, so a pair it reached
+ * first would otherwise never surface. Its group keeps the rest unchanged.
+ * Rows any other group holds stay where they are.
+ */
+function isFreeOrSettlementDetail(tx: ReconciliationTransaction): boolean {
+  return tx.reconciliationGroupId === null || tx.reconciliationRole === "settlement_detail";
+}
+
 function isListedInstallment(tx: ReconciliationTransaction): boolean {
   return (
-    tx.reconciliationGroupId === null &&
+    isFreeOrSettlementDetail(tx) &&
     tx.status === "completed" &&
     tx.installmentNumber !== null &&
     tx.installmentTotal !== null

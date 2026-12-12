@@ -1,3 +1,7 @@
+import type { reconciliationRoleEnum } from "@/db/schema";
+
+export type ReconciliationRole = (typeof reconciliationRoleEnum.enumValues)[number];
+
 export type ReconciliationTransaction = {
   id: string;
   bankAccountId: string;
@@ -7,6 +11,8 @@ export type ReconciliationTransaction = {
   description: string;
   categoryId: string | null;
   reconciliationGroupId: string | null;
+  /** The row's role in `reconciliationGroupId`; absent reads as none. */
+  reconciliationRole?: ReconciliationRole | null;
   status: "completed" | "pending";
   installmentNumber: number | null;
   installmentTotal: number | null;

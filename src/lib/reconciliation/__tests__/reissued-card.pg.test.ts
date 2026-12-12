@@ -14,9 +14,10 @@ import {
 } from "@/lib/analytics";
 import { buildHomeTrends, homeTrendRange } from "@/lib/reports";
 import { readDetectionEvidence } from "@/lib/recurring-detection/store";
-import { approveGroup, rejectGroup } from "../inbox-ops";
+import { approveGroup, rejectGroup, undoTransaction } from "../inbox-ops";
 import { drizzleInboxStore, getPendingInboxRows } from "../inbox-store";
 import { drizzleReconciliationStore } from "../store";
+import { reissuedCardHistoryPass } from "../history-pass";
 
 /**
  * The ticket's invented example end to end through the Drizzle stores: a sync
@@ -40,7 +41,7 @@ vi.mock("@/db", async () => {
 
 const TODAY = "2026-12-04";
 const NOVEMBER = { year: 2026, month: 11 };
-const SYNTHETIC_CATEGORIES = ["העברה פנימית", "ריהוט לדוגמה"];
+const SYNTHETIC_CATEGORIES = ["העברה פנימית", "ריהוט לדוגמה", "הסדרה - כרטיס אשראי", "חיוב לדוגמה"];
 
 async function sync() {
   for await (const event of runPostImportPipeline({
@@ -58,8 +59,11 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
   let db: Awaited<typeof import("@/db")>["db"];
   let furnitureId: string;
   let transferId: string;
+  let settlementId: string;
+  let billCategoryId: string;
   let oldAccount: string;
   let newAccount: string;
+  let bankAccount: string;
 
   const installment = (
     bankAccountId: string,
@@ -82,7 +86,22 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
     categorySource: "ai" as const,
   });
 
-  async function insert(row: ReturnType<typeof installment>): Promise<string> {
+  /** A bank-account row; a `חיוב ויזה` one is a card bill P1 can settle. */
+  const bankRow = (date: string, amount: string, description: string, categoryId?: string) => ({
+    bankAccountId: bankAccount,
+    date,
+    processedDate: date,
+    description,
+    originalAmount: amount,
+    originalCurrency: "ILS",
+    chargedAmount: amount,
+    type: "normal" as const,
+    status: "completed" as const,
+    categoryId: categoryId ?? null,
+    categorySource: categoryId ? ("ai" as const) : null,
+  });
+
+  async function insert(row: typeof schema.transactions.$inferInsert): Promise<string> {
     const [{ id }] = await db
       .insert(schema.transactions)
       .values(row)
@@ -131,6 +150,28 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
       .insert(schema.categories)
       .values({ name: "ריהוט לדוגמה", type: "expense", icon: "x", color: "#000000" })
       .returning({ id: schema.categories.id });
+    [{ id: settlementId }] = await db
+      .insert(schema.categories)
+      .values({ name: "הסדרה - כרטיס אשראי", type: "transfer", icon: "x", color: "#000000" })
+      .returning({ id: schema.categories.id });
+    [{ id: billCategoryId }] = await db
+      .insert(schema.categories)
+      .values({ name: "חיוב לדוגמה", type: "expense", icon: "x", color: "#000000" })
+      .returning({ id: schema.categories.id });
+    const [bank] = await db
+      .insert(schema.bankCredentials)
+      .values({
+        bankType: "discount",
+        displayName: "synthetic bank",
+        encryptedCredentials: Buffer.from("x"),
+        iv: Buffer.from("x"),
+        authTag: Buffer.from("x"),
+      })
+      .returning({ id: schema.bankCredentials.id });
+    [{ id: bankAccount }] = await db
+      .insert(schema.bankAccounts)
+      .values({ credentialId: bank.id, accountNumber: "9001" })
+      .returning({ id: schema.bankAccounts.id });
     const [credential] = await db
       .insert(schema.bankCredentials)
       .values({
@@ -175,6 +216,21 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
     const newRow = await insert(installment(newAccount, 3, "2026-11-18"));
     return { oldRow, newRow };
   }
+
+  const reconciliationOf = async (id: string) =>
+    (
+      await db
+        .select({
+          group: schema.transactions.reconciliationGroupId,
+          role: schema.transactions.reconciliationRole,
+          confirmed: sql<boolean>`${schema.transactions.reconciliationConfirmedAt} is not null`,
+          categoryId: schema.transactions.categoryId,
+        })
+        .from(schema.transactions)
+        .where(eq(schema.transactions.id, id))
+    )[0];
+
+  const pendingIds = async () => (await getPendingInboxRows()).map((r) => r.id).sort();
 
   const categoryOf = async (id: string) =>
     (
@@ -282,5 +338,390 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
 
     await sync();
     expect(await getPendingInboxRows()).toEqual([]);
+  });
+
+  describe("a confirmed pair", () => {
+    async function confirmThePair() {
+      const { oldRow, newRow } = await seedThePair();
+      await sync();
+      const [row] = await getPendingInboxRows();
+      await approveGroup(row.reconciliationGroupId, drizzleInboxStore);
+      return { oldRow, newRow, groupId: row.reconciliationGroupId };
+    }
+
+    it("releases the kept row and records the pair, so a later sync never proposes it again", async () => {
+      const { oldRow, newRow, groupId } = await confirmThePair();
+
+      expect(await reconciliationOf(newRow)).toEqual({
+        group: null,
+        role: null,
+        confirmed: false,
+        categoryId: furnitureId,
+      });
+      expect(await reconciliationOf(oldRow)).toEqual({
+        group: groupId,
+        role: "reissued_card_pair",
+        confirmed: true,
+        categoryId: transferId,
+      });
+      const rejections = await db.select().from(schema.reconciliationRejections);
+      expect(rejections.map((r) => [r.txnAId, r.txnBId].sort())).toEqual([[oldRow, newRow].sort()]);
+
+      await sync();
+      expect(await getPendingInboxRows()).toEqual([]);
+      expect((await novemberFigures()).expenses).toBe(88);
+    });
+
+    it("on undo releases the duplicate to its rule result, leaves the kept row free and does not propose the pair again", async () => {
+      const { oldRow, newRow, groupId } = await confirmThePair();
+
+      const members = await drizzleInboxStore.getGroupMembers(groupId);
+      expect(await undoTransaction(oldRow, members, drizzleInboxStore)).toEqual({});
+
+      // No rule matches the invented description, so the duplicate is left
+      // uncategorized (an open point, unchanged here): it leaves the expense
+      // figures and is recurring evidence again.
+      expect(await reconciliationOf(oldRow)).toEqual({
+        group: null,
+        role: null,
+        confirmed: false,
+        categoryId: null,
+      });
+      expect(await reconciliationOf(newRow)).toMatchObject({
+        group: null,
+        categoryId: furnitureId,
+      });
+      const rejections = await db.select().from(schema.reconciliationRejections);
+      expect(rejections.map((r) => [r.txnAId, r.txnBId].sort()).sort()).toEqual(
+        [[oldRow, newRow].sort(), [oldRow, oldRow]].sort(),
+      );
+      expect(await novemberFigures()).toEqual({
+        expenses: 88,
+        category: 88,
+        merchant: 88,
+        chartBar: 88,
+        recurringEvidence: 4,
+      });
+
+      await sync();
+      expect(await getPendingInboxRows()).toEqual([]);
+    });
+  });
+
+  describe("a pair whose old-card row a card-bill group already holds", () => {
+    /**
+     * Sync 1 sees only the old card: the ₪88 bill of the 27th settles against
+     * installment 3, the one card row within 35 days. The new card's copy
+     * arrives before sync 2.
+     */
+    async function settleTheOldRowFirst(bill: ReturnType<typeof bankRow>) {
+      await insert(installment(oldAccount, 1, "2026-09-18"));
+      await insert(installment(oldAccount, 2, "2026-10-18"));
+      const oldRow = await insert(installment(oldAccount, 3, "2026-11-18"));
+      const lump = await insert(bill);
+      await sync();
+      const settlement = await reconciliationOf(lump);
+      expect(await reconciliationOf(oldRow)).toMatchObject({
+        group: settlement.group,
+        role: "settlement_detail",
+      });
+      const newRow = await insert(installment(newAccount, 3, "2026-11-18"));
+      return { oldRow, newRow, lump, settlement };
+    }
+
+    const autoSettledBill = () => bankRow("2026-11-27", "-88.00", "חיוב ויזה");
+    const queuedBill = () => bankRow("2026-11-27", "-88.00", "חיוב כרטיס", billCategoryId);
+    /**
+     * Before the pair is proposed, with the queued bill: month totals and the
+     * chart follow type, so the expense-typed lump P1 never re-types counts
+     * beside both installment rows; its `settlement_lump` flag keeps it out of
+     * the category and merchant figures.
+     */
+    const QUEUED_BILL_BEFORE = {
+      expenses: 264,
+      category: 176,
+      merchant: 176,
+      chartBar: 264,
+      recurringEvidence: 4,
+    };
+
+    it("is proposed from a confirmed card-bill group, whose lone lump stays as it was, and moves no figure until confirmed", async () => {
+      const { oldRow, newRow, lump, settlement } = await settleTheOldRowFirst(autoSettledBill());
+      expect(settlement).toMatchObject({
+        role: "settlement_lump",
+        confirmed: true,
+        categoryId: settlementId,
+      });
+      const before = await novemberFigures();
+      expect(before).toEqual({
+        expenses: 176,
+        category: 176,
+        merchant: 176,
+        chartBar: 176,
+        recurringEvidence: 4,
+      });
+
+      await sync();
+
+      expect(await pendingIds()).toEqual([oldRow, newRow].sort());
+      expect(await reconciliationOf(lump)).toEqual(settlement);
+      expect(await novemberFigures()).toEqual(before);
+
+      const [row] = await getPendingInboxRows();
+      expect(await approveGroup(row.reconciliationGroupId, drizzleInboxStore)).toEqual({});
+
+      expect(await novemberFigures()).toEqual({
+        expenses: 88,
+        category: 88,
+        merchant: 88,
+        chartBar: 88,
+        recurringEvidence: 3,
+      });
+      expect(await reconciliationOf(lump)).toEqual(settlement);
+
+      const members = await drizzleInboxStore.getGroupMembers(row.reconciliationGroupId);
+      await undoTransaction(oldRow, members, drizzleInboxStore);
+
+      expect(await reconciliationOf(lump)).toEqual(settlement);
+      expect(await novemberFigures()).toEqual({
+        expenses: 88,
+        category: 88,
+        merchant: 88,
+        chartBar: 88,
+        recurringEvidence: 4,
+      });
+    });
+
+    it("frees both rows on reject; the freed row does not rejoin the card-bill group", async () => {
+      const { oldRow, newRow, lump, settlement } = await settleTheOldRowFirst(autoSettledBill());
+      const before = await novemberFigures();
+      await sync();
+
+      const [row] = await getPendingInboxRows();
+      await rejectGroup(row.reconciliationGroupId, drizzleInboxStore);
+      await sync();
+
+      expect(await reconciliationOf(oldRow)).toMatchObject({
+        group: null,
+        categoryId: furnitureId,
+      });
+      expect(await reconciliationOf(newRow)).toMatchObject({
+        group: null,
+        categoryId: furnitureId,
+      });
+      expect(await reconciliationOf(lump)).toEqual(settlement);
+      expect(await getPendingInboxRows()).toEqual([]);
+      expect(await novemberFigures()).toEqual(before);
+    });
+
+    it("leaves a queued card-bill group's lone lump queued as it was, and moves no figure", async () => {
+      const { oldRow, newRow, lump, settlement } = await settleTheOldRowFirst(queuedBill());
+      expect(settlement).toMatchObject({
+        role: "settlement_lump",
+        confirmed: false,
+        categoryId: billCategoryId,
+      });
+      expect(await novemberFigures()).toEqual(QUEUED_BILL_BEFORE);
+
+      await sync();
+
+      expect(await pendingIds()).toEqual([lump, oldRow, newRow].sort());
+      expect(await reconciliationOf(lump)).toEqual(settlement);
+      expect(await novemberFigures()).toEqual(QUEUED_BILL_BEFORE);
+
+      const pair = (await reconciliationOf(oldRow)).group!;
+      await approveGroup(pair, drizzleInboxStore);
+
+      expect(await reconciliationOf(lump)).toEqual(settlement);
+      expect(await novemberFigures()).toEqual({
+        expenses: 176,
+        category: 88,
+        merchant: 88,
+        chartBar: 176,
+        recurringEvidence: 3,
+      });
+
+      await undoTransaction(
+        oldRow,
+        await drizzleInboxStore.getGroupMembers(pair),
+        drizzleInboxStore,
+      );
+
+      expect(await reconciliationOf(lump)).toEqual(settlement);
+      expect(await novemberFigures()).toEqual({
+        expenses: 176,
+        category: 88,
+        merchant: 88,
+        chartBar: 176,
+        recurringEvidence: 4,
+      });
+    });
+
+    it("lets the queued lone-lump group be approved as it stands, re-typing nothing", async () => {
+      const { lump, settlement } = await settleTheOldRowFirst(queuedBill());
+      await sync();
+
+      expect(await approveGroup(settlement.group!, drizzleInboxStore)).toEqual({});
+
+      expect(await reconciliationOf(lump)).toEqual({ ...settlement, confirmed: true });
+      expect(await novemberFigures()).toEqual(QUEUED_BILL_BEFORE);
+    });
+
+    it("lets the queued lone-lump group be rejected, which resets its lump as rejecting any card-bill group does", async () => {
+      const { lump, settlement } = await settleTheOldRowFirst(queuedBill());
+      await sync();
+
+      expect(await rejectGroup(settlement.group!, drizzleInboxStore)).toEqual({});
+
+      expect(await reconciliationOf(lump)).toEqual({
+        group: null,
+        role: null,
+        confirmed: false,
+        categoryId: null,
+      });
+      // No rule matches the invented bill, so the `ai` category goes and the
+      // lump counts in no total: what rejecting any card-bill group does today.
+      expect(await novemberFigures()).toEqual({
+        expenses: 176,
+        category: 176,
+        merchant: 176,
+        chartBar: 176,
+        recurringEvidence: 4,
+      });
+    });
+
+    it("takes the twins from two card-bill groups, each left with its lone lump as it was", async () => {
+      const { oldRow, newRow } = await seedThePair();
+      const lumps: string[] = [];
+      for (const [i, detail] of [oldRow, newRow].entries()) {
+        const lump = await insert(bankRow(`2026-11-2${i + 1}`, "-88.00", "חיוב ויזה"));
+        await drizzleReconciliationStore.applyAutoReconciliation({
+          groupId: ["7b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e", "8c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f"][
+            i
+          ],
+          bankLumpId: lump,
+          cardDetailIds: [detail],
+          confidence: 1,
+          settlementCategoryId: settlementId,
+        });
+        lumps.push(lump);
+      }
+      const settlements = await Promise.all(lumps.map(reconciliationOf));
+      const before = await novemberFigures();
+
+      await sync();
+
+      expect(await pendingIds()).toEqual([oldRow, newRow].sort());
+      expect(await Promise.all(lumps.map(reconciliationOf))).toEqual(settlements);
+      expect(await novemberFigures()).toEqual(before);
+    });
+
+    it("keeps a card-bill group that still holds another card row as it was", async () => {
+      await insert(installment(oldAccount, 1, "2026-09-18"));
+      await insert(installment(oldAccount, 2, "2026-10-18"));
+      const oldRow = await insert(installment(oldAccount, 3, "2026-11-18"));
+      const purchase = await insert({
+        ...installment(oldAccount, 1, "2026-11-21", "-100.00"),
+        description: "מכולת לדוגמה",
+        type: "normal",
+        installmentNumber: null,
+        installmentTotal: null,
+      });
+      const lump = await insert(bankRow("2026-11-27", "-188.00", "חיוב ויזה"));
+      await sync();
+      const settlement = await reconciliationOf(lump);
+      expect(await reconciliationOf(purchase)).toMatchObject({
+        group: settlement.group,
+        role: "settlement_detail",
+        confirmed: true,
+      });
+      await insert(installment(newAccount, 3, "2026-11-18"));
+
+      await sync();
+
+      expect((await reconciliationOf(oldRow)).role).toBe("reissued_card_pair");
+      expect(await reconciliationOf(lump)).toEqual(settlement);
+      expect(await reconciliationOf(purchase)).toMatchObject({
+        group: settlement.group,
+        role: "settlement_detail",
+        confirmed: true,
+      });
+    });
+  });
+
+  describe("the one-off history pass", () => {
+    /**
+     * History from before this change: a pair older than the sync's 90-day
+     * read, and a pair a card bill settled with both twins as its details.
+     */
+    async function seedHistory() {
+      const armchair = (bankAccountId: string) => ({
+        ...installment(bankAccountId, 2, "2026-06-18", "-140.00"),
+        description: "כורסה לדוגמה",
+      });
+      const oldPair = [await insert(armchair(oldAccount)), await insert(armchair(newAccount))];
+      const { oldRow, newRow } = await seedThePair();
+      const lump = await insert(bankRow("2026-11-27", "-176.00", "חיוב ויזה"));
+      await drizzleReconciliationStore.applyAutoReconciliation({
+        groupId: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        bankLumpId: lump,
+        cardDetailIds: [oldRow, newRow],
+        confidence: 1,
+        settlementCategoryId: settlementId,
+      });
+      return { oldPair, settledPair: [oldRow, newRow], lump };
+    }
+
+    it("counts in a dry run and writes nothing", async () => {
+      const { lump } = await seedHistory();
+      const settlement = await reconciliationOf(lump);
+      const before = await novemberFigures();
+
+      expect(await reissuedCardHistoryPass(drizzleReconciliationStore, "dry-run")).toEqual({
+        found: 2,
+        heldByCardBills: 1,
+        queued: 0,
+      });
+
+      expect(await getPendingInboxRows()).toEqual([]);
+      expect(await reconciliationOf(lump)).toEqual(settlement);
+      expect(await novemberFigures()).toEqual(before);
+    });
+
+    it("queues older pairs and pairs a card bill holds, leaving the bill's lone lump as it was", async () => {
+      const { oldPair, settledPair, lump } = await seedHistory();
+      const settlement = await reconciliationOf(lump);
+      const before = await novemberFigures();
+
+      expect(await reissuedCardHistoryPass(drizzleReconciliationStore, "apply")).toEqual({
+        found: 2,
+        heldByCardBills: 1,
+        queued: 2,
+      });
+
+      expect(await pendingIds()).toEqual([...oldPair, ...settledPair].sort());
+      expect(await reconciliationOf(lump)).toEqual(settlement);
+      expect(await novemberFigures()).toEqual(before);
+    });
+
+    it("queues nothing new on a second run, nor after a pair is rejected or confirmed", async () => {
+      const { oldPair } = await seedHistory();
+      await reissuedCardHistoryPass(drizzleReconciliationStore, "apply");
+      const again = await reissuedCardHistoryPass(drizzleReconciliationStore, "apply");
+      expect(again).toEqual({ found: 0, heldByCardBills: 0, queued: 0 });
+
+      const rows = await getPendingInboxRows();
+      const older = rows.find((r) => r.id === oldPair[0])!.reconciliationGroupId;
+      const settled = rows.find((r) => r.id !== oldPair[0] && r.id !== oldPair[1])!;
+      await rejectGroup(older, drizzleInboxStore);
+      await approveGroup(settled.reconciliationGroupId, drizzleInboxStore);
+
+      expect(await reissuedCardHistoryPass(drizzleReconciliationStore, "apply")).toEqual({
+        found: 0,
+        heldByCardBills: 0,
+        queued: 0,
+      });
+      expect(await getPendingInboxRows()).toEqual([]);
+    });
   });
 });

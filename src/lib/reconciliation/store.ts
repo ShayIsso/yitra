@@ -6,12 +6,16 @@ import {
   bankCredentials,
   reconciliationRejections,
 } from "@/db/schema";
-import { eq, gte, inArray } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, or } from "drizzle-orm";
 import { toRejectedPairs, type RejectedPairs } from "./rejected-pairs";
 import type { ReconciliationTransaction } from "./types";
 
+/** Rolls back a pair take when the inbox changed a row since the detector read it. */
+class PairNoLongerFree extends Error {}
+
 export interface ReconciliationStore {
-  getRecentTransactions(windowDays: number): Promise<ReconciliationTransaction[]>;
+  /** Rows dated within `windowDays` of today; `null` reads all history (the re-issued card history pass). */
+  getRecentTransactions(windowDays: number | null): Promise<ReconciliationTransaction[]>;
   /** Every pair the user rejected; the detectors never re-propose these. */
   getRejectedPairs(): Promise<RejectedPairs>;
   getCategoryIdByName(name: string): Promise<string | null>;
@@ -54,18 +58,27 @@ export interface ReconciliationStore {
     incomingSideId: string;
     confidence: number;
   }): Promise<void>;
+  /**
+   * Moves both rows into a queued pair group, taking a row from a card-bill
+   * group's details if it is one; that group keeps the rest as it is. Writes
+   * nothing unless both rows are still free or a `settlement_detail` at write
+   * time. Returns whether the pair was queued.
+   */
   queueReissuedCardPair(args: {
     groupId: string;
     txnIds: [string, string];
     confidence: number;
-  }): Promise<void>;
+  }): Promise<boolean>;
 }
 
 export const drizzleReconciliationStore: ReconciliationStore = {
-  async getRecentTransactions(windowDays: number): Promise<ReconciliationTransaction[]> {
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - windowDays);
-    const cutoffStr = cutoff.toISOString().slice(0, 10);
+  async getRecentTransactions(windowDays: number | null): Promise<ReconciliationTransaction[]> {
+    let since: string | undefined;
+    if (windowDays !== null) {
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - windowDays);
+      since = cutoff.toISOString().slice(0, 10);
+    }
 
     const rows = await db
       .select({
@@ -77,6 +90,7 @@ export const drizzleReconciliationStore: ReconciliationStore = {
         description: transactions.description,
         categoryId: transactions.categoryId,
         reconciliationGroupId: transactions.reconciliationGroupId,
+        reconciliationRole: transactions.reconciliationRole,
         status: transactions.status,
         installmentNumber: transactions.installmentNumber,
         installmentTotal: transactions.installmentTotal,
@@ -84,7 +98,7 @@ export const drizzleReconciliationStore: ReconciliationStore = {
       .from(transactions)
       .innerJoin(bankAccounts, eq(transactions.bankAccountId, bankAccounts.id))
       .innerJoin(bankCredentials, eq(bankAccounts.credentialId, bankCredentials.id))
-      .where(gte(transactions.date, cutoffStr));
+      .where(since === undefined ? undefined : gte(transactions.date, since));
 
     return rows.map((row) => ({
       id: row.id,
@@ -95,6 +109,7 @@ export const drizzleReconciliationStore: ReconciliationStore = {
       description: row.description,
       categoryId: row.categoryId,
       reconciliationGroupId: row.reconciliationGroupId,
+      reconciliationRole: row.reconciliationRole,
       status: row.status,
       installmentNumber: row.installmentNumber,
       installmentTotal: row.installmentTotal,
@@ -307,14 +322,34 @@ export const drizzleReconciliationStore: ReconciliationStore = {
     groupId: string;
     txnIds: [string, string];
     confidence: number;
-  }): Promise<void> {
-    await db
-      .update(transactions)
-      .set({
-        reconciliationGroupId: args.groupId,
-        reconciliationRole: "reissued_card_pair",
-        reconciliationConfidence: args.confidence,
+  }): Promise<boolean> {
+    return db
+      .transaction(async (tx) => {
+        const taken = await tx
+          .update(transactions)
+          .set({
+            reconciliationGroupId: args.groupId,
+            reconciliationRole: "reissued_card_pair",
+            reconciliationConfidence: args.confidence,
+            // A confirmed card-bill detail carries its group's confirmation.
+            reconciliationConfirmedAt: null,
+          })
+          .where(
+            and(
+              inArray(transactions.id, args.txnIds),
+              or(
+                isNull(transactions.reconciliationGroupId),
+                eq(transactions.reconciliationRole, "settlement_detail"),
+              ),
+            ),
+          )
+          .returning({ id: transactions.id });
+        if (taken.length !== args.txnIds.length) throw new PairNoLongerFree();
+        return true;
       })
-      .where(inArray(transactions.id, args.txnIds));
+      .catch((err: unknown) => {
+        if (err instanceof PairNoLongerFree) return false;
+        throw err;
+      });
   },
 };

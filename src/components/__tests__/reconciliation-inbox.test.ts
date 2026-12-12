@@ -79,6 +79,24 @@ describe("the inbox's bulk toolbar", () => {
   });
 });
 
+describe("a card-bill group left with only its lump", () => {
+  it("renders as a plain group with the bill's row and both decisions", () => {
+    const lump: PendingMember = {
+      ...suspected("bill", -88).members[0],
+      description: "חיוב כרטיס",
+      date: "2026-11-27",
+      reconciliationRole: "settlement_lump",
+    };
+
+    const html = render([{ groupId: "bill", confidence: 0.85, members: [lump] }]);
+
+    expect(html).toContain("קבוצת תנועות");
+    expect(html).toContain("חיוב כרטיס");
+    expect(html).toContain("אשר");
+    expect(html).toContain("דחה");
+  });
+});
+
 describe("the inbox's loading skeleton", () => {
   it("keeps the page heading and announces that the inbox is loading", () => {
     const html = renderToStaticMarkup(createElement(ReconciliationInboxSkeleton));

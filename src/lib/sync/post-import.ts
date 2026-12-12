@@ -64,9 +64,10 @@ async function queueReissuedCardPairs(store: ReconciliationStore): Promise<numbe
 export async function* runPostImportPipeline(deps: PostImportDeps): AsyncGenerator<PostSyncEvent> {
   const store = deps.reconciliationStore;
 
-  // Re-issued card pairs first: P1 claims every card row in a settlement
-  // cycle, and a pair inside a settlement group would never surface. Taking
-  // both rows out of P1's sum errs by one installment, as including both did.
+  // Re-issued card pairs first, so a pair whose rows land in one sync is
+  // queued before P1 claims them as details (the detector can still take a
+  // detail P1 claimed on an earlier sync). Until confirmed, neither row is in
+  // P1's sum; confirming frees the kept row for the next sync's P1.
   const reissuedQueued = await queueReissuedCardPairs(store);
 
   // P1: credit-card settlement lump detection — re-fetch so the queued pair's rows are skipped

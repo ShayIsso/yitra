@@ -14,7 +14,7 @@ function makeStore(overrides: Partial<ReconciliationStore> = {}): Reconciliation
     queueMirror: vi.fn().mockResolvedValue(undefined),
     applyAutoInterAccount: vi.fn().mockResolvedValue(undefined),
     queueInterAccount: vi.fn().mockResolvedValue(undefined),
-    queueReissuedCardPair: vi.fn().mockResolvedValue(undefined),
+    queueReissuedCardPair: vi.fn().mockResolvedValue(true),
     ...overrides,
   };
 }

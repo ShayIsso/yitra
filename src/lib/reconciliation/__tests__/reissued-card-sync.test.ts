@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { runPostImportPipeline } from "@/lib/sync/post-import";
 import type { AiStepDeps } from "@/lib/sync/ai-step";
-import { rejectGroup } from "../inbox-ops";
+import { approveGroup, rejectGroup } from "../inbox-ops";
 import { createWorld, type WorldRow } from "./reconciliation-world";
 
 async function sync(world: ReturnType<typeof createWorld>) {
@@ -115,8 +115,9 @@ describe("a re-issued card pair on a sync", () => {
     expect(world.pendingGroups()).toEqual([]);
   });
 
-  it("holds its kept row out of P1, so the new card's bill that included it does not settle", async () => {
-    // The new card's real cycle: the installment and one more purchase.
+  it("frees its kept row on confirm, so the new card's bill that included it settles on the next sync", async () => {
+    // The new card's real cycle: the installment and one more purchase. The old
+    // card's account starts earlier, so the new card's row is the one kept.
     const purchase: WorldRow = {
       id: "purchase",
       bankAccountId: "card-new",
@@ -132,14 +133,25 @@ describe("a re-issued card pair on a sync", () => {
     expect(oneCard.groupOf("bill")).not.toBeNull();
 
     const reissued = createWorld([
+      { ...installment("old-2", "card-old"), date: "2026-10-18", installmentNumber: 2 },
       installment("old", "card-old"),
       installment("new", "card-new"),
       purchase,
       bill,
     ]);
     await sync(reissued);
-    expect(reissued.groupOf("new")).toBe(reissued.groupOf("old"));
+    const pair = reissued.groupOf("old")!;
+    expect(reissued.groupOf("new")).toBe(pair);
     expect(reissued.groupOf("bill")).toBeNull();
-    expect(reissued.groupOf("purchase")).toBeNull();
+
+    expect(await approveGroup(pair, reissued.inbox)).toEqual({});
+    expect(reissued.groupOf("new")).toBeNull();
+    await sync(reissued);
+
+    const settlement = reissued.groupOf("bill");
+    expect(settlement).not.toBeNull();
+    expect(reissued.groupOf("new")).toBe(settlement);
+    expect(reissued.groupOf("purchase")).toBe(settlement);
+    expect(reissued.groupOf("old")).toBe(pair);
   });
 });

@@ -37,13 +37,15 @@ function pairRow(id: string, bankAccountId: string, overrides: Partial<InboxTran
 
 function storeOf(members: InboxTransaction[], sides: ReissuedCardSide[]) {
   const confirmed: TransferFlip[][] = [];
+  const released: { txnIds: string[]; rejections: RejectedPair[] }[] = [];
   const recorded: RejectedPair[] = [];
   const categoryWrites: { id: string; intent: ReleaseIntent }[] = [];
   const store: InboxStore = {
     getGroupMembers: async () => members,
     getGroupMembersByIds: async () => new Map(),
-    confirmGroup: async (_groupId, _now, flips) => {
+    confirmGroup: async (_groupId, _now, flips, release) => {
       confirmed.push(flips);
+      if (release) released.push(release);
     },
     clearGroup: async (_ids, rejections = []) => {
       recorded.push(...rejections);
@@ -58,7 +60,7 @@ function storeOf(members: InboxTransaction[], sides: ReissuedCardSide[]) {
     getRulesOrderedByPriority: async () => [],
     getReissuedCardSides: async (ids) => sides.filter((s) => ids.includes(s.id)),
   };
-  return { store, confirmed, recorded, categoryWrites };
+  return { store, confirmed, released, recorded, categoryWrites };
 }
 
 const oldCard = pairRow("old", "card-old");
@@ -108,6 +110,17 @@ describe("approving a re-issued card pair", () => {
     await approveGroup("pair", store);
 
     expect(confirmed[0].map((f) => f.txnId)).toEqual(["new"]);
+  });
+
+  it("takes the kept row out of the group and records the pair, in the same confirmation", async () => {
+    const { store, released } = storeOf(
+      [oldCard, newCard],
+      [side("old", "card-old"), side("new", "card-new", { accountEarliest: "2026-11-01" })],
+    );
+
+    await approveGroup("pair", store);
+
+    expect(released).toEqual([{ txnIds: ["new"], rejections: [["new", "old"]] }]);
   });
 });
 
@@ -162,23 +175,18 @@ describe("rejecting a re-issued card pair", () => {
 });
 
 describe("undoing an approved re-issued card pair", () => {
-  it("releases only the flipped row; the kept row keeps its category", async () => {
-    const approvedAt = new Date("2026-11-21T08:00:00Z");
+  it("releases the flipped row, the only one left in the group, and records it against itself", async () => {
     const flipped = {
       ...oldCard,
       categoryId: TRANSFER_CATEGORY,
       categorySource: "user" as const,
-      reconciliationConfirmedAt: approvedAt,
+      reconciliationConfirmedAt: new Date("2026-11-21T08:00:00Z"),
     };
-    const kept = { ...newCard, reconciliationConfirmedAt: approvedAt };
+    const { store, recorded, categoryWrites } = storeOf([flipped], []);
 
-    for (const undone of [flipped, kept]) {
-      const { store, recorded, categoryWrites } = storeOf([flipped, kept], []);
+    expect(await undoTransaction("old", [flipped], store)).toEqual({});
 
-      expect(await undoTransaction(undone.id, [flipped, kept], store)).toEqual({});
-
-      expect(categoryWrites).toEqual([{ id: "old", intent: "undo" }]);
-      expect(recorded).toEqual([[undone.id, undone === flipped ? "new" : "old"]]);
-    }
+    expect(categoryWrites).toEqual([{ id: "old", intent: "undo" }]);
+    expect(recorded).toEqual([["old", "old"]]);
   });
 });
