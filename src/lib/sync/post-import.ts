@@ -55,7 +55,7 @@ export async function* runPostImportPipeline(deps: PostImportDeps): AsyncGenerat
   );
   const reissuedResult = await applyReissuedCardPair(reissued, store);
 
-  // P1: credit-card settlement lump detection
+  // P1: credit-card settlement lump detection — re-fetch so the queued pair's rows are skipped
   const recentTxns = await store.getRecentTransactions(90);
   const p1Candidates = detectP1Settlement(recentTxns, await store.getRejectedPairs());
   const p1Result = await applyReconciliation(p1Candidates, store);

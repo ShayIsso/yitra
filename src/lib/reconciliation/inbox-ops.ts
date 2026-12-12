@@ -273,8 +273,9 @@ export async function rejectGroups(
 
 /**
  * Which rows an undo resets. Of a re-issued card pair only the row approval
- * flipped to an internal transfer: the kept row's category is the one it was
- * imported with, and undo is a rejection, so both rows go on counting.
+ * flipped to an internal transfer, back to its rule result (its category
+ * before the flip is not kept, as for a P2 bank side); the kept row's category
+ * is the one it was imported with, and undo is a rejection.
  */
 async function releasesOnUndo(
   group: InboxTransaction[],
