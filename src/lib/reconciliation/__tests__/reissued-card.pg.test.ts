@@ -95,12 +95,13 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
     const spending = computeSpendingByCategory(
       await getMonthTransactions(NOVEMBER.year, NOVEMBER.month),
     );
-    const [merchant] = await getTopMerchants(NOVEMBER.year, NOVEMBER.month);
+    const [merchant] = await getTopMerchants(NOVEMBER.year, NOVEMBER.month, TODAY);
     const { from, to } = homeTrendRange(NOVEMBER, TODAY);
     const rows = await getTransactionDetailsBetween(from, to);
     const trends = buildHomeTrends({
       month: NOVEMBER,
       today: TODAY,
+      syncDay: { israelDay: TODAY },
       rows: rows.map((r) => ({ ...toTransactionWithCategory(r), date: r.date })),
       categories: await getRollupCategories(),
       historyStarts: [],
