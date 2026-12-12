@@ -52,8 +52,9 @@ export function isMonthHistoryComplete(month: Month, since: string | null): bool
  * sync may have reached it only part-way (a mid-month edge reads as a drop).
  * A credential whose history begins after both months has no rows in either,
  * so it cannot skew the comparison and does not hold it back. `through`
- * (YYYY-MM-DD) is the last day the comparison counts: today for a running
- * month, whose rows dated ahead do not count yet; `later`'s last day otherwise.
+ * (YYYY-MM-DD) is the last day the comparison counts: for a running month its
+ * data day (CONTEXT.md "month-to-date comparison"), today when it has none;
+ * `later`'s last day otherwise.
  */
 export function isComparisonHistoryComplete(
   earlier: Month,
