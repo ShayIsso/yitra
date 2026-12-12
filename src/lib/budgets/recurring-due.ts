@@ -275,14 +275,14 @@ function group(charges: RecurringListedCharge[]): RecurringGroup {
 }
 
 /**
- * Credits dated after the month's end and up to today, as the judge's reversal
+ * Evidence dated after the month's end and up to today, as the judge's reversal
  * view needs them: a past month's posting is reversed as of today by a credit
- * the month's own rows don't hold (#413). They only pair with debits; no
- * figure reads them. None exist for the running month.
+ * the month's own rows don't hold (#413), and a later debit can take that credit
+ * first. They only pair; no figure reads them.
  */
-function creditsAfterMonth(input: RecurringDueInput, monthEnd: string): OutlookRow[] {
+function evidenceAfterMonth(input: RecurringDueInput, monthEnd: string): OutlookRow[] {
   return input.transactions
-    .filter((t) => t.chargedAmount > 0 && t.date > monthEnd && t.date <= input.today)
+    .filter((t) => t.date > monthEnd && t.date <= input.today)
     .map((t) => ({
       id: t.id,
       date: t.date,
@@ -311,7 +311,7 @@ export function recurringDueThisMonth(
   const charges = series.map((s) => s.charge);
   const { due } = judgeRecurring(
     charges,
-    [...countedRows(input.rows, month, today), ...creditsAfterMonth(input, monthEnd)],
+    [...countedRows(input.rows, month, today), ...evidenceAfterMonth(input, monthEnd)],
     monthEnd,
     today,
     input.syncDay?.israelDay ?? null,

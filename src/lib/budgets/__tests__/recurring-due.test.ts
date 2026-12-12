@@ -243,6 +243,20 @@ describe("recurringDueThisMonth", () => {
       ]);
     });
 
+    it("pairs a credit after the month's end with the nearest debit over all the evidence, as the missed-payment view does", () => {
+      const world: RecurringWorld = {
+        ...reversedAcrossMonths,
+        month: { year: 2026, month: 6 },
+        rows: [
+          ...reversedAcrossMonths.rows,
+          { ...debit("Invented Stream", "2026-07-01", 40), id: "Invented Stream early July" },
+        ],
+      };
+      const { charges, due } = ruleOf(world);
+      expect(charges.map((c) => c.arrived)).toEqual([true]);
+      expect(due.charges).toEqual([]);
+    });
+
     const juneOn14 = (patterns: RecurringWorld["patterns"], rows: RecurringWorld["rows"]) =>
       ({
         month: { year: 2026, month: 6 },
