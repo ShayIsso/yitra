@@ -49,6 +49,8 @@ type ReconciliationRole = NonNullable<InboxTransaction["reconciliationRole"]>;
 /**
  * Per row, what `keptReissuedCardSide` reads: whether its account holds a
  * later installment of the same plan, and when the account's activity begins.
+ * The outer columns are qualified by hand: drizzle renders a column inside a
+ * select's `sql` unqualified, which the subquery would resolve to its own row.
  */
 async function readReissuedCardSides(txnIds: string[]): Promise<ReissuedCardSide[]> {
   if (txnIds.length === 0) return [];
@@ -58,14 +60,14 @@ async function readReissuedCardSides(txnIds: string[]): Promise<ReissuedCardSide
       bankAccountId: transactions.bankAccountId,
       laterInstallment: sql<boolean>`exists (
         select 1 from ${transactions} later
-        where later.bank_account_id = ${transactions.bankAccountId}
-          and later.description = ${transactions.description}
-          and later.installment_total = ${transactions.installmentTotal}
-          and later.installment_number > ${transactions.installmentNumber}
+        where later.bank_account_id = ${transactions}.bank_account_id
+          and later.description = ${transactions}.description
+          and later.installment_total = ${transactions}.installment_total
+          and later.installment_number > ${transactions}.installment_number
       )`,
       accountEarliest: sql<string>`(
         select min(earliest.date)::text from ${transactions} earliest
-        where earliest.bank_account_id = ${transactions.bankAccountId}
+        where earliest.bank_account_id = ${transactions}.bank_account_id
       )`,
     })
     .from(transactions)

@@ -4,6 +4,7 @@ import {
   directionText,
   isBulkApprovable,
   reconciliationGroupView,
+  reissuedCardConsequence,
   suspectedTransferConsequence,
   type PendingMember,
 } from "@/components/reconciliation-group-view";
@@ -156,5 +157,42 @@ describe("which groups bulk approve may sweep in", () => {
         reconciliationGroupView([member("transfer_pair", -800), member("transfer_pair", 800)]),
       ),
     ).toBe(true);
+  });
+});
+
+describe("a re-issued card pair, as the inbox presents it", () => {
+  const card = (id: string, accountNumber: string, kept: boolean): PendingMember => ({
+    ...member("reissued_card_pair", -88, id),
+    bankType: "max",
+    accountNumber,
+    reissuedCardKept: kept,
+  });
+  const oldCard = card("old", "0001", false);
+  const newCard = card("new", "0002", true);
+
+  it("names the row approving keeps and the duplicate, in either order", () => {
+    const expected = {
+      kind: "reissued-card",
+      title: "תשלום שנרשם בשני כרטיסים",
+      kept: newCard,
+      duplicate: oldCard,
+    };
+    expect(reconciliationGroupView([oldCard, newCard])).toEqual(expected);
+    expect(reconciliationGroupView([newCard, oldCard])).toEqual(expected);
+  });
+
+  it("says which card keeps the charge and which copy leaves the expenses", () => {
+    expect(reissuedCardConsequence({ kept: newCard, duplicate: oldCard })).toBe(
+      "אותו תשלום נרשם בכרטיס ****0001 ובכרטיס ****0002. אישור ישאיר אותו בכרטיס ****0002, והרישום בכרטיס ****0001 יסומן כהעברה פנימית ולא ייספר בהוצאות.",
+    );
+  });
+
+  it("is a plain group when the kept row could not be told", () => {
+    const unknown = { ...oldCard, reissuedCardKept: null };
+    expect(reconciliationGroupView([unknown, newCard]).kind).toBe("group");
+  });
+
+  it("may be swept into a bulk approval", () => {
+    expect(isBulkApprovable(reconciliationGroupView([oldCard, newCard]))).toBe(true);
   });
 });

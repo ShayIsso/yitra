@@ -81,6 +81,8 @@ A charge is reported first as `pending` **with no `externalId`**, later as `comp
 - **Carry-over.** A removed pending row's trusted category (`user`/`rule`/`memory`), its `category_source` and its `custom_description` move onto its exact completed twin when the twin has none (the `overwrite law` applies: a trusted twin category is never overwritten; an `ai`-sourced one may be); the twin's open `pending_review` AI suggestions are superseded so accepting one later cannot overwrite the carried category.
 - **Deleting a pending row** cascades its `ai_suggestions`, nulls its `category_corrections` and recurring `last_matched_txn_id` references, and releases the reconciliation group (the surviving members' group columns are cleared so detection can re-form it).
 
+The lifecycle and deduplication are per account. The same completed charge on two accounts is never merged at import: a `re-issued card pair` goes to Reconciliation instead.
+
 ---
 
 ## Bank-domain vocabulary
@@ -111,6 +113,15 @@ A pair of transactions the user declined (דחה) in the reconciliation inbox �
 What rejecting a group records: a **settlement group** records the lump against each card detail (the same lump/detail set is never re-proposed, while the lump can still settle against other card rows); a **transfer pair** records its two members; a **suspected transfer** (singleton, no counterpart) records the row against itself, which only keeps the AI step's router from queueing it again — the row can still pair via P2/P3. Every detector (P1, P2, P3) receives the rejected set from the store and skips those pairs. Rejecting or undoing resets each row to its rule result (or uncategorized), except a row carrying a `user` or `memory` category, which keeps it; the guard is in the write itself, so a category chosen after the read still wins. **Reject** (an unconfirmed group) has no exception: reconciliation wrote nothing, so even a user-chosen `העברה פנימית` stays. **Undo** (a confirmed group, approved or auto-applied) also releases the two categories reconciliation itself writes, `העברה פנימית` and the card settlement category, under any source: approval records the flip as `user`, and auto-apply overwrites the category but leaves a stale `user`/`memory` source behind. Known limit: approving a P2 pair overwrites a user category on the bank side by design, so undo cannot restore it.
 
 P2 matches **exact amounts only**: a mirror is one charge seen from two accounts. P1 and P3 keep their tolerances.
+
+### `re-issued card pair`
+
+One installment listed on two card numbers (#418). A re-issued card is reported as a new account, and its installment plans continue on it, so a row the old card already listed (an installment listed ahead) arrives again on the new one. Deduplication is per account, so both rows are kept and the charge counts twice. The pair is **two completed rows on two different accounts of the same institution, with the same description, date, charged amount, installment number and installment total**. Two such rows on one account are two real charges and never pair; neither do rows on two institutions. A row that could pair with more than one other is ambiguous and never queued, as in P2/P3. The detector runs before P1 over the same 90-day read, because P1 claims every card row of a settlement cycle as a detail and a pair inside a settlement group would never surface; a pair whose rows a settlement group already holds stays there.
+
+The pair is only ever queued (role `reissued_card_pair`); nothing is removed or re-typed until the owner decides. Re-issued cards are not linked into one logical card.
+
+- **Confirm**: the row that stays is the one on the account that goes on receiving the plan's later installments (a later installment number of the same description and installment total). When that can't be told (neither account holds one, or both do), the **newer** account's row stays: the account whose earliest stored transaction is later, since `bank_accounts` records no creation time (equal: the higher account id). It is decided at approval, so an installment that arrived after queueing counts. The other row becomes `העברה פנימית` with `category_source = 'user'`, whatever its source, exactly like a P2 mirror's bank side: being typed `transfer`, it leaves month totals, categories, top merchants, the 12-month chart and recurring evidence.
+- **Reject**: a `rejected pair` like any other, and both rows keep the categories they were imported with: reconciliation wrote nothing to them, so the reset to the rule result other groups get is skipped (it could leave an `ai`-categorized row uncategorized, outside Total Expenses). Undoing a confirmed pair releases only the flipped row.
 
 ### `OTP` (one-time password)
 
