@@ -18,6 +18,7 @@ import {
   decemberSyncedAfterMidnight,
   decemberUnsynced,
   evidenceOf,
+  listedAfterMonthEnd,
   listedAheadOnDecember14,
   monthRows,
   octoberOneBankSinceAugust,
@@ -547,19 +548,7 @@ describe("recurring still due this month, across the home surfaces", () => {
     });
 
     it("dates a charge listed after the month's end on its own day under בהמשך, as the page does", async () => {
-      const w: RecurringWorld = {
-        month: { year: 2026, month: 12 },
-        today: "2026-12-28",
-        now: new Date("2026-12-28T09:00:00Z"),
-        patterns: [series("Invented Gym")],
-        rows: [
-          debit("Invented Gym", "2026-10-06", 64),
-          debit("Invented Gym", "2026-11-06", 64),
-          debit("Invented Gym", "2026-12-06", 64),
-          debit("Invented Gym", "2027-01-06", 64),
-        ],
-      };
-      const { home, page } = await dates(w);
+      const { home, page } = await dates(listedAfterMonthEnd);
       expect(home).toEqual([["series-Invented Gym", "2027-01-06"]]);
       expect(page).toEqual(home);
     });

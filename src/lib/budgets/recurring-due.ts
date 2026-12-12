@@ -201,12 +201,13 @@ type SeriesMonth = {
 /**
  * Each live, active series' charge for the month. Liveness is ADR-0012's
  * evidence verdict, silence measured up to the sync day (#401), reversals on
- * the home calendar day. Evidence stops at the month's
- * end: rows the bank already lists for later months (installments) would
- * otherwise make a series' latest charge next month's and hide this month's.
- * Two exceptions read all the evidence: the reversal view, so a credit after a
- * past month's end still reverses its posting (#413), and the next charge the
- * bank already lists after the month, which dates "later" (#416).
+ * the home calendar day. Liveness evidence stops at the month's end: rows the
+ * bank already lists for later months (installments) would otherwise make a
+ * series' latest charge next month's and hide this month's. The reversal view
+ * reads all the evidence, so a credit after a past month's end still reverses
+ * its posting (#413), and so does the series' postings read, whose month
+ * part is the same either way and whose first charge after the month, one the
+ * bank already lists, dates "later" (#416).
  *
  * A series' latest charge this month decides it: dated after today, the bank
  * lists it ahead and it is due that day; up to today, it has arrived when it
@@ -234,9 +235,8 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
     input.syncDay,
     reversedToday,
   );
-  // Over all the evidence: the month's postings read the same as over the cut
-  // (a posting's reference is the ones before it), and only this read sees a
-  // charge the bank already lists after the month.
+  // A posting's reference is the postings before it, so the month's read the
+  // same over all the evidence as over the cut.
   const index = indexChargesByMerchant(input.transactions);
   const series: SeriesMonth[] = [];
 

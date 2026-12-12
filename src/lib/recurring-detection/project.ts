@@ -279,7 +279,6 @@ export function projectSeries(
         ? null
         : Math.floor((end.getTime() - lastObservedChargeDate.getTime()) / MS_PER_DAY);
 
-    // A posting dated today has happened; only one dated after it is listed ahead.
     const lastPast = observed.findLast((t) => t.date <= todayDay);
     const listedAhead = observed.find((t) => t.date > todayDay);
     const lastChargeThroughToday = lastPast ? dayAtUtcMidnight(lastPast.date) : null;

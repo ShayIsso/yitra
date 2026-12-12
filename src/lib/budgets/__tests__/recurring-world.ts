@@ -189,6 +189,20 @@ export const listedAheadOnDecember14: RecurringWorld = {
   ],
 };
 
+/** #416: arrived on 6 December; on the 28th the card already lists January's for the 6th. */
+export const listedAfterMonthEnd: RecurringWorld = {
+  month: { year: 2026, month: 12 },
+  today: "2026-12-28",
+  now: new Date("2026-12-28T09:00:00Z"),
+  patterns: [series("Invented Gym")],
+  rows: [
+    debit("Invented Gym", "2026-10-06", 64),
+    debit("Invented Gym", "2026-11-06", 64),
+    debit("Invented Gym", "2026-12-06", 64),
+    debit("Invented Gym", "2027-01-06", 64),
+  ],
+};
+
 /** Case 2: this month's charge posted, but uncategorized. */
 export const awaitingCategory: RecurringWorld = june(
   "2026-06-15",
