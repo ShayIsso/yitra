@@ -87,7 +87,7 @@ describe("buildInsightFacts", () => {
             balance: -1250.5,
             bankType: "max",
             displayName: "כרטיס א",
-            nextDebitDate: "2026-03-10",
+            nextDebitDate: "2026-03-18",
           },
           {
             id: "card2",
@@ -109,7 +109,36 @@ describe("buildInsightFacts", () => {
       }),
     );
     expect(facts.cardDebits).toEqual([
-      { accountId: "card1", displayName: "כרטיס א", amount: 1250.5, date: "2026-03-10" },
+      { accountId: "card1", displayName: "כרטיס א", amount: 1250.5, date: "2026-03-18" },
+    ]);
+  });
+
+  it("never calls a card debit whose date has passed upcoming", () => {
+    const facts = buildInsightFacts(
+      sources({
+        balances: [
+          {
+            id: "card1",
+            accountNumber: "1",
+            balance: -1500,
+            bankType: "max",
+            displayName: "כרטיס א",
+            nextDebitDate: "2026-03-14",
+            chargedDebit: { date: "2026-03-14", amount: 1500 },
+          },
+          {
+            id: "card2",
+            accountNumber: "2",
+            balance: -90,
+            bankType: "visaCal",
+            displayName: "כרטיס ב",
+            nextDebitDate: "2026-03-18",
+          },
+        ],
+      }),
+    );
+    expect(facts.cardDebits).toEqual([
+      { accountId: "card2", displayName: "כרטיס ב", amount: 90, date: "2026-03-18" },
     ]);
   });
 
