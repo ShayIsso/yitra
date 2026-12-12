@@ -8,10 +8,10 @@ import { bankLabel } from "@/lib/bank-registry";
 import { cn } from "@/lib/utils";
 import type { SectionLoad } from "./load";
 import { ListCard, ListSkeleton, ROW, Section, SectionBody, SectionEmpty } from "./parts";
-import { balanceTone, debitDayHint } from "./view";
+import { accountBalanceView, accountDebitLine } from "./view";
 
-function Balance({ balance }: { balance: number | null }) {
-  const view = balanceTone(balance);
+function Balance({ account }: { account: AccountBalance }) {
+  const view = accountBalanceView(account);
   if (view.tone === "unknown") {
     return (
       <span className="text-body text-muted-foreground shrink-0">
@@ -54,23 +54,24 @@ export function AccountsSection({ load }: { load: SectionLoad<AccountBalance[]> 
             />
           ) : (
             <ListCard>
-              {accounts.map((account) => (
-                <li key={account.id} className={ROW}>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-body truncate font-medium">{account.displayName}</span>
-                    <span className="text-caption text-muted-foreground mt-0.5 truncate">
-                      {bankLabel(account.bankType)} ·{" "}
-                      <span dir="ltr" className="tabular-nums">
-                        ****{account.accountNumber.slice(-4)}
+              {accounts.map((account) => {
+                const debitLine = accountDebitLine(account);
+                return (
+                  <li key={account.id} className={ROW}>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="text-body truncate font-medium">{account.displayName}</span>
+                      <span className="text-caption text-muted-foreground mt-0.5">
+                        {bankLabel(account.bankType)} ·{" "}
+                        <span dir="ltr" className="tabular-nums">
+                          ****{account.accountNumber.slice(-4)}
+                        </span>
+                        {debitLine && <> · {debitLine}</>}
                       </span>
-                      {account.nextDebitDate && account.balance !== 0 && (
-                        <> · חיוב קרוב {debitDayHint(account.nextDebitDate)}</>
-                      )}
                     </span>
-                  </span>
-                  <Balance balance={account.balance} />
-                </li>
-              ))}
+                    <Balance account={account} />
+                  </li>
+                );
+              })}
             </ListCard>
           )
         }
