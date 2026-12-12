@@ -43,13 +43,13 @@ function revalidateAll() {
 
 export async function approveReconciliationAction(
   data: unknown,
-): Promise<{ approved?: boolean; error?: string }> {
+): Promise<{ approved?: boolean; error?: string; keptChanged?: true }> {
   const parsed = approveSchema.safeParse(data);
   if (!parsed.success) return { error: formatZodError(parsed.error) };
 
   const { groupId, keptTxnId } = parsed.data;
   const result = await approveGroup(groupId, drizzleInboxStore, keptTxnId);
-  if (result.error) return { error: result.error };
+  if (result.error) return result;
 
   revalidateAll();
   return { approved: true };

@@ -22,9 +22,9 @@ import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  bulkExclusionText,
   confidenceText,
   directionText,
-  bulkExclusionText,
   isBulkApprovable,
   maskedAccount,
   OWN_ACCOUNT_TRANSFER_CONSEQUENCE,
@@ -55,6 +55,9 @@ function formatDate(dateStr: string): string {
   const d = new Date(dateStr);
   return d.toLocaleDateString("he-IL", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
+
+/** `failureText` replaces the generic failure line when the server gave one to show. */
+type DecideOutcome = { ok: boolean; failureText?: string };
 
 /** An action that answered with an error, or threw, did not happen. */
 async function succeeded(action: () => Promise<{ error?: string }>): Promise<boolean> {
@@ -208,22 +211,24 @@ function GroupCard({
   group: PendingGroup;
   selected: boolean;
   onToggle: () => void;
-  onDecide: (groupId: string, decision: Decision, keptTxnId?: string) => Promise<boolean>;
+  onDecide: (groupId: string, decision: Decision, keptTxnId?: string) => Promise<DecideOutcome>;
 }) {
   const [pending, setPending] = React.useState<Decision | null>(null);
   const [failed, setFailed] = React.useState<Decision | null>(null);
+  const [failureText, setFailureText] = React.useState<string | null>(null);
   const titleId = React.useId();
   const view = reconciliationGroupView(group.members);
-  const bulkExclusion = bulkExclusionText(view);
+  const bulkExclusion = bulkExclusionText(group.members);
   const keptTxnId = view.kind === "reissued-card" ? view.kept.id : undefined;
 
   async function decide(decision: Decision) {
     setPending(decision);
     setFailed(null);
-    const ok = await onDecide(group.groupId, decision, keptTxnId);
+    const outcome = await onDecide(group.groupId, decision, keptTxnId);
     // On success the card leaves the list; only a failure stays to be shown.
-    if (!ok) {
+    if (!outcome.ok) {
       setFailed(decision);
+      setFailureText(outcome.failureText ?? null);
       setPending(null);
     }
   }
@@ -317,11 +322,8 @@ function GroupCard({
           >
             <WarningCircleIcon weight="fill" className="text-attention-text size-5 shrink-0" />
             <p className="min-w-0 flex-1">
-              {failed === "reject"
-                ? "לא הצלחנו לדחות את הקבוצה."
-                : keptTxnId
-                  ? "לא הצלחנו לאשר את הקבוצה. אם הכרטיס שהתשלום יישאר בו השתנה, הפרטים כאן עודכנו: בדקו ונסו שוב."
-                  : "לא הצלחנו לאשר את הקבוצה."}
+              {failureText ??
+                (failed === "approve" ? "לא הצלחנו לאשר את הקבוצה." : "לא הצלחנו לדחות את הקבוצה.")}
             </p>
             <Button variant="outline" className={ACTION_BUTTON} onClick={() => decide(failed)}>
               <ArrowsClockwiseIcon />
@@ -385,7 +387,7 @@ export function ReconciliationInbox({ groups }: { groups: PendingGroup[] }) {
   const [bulkFailed, setBulkFailed] = React.useState<Decision | null>(null);
 
   const visible = groups.filter((g) => !resolved.has(g.groupId));
-  const selectable = visible.filter((g) => isBulkApprovable(reconciliationGroupView(g.members)));
+  const selectable = visible.filter((g) => isBulkApprovable(g.members));
   const selectedIds = selectable.filter((g) => selected.has(g.groupId)).map((g) => g.groupId);
   const allSelected = selectable.length > 0 && selectedIds.length === selectable.length;
 
@@ -411,18 +413,19 @@ export function ReconciliationInbox({ groups }: { groups: PendingGroup[] }) {
     groupId: string,
     decision: Decision,
     keptTxnId?: string,
-  ): Promise<boolean> {
-    const ok = await succeeded(() =>
-      decision === "approve"
-        ? approveReconciliationAction({ groupId, keptTxnId })
-        : rejectReconciliationAction({ groupId }),
-    );
+  ): Promise<DecideOutcome> {
+    let keptChangedText: string | undefined;
+    const ok = await succeeded(async () => {
+      if (decision === "reject") return rejectReconciliationAction({ groupId });
+      const result = await approveReconciliationAction({ groupId, keptTxnId });
+      if (result.keptChanged) keptChangedText = result.error;
+      return result;
+    });
     if (ok) markResolved([groupId]);
-    // A re-issued card pair's approval is refused when its kept row changed
-    // since the page loaded; a failed action does not revalidate, so refresh
-    // to show the card as the server now reads it.
-    else if (keptTxnId) router.refresh();
-    return ok;
+    // A failed action does not revalidate, so refresh to show the card with
+    // the kept row the server now reads.
+    else if (keptChangedText) router.refresh();
+    return { ok, failureText: keptChangedText };
   }
 
   async function decideSelected(decision: Decision) {

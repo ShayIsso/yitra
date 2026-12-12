@@ -129,6 +129,7 @@ describe("approving the kept row the inbox card named", () => {
 
     expect(await approveGroup("pair", store, "old")).toEqual({
       error: REISSUED_CARD_KEPT_CHANGED,
+      keptChanged: true,
     });
     expect(confirmed).toEqual([]);
   });

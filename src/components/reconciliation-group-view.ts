@@ -147,21 +147,24 @@ export function reissuedCardConsequence(view: { kept: PendingMember; duplicate: 
 
 /**
  * Mirrors `approveGroups`, which skips on the server an incoming suspected
- * transfer and a re-issued card pair (the owner confirms each pair is one
- * charge: two cardholders look the same): such a group is approved one by
- * one, never swept in with a selection. Null when bulk approve may take it.
+ * transfer and a re-issued card pair (CONTEXT.md "re-issued card pair"): such a
+ * group is approved one by one, never swept in with a selection. Reads the
+ * roles as the server does, so a pair whose kept row is unknown is left out
+ * too. Null when bulk approve may take the group.
  */
-export function bulkExclusionText(view: ReconciliationGroupView): string | null {
+export function bulkExclusionText(members: PendingMember[]): string | null {
+  if (members.length > 0 && members.every((m) => m.reconciliationRole === "reissued_card_pair")) {
+    return "תשלום שנרשם בשני כרטיסים מאשרים בנפרד, לא בבחירה מרובה.";
+  }
+  const view = reconciliationGroupView(members);
   if (view.kind === "suspected-transfer" && isCredit(view.row.chargedAmount)) {
     return "זיכוי נכנס מאשרים בנפרד, לא בבחירה מרובה.";
   }
-  if (view.kind === "reissued-card")
-    return "תשלום שנרשם בשני כרטיסים מאשרים בנפרד, לא בבחירה מרובה.";
   return null;
 }
 
-export function isBulkApprovable(view: ReconciliationGroupView): boolean {
-  return bulkExclusionText(view) === null;
+export function isBulkApprovable(members: PendingMember[]): boolean {
+  return bulkExclusionText(members) === null;
 }
 
 /** Zero reads as incoming, matching the money colours (`amountColorClass`). */

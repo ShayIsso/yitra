@@ -53,7 +53,9 @@ type ReconciliationRole = NonNullable<InboxTransaction["reconciliationRole"]>;
  * with a higher installment number on a later date: another plan at the same
  * merchant and term with a different amount is not this plan's continuation.
  * A later installment that differs by rounding is not evidence either; the
- * newer-account fallback decides then. The outer columns are qualified by hand: drizzle renders a column inside a
+ * newer-account fallback decides then.
+ *
+ * The outer columns are qualified by hand: drizzle renders a column inside a
  * select's `sql` unqualified, which the subquery would resolve to its own row.
  */
 async function readReissuedCardSides(txnIds: string[]): Promise<ReissuedCardSide[]> {

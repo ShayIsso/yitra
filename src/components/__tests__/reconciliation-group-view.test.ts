@@ -144,20 +144,18 @@ describe("what approving a suspected transfer will do, in words", () => {
 
 describe("which groups bulk approve may sweep in", () => {
   it("leaves out a suspected transfer that is incoming", () => {
-    expect(isBulkApprovable(reconciliationGroupView([member("transfer_pair", 12000)]))).toBe(false);
+    expect(isBulkApprovable([member("transfer_pair", 12000)])).toBe(false);
   });
 
   it("includes a zero-amount suspected transfer, which is not a credit", () => {
-    expect(isBulkApprovable(reconciliationGroupView([member("transfer_pair", 0)]))).toBe(true);
+    expect(isBulkApprovable([member("transfer_pair", 0)])).toBe(true);
   });
 
   it("includes an outgoing suspected transfer and every two-sided match", () => {
-    expect(isBulkApprovable(reconciliationGroupView([member("transfer_pair", -800)]))).toBe(true);
-    expect(
-      isBulkApprovable(
-        reconciliationGroupView([member("transfer_pair", -800), member("transfer_pair", 800)]),
-      ),
-    ).toBe(true);
+    expect(isBulkApprovable([member("transfer_pair", -800)])).toBe(true);
+    expect(isBulkApprovable([member("transfer_pair", -800), member("transfer_pair", 800)])).toBe(
+      true,
+    );
   });
 });
 
@@ -194,8 +192,13 @@ describe("a re-issued card pair, as the inbox presents it", () => {
   });
 
   it("is approved one by one, never swept into a bulk approval", () => {
-    const view = reconciliationGroupView([oldCard, newCard]);
-    expect(isBulkApprovable(view)).toBe(false);
-    expect(bulkExclusionText(view)).toBe("תשלום שנרשם בשני כרטיסים מאשרים בנפרד, לא בבחירה מרובה.");
+    expect(isBulkApprovable([oldCard, newCard])).toBe(false);
+    expect(bulkExclusionText([oldCard, newCard])).toBe(
+      "תשלום שנרשם בשני כרטיסים מאשרים בנפרד, לא בבחירה מרובה.",
+    );
+  });
+
+  it("is kept out of a bulk approval even when the kept row could not be told", () => {
+    expect(isBulkApprovable([{ ...oldCard, reissuedCardKept: null }, newCard])).toBe(false);
   });
 });

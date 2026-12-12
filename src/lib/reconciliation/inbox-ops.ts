@@ -135,9 +135,9 @@ function isSingletonCredit(members: InboxTransaction[]): boolean {
 }
 
 /** The legs an approval turns into internal transfers, and whether a `user`/`memory` category survives. */
-function legsToFlip(
-  members: InboxTransaction[],
-): { legs: InboxTransaction[]; keepUserCategory: boolean } | null {
+type FlipPlan = { legs: InboxTransaction[]; keepUserCategory: boolean } | null;
+
+function legsToFlip(members: InboxTransaction[]): FlipPlan {
   // Only a transfer_pair group is ever re-typed: P1 lumps already carry the
   // settlement category, and leftover settlement details are real card charges.
   if (!members.every((m) => m.reconciliationRole === "transfer_pair")) return null;
@@ -161,12 +161,23 @@ function legsToFlip(
   return { legs: [bankSide], keepUserCategory: isSuspected };
 }
 
-/**
- * A re-issued card pair is one charge on two card numbers, so, like a P2
- * mirror, approving flips one row whatever its source: the row the kept side
- * does not hold. Decided at approval, not when queued, so an installment that
- * arrived since on one of the cards is seen.
- */
+async function confirmWithFlips(groupId: string, plan: FlipPlan, store: InboxStore): Promise<void> {
+  const categoryId = plan && (await store.getCategoryIdByName(TRANSFER_CATEGORY_NAME));
+  const flips: TransferFlip[] =
+    plan && categoryId
+      ? plan.legs.map((leg) => ({
+          txnId: leg.id,
+          categoryId,
+          categorySource: "user",
+          keepUserCategory: plan.keepUserCategory,
+        }))
+      : [];
+  // Approving never writes merchant memory: a memory entry mapping a
+  // "העברה מ…" key to an internal transfer would swallow every later credit
+  // with that descriptor, salaries included (#303).
+  await store.confirmGroup(groupId, new Date(), flips);
+}
+
 async function reissuedCardKeptId(
   members: InboxTransaction[],
   store: InboxStore,
@@ -175,76 +186,46 @@ async function reissuedCardKeptId(
   return sides.length === 2 ? keptReissuedCardSide(sides[0], sides[1]).id : null;
 }
 
-async function reissuedCardLegToFlip(
-  members: InboxTransaction[],
-  store: InboxStore,
-): Promise<{ legs: InboxTransaction[]; keepUserCategory: boolean } | null> {
-  const keptId = await reissuedCardKeptId(members, store);
-  if (keptId === null) return null;
-  return { legs: members.filter((m) => m.id !== keptId), keepUserCategory: false };
-}
-
-async function transferFlipsFor(
-  members: InboxTransaction[],
-  store: InboxStore,
-): Promise<TransferFlip[]> {
-  const plan = isReissuedCardPair(members)
-    ? await reissuedCardLegToFlip(members, store)
-    : legsToFlip(members);
-  if (!plan) return [];
-  const categoryId = await store.getCategoryIdByName(TRANSFER_CATEGORY_NAME);
-  if (!categoryId) return [];
-  return plan.legs.map((leg) => ({
-    txnId: leg.id,
-    categoryId,
-    categorySource: "user",
-    keepUserCategory: plan.keepUserCategory,
-  }));
-}
-
-async function approveMembers(
-  groupId: string,
-  members: InboxTransaction[],
-  store: InboxStore,
-): Promise<void> {
-  // Approving never writes merchant memory: a memory entry mapping a
-  // "העברה מ…" key to an internal transfer would swallow every later credit
-  // with that descriptor, salaries included (#303).
-  await store.confirmGroup(groupId, new Date(), await transferFlipsFor(members, store));
-}
-
 export const REISSUED_CARD_KEPT_CHANGED =
   "הכרטיס שהתשלום יישאר בו השתנה מאז שהעמוד נטען. בדקו שוב ואשרו מחדש.";
 
 /**
- * `shownKeptId` is a re-issued card pair's kept row as the inbox card named
- * it. Approval recomputes the kept row, so a sync landing in between could
- * keep the other card; the approval is refused then, rather than flip the row
- * the owner was told would stay.
+ * `keptTxnId` is a re-issued card pair's kept row as the inbox card named it.
+ *
+ * A re-issued card pair is one charge on two card numbers, so, like a P2
+ * mirror, approving flips one row whatever its source: the row the kept side
+ * does not hold. Decided at approval, not when queued, so an installment that
+ * arrived since on one of the cards is seen; when that answer is not the row
+ * the card named, the approval is refused (`keptChanged`) rather than flip the
+ * row the owner was told would stay.
  */
 export async function approveGroup(
   groupId: string,
   store: InboxStore,
-  shownKeptId?: string,
-): Promise<{ error?: string }> {
+  keptTxnId?: string,
+): Promise<{ error?: string; keptChanged?: true }> {
   const members = await store.getGroupMembers(groupId);
   if (members.length === 0) return { error: "קבוצת ההתאמה לא נמצאה" };
-  if (
-    shownKeptId !== undefined &&
-    isReissuedCardPair(members) &&
-    (await reissuedCardKeptId(members, store)) !== shownKeptId
-  ) {
-    return { error: REISSUED_CARD_KEPT_CHANGED };
+  if (!isReissuedCardPair(members)) {
+    await confirmWithFlips(groupId, legsToFlip(members), store);
+    return {};
   }
-  await approveMembers(groupId, members, store);
+  const keptId = await reissuedCardKeptId(members, store);
+  if (keptTxnId !== undefined && keptId !== keptTxnId) {
+    return { error: REISSUED_CARD_KEPT_CHANGED, keptChanged: true };
+  }
+  const duplicate = members.filter((m) => m.id !== keptId);
+  await confirmWithFlips(
+    groupId,
+    keptId === null ? null : { legs: duplicate, keepUserCategory: false },
+    store,
+  );
   return {};
 }
 
 /**
  * Approves each group in turn. A singleton credit and a re-issued card pair
- * are skipped, never swept in by bulk: the owner confirms each pair is one
- * charge, since two cardholders, or one purchase split across two cards of an
- * issuer, look the same (#418).
+ * (CONTEXT.md "re-issued card pair") are skipped, never swept in by bulk.
  */
 export async function approveGroups(
   groupIds: string[],
@@ -258,7 +239,7 @@ export async function approveGroups(
       skipped.push(groupId);
       continue;
     }
-    await approveMembers(groupId, members, store);
+    await confirmWithFlips(groupId, legsToFlip(members), store);
   }
   return { skipped };
 }

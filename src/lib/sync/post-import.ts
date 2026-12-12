@@ -34,16 +34,6 @@ export interface PostImportDeps {
 }
 
 /**
- * The post-import pipeline: reconciliation (re-issued card pairs, then P1–P3),
- * then recurring detection, then the AI categorization step, then
- * `sync_complete`. Extracted from `syncAllBanks`
- * so the ordering and the failure isolation are exercisable through store fakes.
- *
- * Recurring detection and the AI step are each wrapped so a failure in either is
- * non-fatal — the pipeline always reaches `sync_complete`. Detection surfaces on
- * /subscriptions, not the stream; the AI step yields its own summary event.
- */
-/**
  * Non-fatal, like recurring detection and the AI step: the `reissued_card_pair`
  * role needs migration 0012, and code that runs before it is applied must lose
  * only this step, never P1–P3 or `sync_complete`. Returns how many it queued.
@@ -60,6 +50,17 @@ async function queueReissuedCardPairs(store: ReconciliationStore): Promise<numbe
   }
 }
 
+/**
+ * The post-import pipeline: reconciliation (re-issued card pairs, then P1–P3),
+ * then recurring detection, then the AI categorization step, then
+ * `sync_complete`. Extracted from `syncAllBanks`
+ * so the ordering and the failure isolation are exercisable through store fakes.
+ *
+ * The re-issued card pair step, recurring detection and the AI step are each
+ * wrapped so a failure in any of them is non-fatal — the pipeline always reaches
+ * `sync_complete`. Detection surfaces on
+ * /subscriptions, not the stream; the AI step yields its own summary event.
+ */
 export async function* runPostImportPipeline(deps: PostImportDeps): AsyncGenerator<PostSyncEvent> {
   const store = deps.reconciliationStore;
 

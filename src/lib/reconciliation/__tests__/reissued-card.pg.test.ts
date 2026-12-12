@@ -242,9 +242,19 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
     expect(await categoryOf(oldRow)).toBe(transferId);
   });
 
-  it("reads a later identical row on the old card as this plan continuing there", async () => {
-    // Two plans identical in description, amount and term cannot be told
-    // apart, so a later installment of either keeps the old card's row.
+  it("does not read a higher installment dated earlier, another plan further along, as this plan continuing", async () => {
+    const { oldRow, newRow } = await seedThePair();
+    await insert(installment(oldAccount, 5, "2026-10-01"));
+    await sync();
+
+    const [row] = await getPendingInboxRows();
+    await approveGroup(row.reconciliationGroupId, drizzleInboxStore);
+
+    expect(await categoryOf(newRow)).toBe(furnitureId);
+    expect(await categoryOf(oldRow)).toBe(transferId);
+  });
+
+  it("reads a later identical row on the old card as this plan continuing there, since identical plans cannot be told apart", async () => {
     const { oldRow, newRow } = await seedThePair();
     await insert(installment(oldAccount, 5, "2026-12-01"));
     await sync();
