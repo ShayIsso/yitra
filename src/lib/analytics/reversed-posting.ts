@@ -37,13 +37,8 @@ const shiftDays = (isoDate: string, days: number): string =>
 /**
  * The days after a month whose rows can reverse one of its postings: a debit
  * late in the month is reversed early in the next. Inclusive YYYY-MM-DD bounds,
- * strictly after the month. The days before the month matter too, to both its
- * postings and its credits: a credit early in the month can take back its own
- * merchant's debit from before it rather than a nearer one in the month (#412).
- * So a reader of a month hands the pairing every earlier row it already holds,
- * never fewer than {@link reversalLeadIn}'s days; only a chain of refunds
- * reaching back past those rows can still set it apart from a reader of all
- * the evidence (CONTEXT.md "reversed posting").
+ * strictly after the month. Which of the month's postings were reversed needs
+ * the days before it too ({@link reversalLeadIn}).
  */
 export function reversalMargin(month: { year: number; month: number }): {
   from: string;
@@ -57,6 +52,13 @@ export function reversalMargin(month: { year: number; month: number }): {
  * The days before a month whose debits a credit early in it can reverse: the
  * last `REVERSAL_WINDOW_DAYS` days of the month before. Inclusive YYYY-MM-DD
  * bounds, strictly before the month.
+ *
+ * They decide the month's postings as well as its credits: a credit early in
+ * the month takes back its own merchant's debit from these days rather than a
+ * nearer one in the month (#412). So a reader of a month hands the pairing
+ * every earlier row it already holds, these days at the least; only a chain of
+ * refunds reaching back past those rows can still set it apart from a reader
+ * of all the evidence (CONTEXT.md "reversed posting").
  */
 export function reversalLeadIn(month: { year: number; month: number }): {
   from: string;

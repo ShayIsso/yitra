@@ -440,6 +440,16 @@ describe("recurring still due this month, across the home surfaces", () => {
   });
 
   describe("a refund takes back its own merchant's purchase on every surface (#412)", () => {
+    async function biggestExpenseCard(w: RecurringWorld) {
+      world = w;
+      vi.setSystemTime(w.now);
+      const query = `?year=${w.month.year}&month=${w.month.month}`;
+      const { insights } = (await (
+        await getInsights(new Request(`http://localhost:3000/api/insights${query}`))
+      ).json()) as { insights: Insight[] };
+      return insights.find((i) => i.kind === "biggest-expense");
+    }
+
     it.each([
       ["beside the series' charge", refundBesideSeriesCharge, "Invented Stream@2026-06-06"],
       ["across the month boundary", refundAcrossMonthBoundary, "Invented Stream@2026-12-02"],
@@ -455,13 +465,7 @@ describe("recurring still due this month, across the home surfaces", () => {
         expect(later).toEqual(["series-Invented Stream"]);
         expect(await subscriptionsPage(w)).toMatchObject({ missed: [], dormant: [] });
 
-        const query = `?year=${w.month.year}&month=${w.month.month}`;
-        const { insights } = (await (
-          await getInsights(new Request(`http://localhost:3000/api/insights${query}`))
-        ).json()) as { insights: Insight[] };
-        expect(insights.find((i) => i.kind === "biggest-expense")).toMatchObject({
-          transactionId: chargeId,
-        });
+        expect(await biggestExpenseCard(w)).toMatchObject({ transactionId: chargeId });
       },
     );
 
@@ -475,11 +479,7 @@ describe("recurring still due this month, across the home surfaces", () => {
       expect(thisMonth.ids).toEqual([]);
       expect(outlook.ids).toEqual(["series-Invented Stream"]);
 
-      const query = `?year=${w.month.year}&month=${w.month.month}`;
-      const { insights } = (await (
-        await getInsights(new Request(`http://localhost:3000/api/insights${query}`))
-      ).json()) as { insights: Insight[] };
-      expect(insights.find((i) => i.kind === "biggest-expense")).toBeUndefined();
+      expect(await biggestExpenseCard(w)).toBeUndefined();
     });
   });
 

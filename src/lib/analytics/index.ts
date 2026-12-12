@@ -747,7 +747,7 @@ function recapFact(
   // The comparison rows are the whole month before: all of them pair, not only
   // the days a credit early in this month can reach, since which debit a
   // credit there took depends on the credits before it (#412).
-  const earlierRows = excludeSettlementLumps(comparisonRows);
+  const earlier = excludeSettlementLumps(comparisonRows);
   const nodes = rollUpCategorySpend(rows, sources.categories);
   const byCategoryTotal = nodes.reduce((sum, n) => sum + n.amount, 0);
   const top = nodes[0];
@@ -769,7 +769,7 @@ function recapFact(
         }
       : null,
     biggestChange: biggestChangeOf(nodes, rollUpCategorySpend(comparisonRows, sources.categories)),
-    mostExpensiveDay: mostExpensiveDayOf(rows, [...earlierRows, ...marginRows]),
+    mostExpensiveDay: mostExpensiveDayOf(rows, [...earlier, ...marginRows]),
     recurring: {
       count: monthly.length,
       monthlyTotal: toAgorot(monthly.reduce((sum, c) => sum + c.amount, 0)),
