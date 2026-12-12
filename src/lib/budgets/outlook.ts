@@ -26,7 +26,7 @@ import {
   toAgorot,
 } from "@/lib/analytics";
 import { isMonthHistoryComplete } from "@/lib/analytics/history-coverage";
-import { israelCalendarDay, monthFullySynced, syncDayOf } from "@/lib/calendar";
+import { israelCalendarDay, monthDataDay, monthFullySynced, syncDayOf } from "@/lib/calendar";
 import { isMonthClosed, monthElapsed, type YearMonth } from "./pace";
 import { countedRows, type OutlookRow } from "./outlook-rows";
 import {
@@ -255,16 +255,6 @@ function asOfDataDay(
     const postingIds = c.postingIds.filter(seen);
     return { ...c, postingIds, arrived: c.arrived && postingIds.length > 0 };
   });
-}
-
-/**
- * The Israel calendar day the last successful sync's data reaches, capped at
- * `today` (a clock ahead of ours); null when it predates the month's first day.
- */
-function dataDayOf(month: YearMonth, today: string, syncedAt: Date): number | null {
-  const synced = syncDayOf(syncedAt).israelDay;
-  const reached = synced < today ? synced : today;
-  return reached < isoDay(month, 1) ? null : dayOf(reached);
 }
 
 const ordinal = (month: YearMonth): number => month.year * 12 + month.month;
@@ -540,7 +530,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
   );
   const spent = computeMonthlySummary(counted).expenses;
   const usualMonth = usualMonthOf(input);
-  const dataDay = dataDayOf(month, today, asOf);
+  const dataDay = monthDataDay(month, today, syncDayOf(asOf));
   const reach: OutlookDataReach = {
     dataDay,
     anySyncedThisMonth:

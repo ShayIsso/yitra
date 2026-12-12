@@ -127,6 +127,32 @@ describe("comparisonLabel", () => {
       comparisonLabel({ basis: "whole-month", previousMonth: { year: 2025, month: 12 } }),
     ).toBe("דצמבר");
   });
+
+  it("names the days compared when the comparison stops at the data day", () => {
+    const previousMonth = { year: 2026, month: 11 };
+    expect(comparisonLabel({ basis: "month-to-date", previousMonth, comparedThrough: 4 })).toBe(
+      "1–4 בנובמבר",
+    );
+    expect(comparisonLabel({ basis: "month-to-date", previousMonth, comparedThrough: 1 })).toBe(
+      "1 בנובמבר",
+    );
+  });
+
+  it("puts the days compared in the stat tiles' caption", () => {
+    expect(
+      comparisonCaption({
+        state: "shown",
+        basis: "month-to-date",
+        comparedThrough: 4,
+        previousMonth: { year: 2026, month: 11 },
+        income: { amount: 0, percent: null },
+        expenses: { amount: 40, percent: 9.5 },
+        netSavings: { amount: -40, percent: -9.5 },
+        investment: { amount: 0, percent: null },
+        savingsRate: null,
+      }),
+    ).toBe("מול 1–4 בנובמבר");
+  });
 });
 
 describe("sparklinePath", () => {
@@ -435,12 +461,35 @@ describe("yearChartView", () => {
     expect(slots(UNSYNCED).slice(0, 2)).toEqual(slots(SYNCED).slice(0, 2));
   });
 
-  it("keeps the scale over all twelve, even where the hidden month holds the largest figure", () => {
+  it("scales from the drawn months only, even where the hidden month holds the largest figure", () => {
     const ahead = [months[0], months[1], point(12, 0, 28000)];
-    expect(slots(UNSYNCED, ahead).slice(0, 2)).toEqual(slots(SYNCED, ahead).slice(0, 2));
-    expect(slots(UNSYNCED, ahead)[0]).toMatchObject({
+    const without = slots(SYNCED, [months[0], months[1]]);
+    expect(slots(UNSYNCED, ahead).slice(0, 2)).toEqual(without);
+    expect(slots(UNSYNCED, ahead)[0]).toMatchObject({ bars: { income: 1, expenses: 0.5 } });
+  });
+
+  it("is the same view-model as before while the shown month has synced, wherever it sits", () => {
+    const ahead = [months[0], months[1], point(12, 0, 28000)];
+    expect(slots(SYNCED, ahead)[0]).toMatchObject({
       bars: { income: 16000 / 28000, expenses: 8000 / 28000 },
     });
+    expect(slots(SYNCED, ahead, 1)).toEqual(slots(SYNCED, ahead, 2));
+  });
+
+  it("draws the drawn months flat when they are all zero and only the hidden one has figures", () => {
+    const quiet = [point(10, 0, 0, false), point(11, 0, 0, false), point(12, 0, 28000)];
+    expect(slots(UNSYNCED, quiet).slice(0, 2)).toEqual([
+      { kind: "figures", income: 0, expenses: 0, bars: { income: 0, expenses: 0 } },
+      { kind: "figures", income: 0, expenses: 0, bars: { income: 0, expenses: 0 } },
+    ]);
+  });
+
+  it("ignores a negative net figure in a drawn month when scaling", () => {
+    const refunds = [point(10, 4000, -600), months[1], point(12, 0, 28000)];
+    expect(slots(UNSYNCED, refunds).slice(0, 2)).toEqual([
+      { kind: "figures", income: 4000, expenses: -600, bars: { income: 0.5, expenses: 0 } },
+      { kind: "figures", income: 8000, expenses: 4000, bars: { income: 1, expenses: 0.5 } },
+    ]);
   });
 
   it("hides the shown month's slot wherever it sits in the window", () => {

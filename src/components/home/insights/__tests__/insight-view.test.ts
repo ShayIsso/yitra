@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { CardDebitFact, Insight } from "@/lib/analytics/insights";
 import {
   cardDebitLines,
+  categoryJumpEyebrow,
   insightHref,
   isAttentionInsight,
 } from "@/components/home/insights/insight-view";
@@ -22,6 +23,36 @@ function card(over: Partial<CardDebitFact> = {}): CardDebitFact {
 function budget(verdict: "over" | "at-risk", categoryId = "cat-food") {
   return { budgetId: "b-1", categoryId, categoryName: "מזון", verdict, spent: 900, limit: 800 };
 }
+
+describe("categoryJumpEyebrow", () => {
+  const DECEMBER = { year: 2026, month: 12 };
+  const jump: Extract<Insight, { kind: "category-jump" }> = {
+    kind: "category-jump",
+    categoryId: "cat-food",
+    name: "מזון",
+    color: "#111111",
+    icon: "Apple",
+    amount: 600,
+    previous: 400,
+    change: 200,
+  };
+
+  it("names the same days of last month while the month runs and the sync is today", () => {
+    expect(categoryJumpEyebrow(jump, DECEMBER, "2026-12-14")).toBe(
+      "עלייה מול אותם ימים בחודש שעבר",
+    );
+  });
+
+  it("names the days compared when the comparison stops at the data day", () => {
+    expect(categoryJumpEyebrow({ ...jump, comparedThrough: 4 }, DECEMBER, "2026-12-14")).toBe(
+      "עלייה מול 1–4 בנובמבר",
+    );
+  });
+
+  it("names last month for a closed month", () => {
+    expect(categoryJumpEyebrow(jump, NOVEMBER, "2026-12-14")).toBe("עלייה מול החודש שעבר");
+  });
+});
 
 describe("insightHref", () => {
   it("opens the transactions already filtered to uncategorized rows", () => {

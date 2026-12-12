@@ -76,6 +76,47 @@ export function monthSyncFact(
   return load.failed ? "synced" : "unknown";
 }
 
+/** How a section's data stands against the outlook answer its sync fact comes from. */
+export type DataAge = "fresh" | "held" | "failed";
+
+/**
+ * Data of the section's own key that was requested under an older generation
+ * than the outlook's answer (a sync or a target save, or a first sync driven
+ * elsewhere, happened in between) must not meet that answer's fact:
+ * - while its re-read is pending it is `held`: the skeleton waits for the
+ *   section's own answer;
+ * - if its latest read failed it is `failed`: the error and retry, which wins
+ *   over `held` so a retry in flight keeps the error card;
+ * - otherwise, and always for data not behind the outlook, it is `fresh`:
+ *   drawn with the live fact.
+ */
+export function dataAge(
+  outlookGeneration: number | undefined,
+  read: Pick<MonthLoadView<unknown>, "current" | "pending" | "failed" | "dataGeneration">,
+): DataAge {
+  const behind =
+    read.current &&
+    outlookGeneration !== undefined &&
+    read.dataGeneration !== undefined &&
+    outlookGeneration > read.dataGeneration;
+  if (!behind) return "fresh";
+  if (read.failed) return "failed";
+  return read.pending ? "held" : "fresh";
+}
+
+/** The fact a section draws with: unknown (its skeleton) while its data is held. */
+export function sectionFact(fact: MonthSyncFact, age: DataAge): MonthSyncFact {
+  return age === "held" ? "unknown" : fact;
+}
+
+/** The data a read draws: its key's own, and none when it is `failed` behind the outlook. */
+export function drawnData<T>(
+  read: Pick<MonthLoadView<T>, "data" | "current">,
+  age: DataAge,
+): T | null {
+  return read.current && age !== "failed" ? read.data : null;
+}
+
 /** How home's month figures below the hero draw: held as a skeleton, or shown. */
 export type SectionFigures = { kind: "wait" } | { kind: "show"; notSynced: string | null };
 

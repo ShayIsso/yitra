@@ -104,6 +104,7 @@ export async function GET(request: Request) {
     const facts = buildInsightFacts({
       month: { year, month },
       today,
+      syncDay,
       rows: { month: monthRows, previous: previousRows, beforePrevious: beforePreviousRows },
       reversalMarginRows: marginRows,
       categories,

@@ -45,7 +45,7 @@ function row(
   };
 }
 
-function sources(overrides: Partial<InsightSources> = {}): InsightSources {
+function sourcesAsOf(overrides: Partial<InsightSources>): Omit<InsightSources, "syncDay"> {
   return {
     month: { year: 2026, month: 3 },
     today: "2026-03-15",
@@ -60,6 +60,13 @@ function sources(overrides: Partial<InsightSources> = {}): InsightSources {
     expenseTarget: null,
     ...overrides,
   };
+}
+
+/** {@link sources}, the last sync on today unless `overrides` says otherwise. */
+function sources(overrides: Partial<InsightSources> = {}): InsightSources {
+  const base = sourcesAsOf(overrides);
+  const syncDay = overrides.syncDay === undefined ? { israelDay: base.today } : overrides.syncDay;
+  return { ...base, syncDay };
 }
 
 describe("buildInsightFacts", () => {
@@ -262,6 +269,77 @@ describe("buildInsightFacts", () => {
       );
       expect(facts.categoryChanges.map((c) => [c.categoryId, c.amount])).toEqual([["car", 225]]);
       expect(facts.biggestExpense?.amount).toBe(180);
+    });
+  });
+
+  describe("category changes through the data day (#415)", () => {
+    // The last sync on 4 December, today the 14th.
+    const rows = {
+      month: [
+        row("2026-12-02", -400, "super"),
+        row("2026-12-04", -60, "cafe"),
+        // A fresher institution's row, after the data day.
+        row("2026-12-08", -500, "car"),
+      ],
+      previous: [
+        row("2026-11-02", -300, "super"),
+        row("2026-11-04", -120, "cafe"),
+        row("2026-11-07", -1230, "car"),
+        row("2026-11-09", 9400, "salary"),
+      ],
+      beforePrevious: [],
+    };
+    const december = (syncDay: InsightSources["syncDay"]) =>
+      buildInsightFacts(
+        sources({ month: { year: 2026, month: 12 }, today: "2026-12-14", syncDay, rows }),
+      );
+
+    it("compares both months through the data day, naming the days compared", () => {
+      const facts = december({ israelDay: "2026-12-04" });
+      expect(facts.comparedThrough).toBe(4);
+      expect(facts.categoryChanges.map((c) => [c.categoryId, c.amount, c.previous])).toEqual([
+        ["food", 460, 420],
+      ]);
+    });
+
+    it("still counts a row after the data day where nothing is compared", () => {
+      expect(december({ israelDay: "2026-12-04" }).biggestExpense?.amount).toBe(500);
+    });
+
+    it("compares through today and names no days when the sync is today", () => {
+      const facts = december({ israelDay: "2026-12-14" });
+      expect(JSON.stringify(facts)).not.toContain("comparedThrough");
+      expect(facts.categoryChanges.map((c) => [c.categoryId, c.amount, c.previous])).toEqual([
+        ["car", 500, 1230],
+        ["food", 460, 420],
+      ]);
+    });
+
+    it("compares a month with no data day yet as before: through today", () => {
+      const asBefore = JSON.stringify(december({ israelDay: "2026-12-14" }));
+      expect(JSON.stringify(december({ israelDay: "2026-11-28" }))).toBe(asBefore);
+      expect(JSON.stringify(december(null))).toBe(asBefore);
+    });
+
+    it("compares a closed month whole, whatever the sync", () => {
+      const closed = {
+        month: rows.previous,
+        previous: [row("2026-10-05", -800, "car")],
+        beforePrevious: [],
+      };
+      const november = (syncDay: InsightSources["syncDay"]) =>
+        JSON.stringify(
+          buildInsightFacts(
+            sources({
+              month: { year: 2026, month: 11 },
+              today: "2026-12-14",
+              syncDay,
+              rows: closed,
+              reversalMarginRows: rows.month,
+            }),
+          ),
+        );
+      expect(november({ israelDay: "2026-12-04" })).toBe(november({ israelDay: "2026-12-14" }));
     });
   });
 

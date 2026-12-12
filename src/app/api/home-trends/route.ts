@@ -6,7 +6,7 @@ import {
   monthPosition,
   toTransactionWithCategory,
 } from "@/lib/analytics";
-import { getAccountHistoryStarts } from "@/lib/budgets";
+import { getAccountHistoryStarts, getOldestSuccessfulSyncDay } from "@/lib/budgets";
 import { buildHomeTrends, homeTrendRange } from "@/lib/reports";
 import { formatZodError } from "@/lib/api-utils";
 import { OUTLOOK_FIRST_YEAR, OUTLOOK_LAST_YEAR } from "@/lib/budgets/outlook-range";
@@ -28,8 +28,9 @@ const querySchema = z.object({
 /**
  * The home screen's trend sections (#320) for one month: stat tiles, the
  * ranked category list and the twelve-month chart, in one request. One range
- * read covers every month the builder needs; the categories and the history
- * coverage are read once beside it.
+ * read covers every month the builder needs; the categories, the history
+ * coverage and the oldest sync's day (the month outlook's "as of", which the
+ * comparison stops at) are read once beside it.
  */
 export async function GET(request: Request) {
   try {
@@ -41,16 +42,18 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "החודש עוד לא התחיל" }, { status: 400 });
     }
     const { from, to } = homeTrendRange(selected, today);
-    const [rows, categories, historyStarts] = await Promise.all([
+    const [rows, categories, historyStarts, syncDay] = await Promise.all([
       getTransactionDetailsBetween(from, to),
       getRollupCategories(),
       getAccountHistoryStarts(),
+      getOldestSuccessfulSyncDay(),
     ]);
 
     return NextResponse.json(
       buildHomeTrends({
         month: selected,
         today,
+        syncDay,
         rows: rows.map((r) => ({ ...toTransactionWithCategory(r), date: r.date })),
         categories,
         historyStarts,

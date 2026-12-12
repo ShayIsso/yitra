@@ -50,6 +50,26 @@ export function syncDayOf(oldestSync: Date | null): SyncDay | null {
 }
 
 /**
+ * The month's `data day` (CONTEXT.md "month outlook"): the day of `month` the
+ * sync day reaches, capped at `today` (a clock ahead of ours) and at the
+ * month's last day; null when the sync predates the month's first day, or
+ * there is none. Days after it are unknown, not zero-spend. The one reading
+ * of it: never restate it.
+ */
+export function monthDataDay(
+  month: { year: number; month: number },
+  today: string,
+  syncDay: SyncDay | null,
+): number | null {
+  if (syncDay === null) return null;
+  const reached = syncDay.israelDay < today ? syncDay.israelDay : today;
+  const first = `${month.year}-${String(month.month).padStart(2, "0")}-01`;
+  if (reached < first) return null;
+  const lastDay = new Date(Date.UTC(month.year, month.month, 0)).getUTCDate();
+  return reached.slice(0, 7) === first.slice(0, 7) ? Number(reached.slice(8, 10)) : lastDay;
+}
+
+/**
  * Whether every connected institution has synced after `month` ended: the
  * Israel calendar day of `oldestSync`, the oldest of their latest successful
  * syncs (the month outlook's "as of"), falls after the month's last day. Until
