@@ -623,9 +623,15 @@ describe("home wording (#422)", () => {
       expect(labels()).toEqual(["עוד החודש", "בהמשך"]);
     });
 
-    it("names the selected month when it is another one", () => {
-      expect(labels({ year: 2026, month: 11 })).toEqual(["עוד בנובמבר", "בהמשך"]);
+    it("names the group's own month, not the selected one, when another is selected", () => {
+      expect(labels({ year: 2026, month: 11 })).toEqual(["עוד בדצמבר", "בהמשך"]);
       expect(labels({ year: 2025, month: 12 })).toEqual(["עוד בדצמבר", "בהמשך"]);
+    });
+
+    it("names the month the forecast was judged in, not the screen's day", () => {
+      const lastDay = { ...forecast, today: "2026-11-30" };
+      const [first] = upcomingGroups(lastDay, "2026-12-04", { year: 2026, month: 12 }).groups;
+      expect(first.label).toBe("עוד בנובמבר");
     });
 
     it("leaves the group's rows, count and total as they are", () => {

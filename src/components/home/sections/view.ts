@@ -156,14 +156,15 @@ const GROUP_LABEL: Record<UpcomingGroupView["key"], string> = {
 };
 
 /**
- * "עוד החודש" is the month outlook's due group, so on another selected month
- * the header names that month; the group's rows are the same (#422).
+ * The list describes now whatever month home shows, and "עוד החודש" is the
+ * month it was judged in. Read against another selected month that would
+ * name the wrong one, so the header names the group's own month (#422).
  */
-function thisMonthLabel(screenDay: string, selected: YearMonth | undefined): string {
+function thisMonthLabel(judgedDay: string, selected: YearMonth | undefined): string {
   if (selected === undefined) return GROUP_LABEL["this-month"];
-  const [year, month] = screenDay.split("-").map(Number);
+  const [year, month] = judgedDay.split("-").map(Number);
   if (selected.year === year && selected.month === month) return GROUP_LABEL["this-month"];
-  return `עוד ב${HEBREW_MONTHS[selected.month - 1]}`;
+  return `עוד ב${HEBREW_MONTHS[month - 1]}`;
 }
 
 /**
@@ -207,7 +208,8 @@ export function upcomingGroups(
     hidden += group.charges.length - shown.length;
     groups.push({
       key,
-      label: key === "this-month" ? thisMonthLabel(screenDay, selectedMonth) : GROUP_LABEL[key],
+      label:
+        key === "this-month" ? thisMonthLabel(forecast.today, selectedMonth) : GROUP_LABEL[key],
       count: group.charges.length,
       total: group.total,
       rows: shown.map((c) => ({ ...c, when: when(c) })),
