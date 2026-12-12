@@ -216,4 +216,47 @@ describe("monthOutlook — a reversed posting is not an arrival", () => {
     expect(judged).toEqual(before);
     expect(judged).toMatchObject({ spent: 4600, dueRecurring: 0, remaining: 15400 });
   });
+
+  describe("a refund early in the month of its own merchant's purchase in the month before (#412)", () => {
+    const rentEarly = row("rent-2", "2026-06-02", -4000, "rent");
+    const furniture = { description: "רהיטים לדוגמה" };
+    const purchase = row("furniture-28", "2026-05-28", -4000, "rent", furniture);
+    const refund = row("furniture-refund-4", "2026-06-04", 4000, "rent", furniture);
+    const recurring = [rent("2026-06-02", [rentEarly.id])];
+    const syncedOn = (day: string) => ({
+      today: "2026-06-07",
+      lastSuccessfulSyncAt: new Date(`${day}T06:00:00Z`),
+      freshestSuccessfulSyncAt: new Date(`${day}T06:00:00Z`),
+    });
+
+    it.each(["2026-06-07", "2026-06-05"])(
+      "with the data day on %s, leaves the rent arrived, as a refund that pairs with nothing would",
+      (day) => {
+        const judged = monthOutlook(
+          input({
+            ...syncedOn(day),
+            rows: [rentEarly, refund],
+            previousMonthRows: [purchase],
+            recurring,
+          }),
+        );
+        const unpaired = monthOutlook(
+          input({
+            ...syncedOn(day),
+            rows: [rentEarly, { ...refund, categoryId: "furniture" }],
+            recurring,
+          }),
+        );
+        expect(judged).toEqual(unpaired);
+        expect(active(judged).dueCharges).toEqual([]);
+      },
+    );
+
+    it("needs the month before's rows: without them the refund reverses the rent", () => {
+      const outlook = active(
+        monthOutlook(input({ ...syncedOn("2026-06-07"), rows: [rentEarly, refund], recurring })),
+      );
+      expect(outlook.dueCharges.map((c) => c.id)).toEqual(["series-rent"]);
+    });
+  });
 });

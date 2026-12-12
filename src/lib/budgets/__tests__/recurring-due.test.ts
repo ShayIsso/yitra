@@ -18,6 +18,8 @@ import {
   listedAhead,
   longCadences,
   nextCycle,
+  refundAcrossMonthBoundary,
+  refundBesideSeriesCharge,
   reversedAcrossMonths,
   reversedPosting,
   series,
@@ -252,6 +254,25 @@ describe("recurringDueThisMonth", () => {
       const { charges, due } = ruleOf(world);
       expect(charges.map((c) => c.arrived)).toEqual([true]);
       expect(due.charges).toEqual([]);
+    });
+
+    describe("another merchant's refund takes back its own purchase, not the series' charge (#412)", () => {
+      it.each([
+        ["beside the charge in the month", refundBesideSeriesCharge, "2026-06-06"],
+        ["of a purchase in the month before", refundAcrossMonthBoundary, "2026-12-02"],
+      ])("reads the charge as arrived when the refund is %s, as detection does", (_, world, on) => {
+        const { charges, due } = ruleOf(world);
+        expect(charges.map((c) => [c.expectedDate, c.arrived])).toEqual([[on, true]]);
+        expect(due.charges).toEqual([]);
+
+        const { projections } = assessSeries(
+          world.patterns,
+          evidenceOf(world.rows),
+          world.now,
+          syncDayOf(world.now),
+        );
+        expect(projections[0].evidence?.lastObservedChargeDate.toISOString().slice(0, 10)).toBe(on);
+      });
     });
 
     describe("a past month reads every reversal over all the evidence (#413)", () => {

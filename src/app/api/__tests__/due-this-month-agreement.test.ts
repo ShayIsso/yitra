@@ -22,6 +22,8 @@ import {
   octoberOneBankSinceAugust,
   octoberStaleSinceAugust,
   octoberSyncedWithoutSeptember,
+  refundAcrossMonthBoundary,
+  refundBesideSeriesCharge,
   series,
   successfulSyncStoreOf,
   type RecurringWorld,
@@ -99,7 +101,7 @@ vi.mock("@/lib/ai-categorization", () => ({
 }));
 
 import { getMonthOutlookWithStore, type MonthOutlookStore } from "@/lib/budgets";
-import { evidenceSince } from "@/lib/recurring-detection";
+import { evidenceSince, reversedAsOf } from "@/lib/recurring-detection";
 import type { Insight } from "@/lib/analytics/insights";
 import { GET as getAttention } from "../attention-counts/route";
 import { GET as getInsights } from "../insights/route";
@@ -432,6 +434,33 @@ describe("recurring still due this month, across the home surfaces", () => {
       async (_, w) => {
         const { anomalies } = await sections(w);
         expect((await subscriptionsPage(w)).alertCount).toBe(anomalies);
+      },
+    );
+  });
+
+  describe("a refund takes back its own merchant's purchase on every surface (#412)", () => {
+    it.each([
+      ["beside the series' charge", refundBesideSeriesCharge, "Invented Stream@2026-06-06"],
+      ["across the month boundary", refundAcrossMonthBoundary, "Invented Stream@2026-12-02"],
+    ])(
+      "%s: detection, the due rule, the outlook and the insights read all hold the series' charge as happened",
+      async (_, w, chargeId) => {
+        expect(reversedAsOf(evidenceOf(w.rows), w.today).has(chargeId)).toBe(false);
+
+        const { outlook, insight, thisMonth, later } = await surfaces(w);
+        for (const figure of [outlook, insight, thisMonth]) {
+          expect(figure).toEqual({ ids: [], count: 0, total: 0, late: [] });
+        }
+        expect(later).toEqual(["series-Invented Stream"]);
+        expect(await subscriptionsPage(w)).toMatchObject({ missed: [], dormant: [] });
+
+        const query = `?year=${w.month.year}&month=${w.month.month}`;
+        const { insights } = (await (
+          await getInsights(new Request(`http://localhost:3000/api/insights${query}`))
+        ).json()) as { insights: Insight[] };
+        expect(insights.find((i) => i.kind === "biggest-expense")).toMatchObject({
+          transactionId: chargeId,
+        });
       },
     );
   });

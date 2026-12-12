@@ -106,6 +106,7 @@ export async function getMonthOutlookWithStore(
     now: clock.now,
     target,
     rows: monthRows,
+    previousMonthRows: priorRows[0],
     recurring: recurringDueThisMonth({
       month,
       today: clock.today,

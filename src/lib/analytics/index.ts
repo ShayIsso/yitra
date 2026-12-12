@@ -30,12 +30,7 @@ import {
 
 import { toAgorot } from "./agorot";
 import { monthToDateWindow } from "./month-to-date";
-import {
-  reversalCredits,
-  reversalLeadIn,
-  reversalMargin,
-  reversedPostingIds,
-} from "./reversed-posting";
+import { reversalCredits, reversalMargin, reversedPostingIds } from "./reversed-posting";
 
 export { monthDateRange, monthIndex, monthAtIndex } from "./month-window";
 export { toAgorot } from "./agorot";
@@ -713,8 +708,8 @@ function biggestChangeOf(
  * A reversed posting never happened, so it and the credit that reversed it
  * both leave the per-day figures: leaving out only the charge would understate
  * the reversal's own day. A pair can cross either end of the month, so
- * `boundaryRows`, the days just before and after it, only mark reversals and
- * never add to a day.
+ * `boundaryRows`, the month before and the days just after it, only mark
+ * reversals and never add to a day.
  */
 function mostExpensiveDayOf(
   rows: readonly InsightTransactionRow[],
@@ -749,12 +744,10 @@ function recapFact(
   // Category spend filters lumps itself; the row-level day and biggest-expense
   // reads below need the rows filtered here.
   const rows = excludeSettlementLumps(allRows);
-  // The comparison rows are the whole month before, so they already hold the
-  // days a credit early in this month can reach back to: no read of their own.
-  const leadIn = reversalLeadIn(month);
-  const leadInRows = excludeSettlementLumps(comparisonRows).filter(
-    (r) => r.date >= leadIn.from && r.date <= leadIn.to,
-  );
+  // The comparison rows are the whole month before: all of them pair, not only
+  // the days a credit early in this month can reach, since which debit a
+  // credit there took depends on the credits before it (#412).
+  const earlierRows = excludeSettlementLumps(comparisonRows);
   const nodes = rollUpCategorySpend(rows, sources.categories);
   const byCategoryTotal = nodes.reduce((sum, n) => sum + n.amount, 0);
   const top = nodes[0];
@@ -776,7 +769,7 @@ function recapFact(
         }
       : null,
     biggestChange: biggestChangeOf(nodes, rollUpCategorySpend(comparisonRows, sources.categories)),
-    mostExpensiveDay: mostExpensiveDayOf(rows, [...leadInRows, ...marginRows]),
+    mostExpensiveDay: mostExpensiveDayOf(rows, [...earlierRows, ...marginRows]),
     recurring: {
       count: monthly.length,
       monthlyTotal: toAgorot(monthly.reduce((sum, c) => sum + c.amount, 0)),
@@ -807,10 +800,13 @@ export function buildInsightFacts(sources: InsightSources): InsightFacts {
   // Lumps are filtered here for the row-level biggest-expense read; category
   // spend drops them on its own. A reversed posting never happened, so it is
   // never the month's biggest expense, even when the reversal lands in the
-  // next month's first days; a margin row dated after today is not in yet.
+  // next month's first days; a margin row dated after today is not in yet. The
+  // whole month before pairs too: a credit early in the month can take back
+  // its own merchant's debit there (#412).
   const charges = excludeSettlementLumps(window.month);
   const margins = excludeSettlementLumps(sources.reversalMarginRows).filter((r) => r.date <= today);
-  const reversed = reversedPostingIds([...charges, ...margins]);
+  const earlier = excludeSettlementLumps(sources.rows.previous);
+  const reversed = reversedPostingIds([...earlier, ...charges, ...margins]);
   const biggest = largestExpenseRow(charges.filter((r) => !reversed.has(r.id)));
   const spend = windowCategorySpend(window, categories);
 

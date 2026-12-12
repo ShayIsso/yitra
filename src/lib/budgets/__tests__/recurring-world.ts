@@ -284,6 +284,50 @@ export const reversedAcrossMonths: RecurringWorld = {
   ],
 };
 
+const SHARED_CATEGORY = { categoryId: "cat-shared" };
+
+/**
+ * #412, the ticket's example: another merchant's purchase on the 5th, in the
+ * series' category and at its amount, refunded on the 8th beside the series'
+ * charge on the 6th. The refund takes back the purchase, so the series arrived.
+ */
+export const refundBesideSeriesCharge: RecurringWorld = june(
+  "2026-06-09",
+  [series("Invented Stream")],
+  [
+    debit("Invented Stream", "2026-04-06", 40, SHARED_CATEGORY),
+    debit("Invented Stream", "2026-05-06", 40, SHARED_CATEGORY),
+    debit("Invented Stream", "2026-06-06", 40, SHARED_CATEGORY),
+    debit("Invented Bookshop", "2026-06-05", 40, SHARED_CATEGORY),
+    {
+      ...debit("Invented Bookshop", "2026-06-08", -40, SHARED_CATEGORY),
+      id: "Invented Bookshop refund",
+    },
+  ],
+);
+
+/**
+ * #412 across the month boundary: the refunded purchase is dated in the
+ * month before, the series' charge on the 2nd is nearer to the refund on the
+ * 4th. A reader of the month alone would pair the refund with the charge.
+ */
+export const refundAcrossMonthBoundary: RecurringWorld = {
+  month: { year: 2026, month: 12 },
+  today: "2026-12-06",
+  now: new Date("2026-12-06T09:00:00Z"),
+  patterns: [series("Invented Stream")],
+  rows: [
+    debit("Invented Stream", "2026-10-02", 40, SHARED_CATEGORY),
+    debit("Invented Stream", "2026-11-02", 40, SHARED_CATEGORY),
+    debit("Invented Stream", "2026-12-02", 40, SHARED_CATEGORY),
+    debit("Invented Bookshop", "2026-11-28", 40, SHARED_CATEGORY),
+    {
+      ...debit("Invented Bookshop", "2026-12-04", -40, SHARED_CATEGORY),
+      id: "Invented Bookshop refund",
+    },
+  ],
+};
+
 /** Rolling averages that don't end at the agora, so every surface must share one rounding. */
 export const unevenAmounts: RecurringWorld = june(
   "2026-06-15",
@@ -416,4 +460,6 @@ export const WORLDS = {
   smallRowBesideReversal,
   reversedAcrossMonths,
   unevenAmounts,
+  refundBesideSeriesCharge,
+  refundAcrossMonthBoundary,
 };
