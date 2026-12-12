@@ -45,6 +45,7 @@ export const reconciliationRoleEnum = pgEnum("reconciliation_role", [
   "settlement_lump",
   "settlement_detail",
   "transfer_pair",
+  "reissued_card_pair",
 ]);
 
 export const syncRunStatusEnum = pgEnum("sync_run_status", ["success", "otp_skipped", "error"]);
