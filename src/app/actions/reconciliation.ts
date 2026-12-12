@@ -9,6 +9,7 @@ import {
   rejectGroup,
   rejectGroups,
   undoTransaction,
+  type ApproveResult,
 } from "@/lib/reconciliation/inbox-ops";
 import { drizzleInboxStore } from "@/lib/reconciliation/inbox-store";
 
@@ -43,7 +44,7 @@ function revalidateAll() {
 
 export async function approveReconciliationAction(
   data: unknown,
-): Promise<{ approved?: boolean; error?: string; keptChanged?: true; refused?: true }> {
+): Promise<ApproveResult & { approved?: boolean }> {
   const parsed = approveSchema.safeParse(data);
   if (!parsed.success) return { error: formatZodError(parsed.error) };
 

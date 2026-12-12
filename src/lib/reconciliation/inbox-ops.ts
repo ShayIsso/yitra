@@ -215,7 +215,8 @@ export const REISSUED_CARD_NO_TRANSFER_CATEGORY = `חסרה הקטגוריה "${
 export const REISSUED_CARD_INCOMPLETE =
   "אחד משני הרישומים כבר אינו בהצעה, ולכן אין מה לאשר. דחו אותה כדי להשאיר את הרישום כפי שהוא.";
 
-type ApproveResult = { error?: string; keptChanged?: true; refused?: true };
+/** `refused`: the approval would leave a total wrong; `error` is the owner-facing reason. */
+export type ApproveResult = { error?: string; keptChanged?: true; refused?: true };
 
 /**
  * Transfer and ignore rows are invisible to every total (CONTEXT.md "category
@@ -340,8 +341,8 @@ export async function rejectGroups(
 /**
  * Which rows an undo resets. Of a re-issued card pair only the row approval
  * flipped to an internal transfer: reconciliation wrote nothing to any other
- * (a pair confirmed without a flip, when the category or the sides were
- * missing), so a rule reset could only drop an `ai`-categorized row.
+ * (a pair confirmed without a flip, which approval refuses now but could make
+ * before), so a rule reset could only drop an `ai`-categorized row.
  */
 async function releasesOnUndo(
   group: InboxTransaction[],
