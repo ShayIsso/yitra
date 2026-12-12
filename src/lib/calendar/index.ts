@@ -85,3 +85,39 @@ export function monthFullySynced(
   const lastDay = new Date(Date.UTC(month.year, month.month, 0)).toISOString().slice(0, 10);
   return syncDayOf(oldestSync).israelDay > lastDay;
 }
+
+/** How far an open month's data reaches (CONTEXT.md "month outlook"): the outlook's own read of it. */
+export type MonthDataReach = {
+  /** The month's data day; null when the oldest sync predates the month. */
+  dataDay: number | null;
+  /**
+   * Whether some connected institution's latest successful sync falls in the
+   * month, on the home calendar day. Without a data day this tells "nothing
+   * synced" from a fresher institution already in; rows can't, since a bank
+   * lists installments ahead.
+   */
+  anySyncedThisMonth: boolean;
+};
+
+/** The one reading of an open month's reach, for the month outlook and every reader of its sync fact. */
+export function monthDataReach(
+  month: { year: number; month: number },
+  today: string,
+  oldestSync: Date,
+  freshestSync: Date | null,
+): MonthDataReach {
+  const first = `${month.year}-${String(month.month).padStart(2, "0")}-01`;
+  return {
+    dataDay: monthDataDay(month, today, syncDayOf(oldestSync)),
+    anySyncedThisMonth: freshestSync !== null && israelCalendarDay(freshestSync) >= first,
+  };
+}
+
+/**
+ * The open month with nothing of it synced (CONTEXT.md "month outlook",
+ * "unsynced"): no data day, and no institution's latest sync falls in it.
+ * Closed months and first-run states have no reach and are never it.
+ */
+export function isUnsyncedReach(reach: MonthDataReach): boolean {
+  return reach.dataDay === null && !reach.anySyncedThisMonth;
+}

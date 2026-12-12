@@ -161,7 +161,20 @@ export const getAccountHistoryStarts = readAccountHistoryStarts;
  * outlook's "as of" (CONTEXT.md "fully synced"), or null with none.
  */
 export async function getOldestSuccessfulSync(): Promise<Date | null> {
-  return (await readSuccessfulSyncs(drizzleSuccessfulSyncStore)).oldest;
+  return (await getSuccessfulSyncRange()).oldest;
+}
+
+/**
+ * The oldest and the freshest of the connected institutions' latest successful
+ * syncs in one read: the two the month's data reach is judged from
+ * (`monthDataReach`), both null with none.
+ */
+export async function getSuccessfulSyncRange(): Promise<{
+  oldest: Date | null;
+  freshest: Date | null;
+}> {
+  const { oldest, freshest } = await readSuccessfulSyncs(drizzleSuccessfulSyncStore);
+  return { oldest, freshest };
 }
 
 /**

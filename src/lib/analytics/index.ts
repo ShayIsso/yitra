@@ -595,6 +595,12 @@ export type InsightSources = {
    * month-over-month comparison stops at the month's data day.
    */
   syncDay: SyncDay | null;
+  /**
+   * The month is a running month with nothing of it synced, as the month
+   * outlook reads it (`isUnsyncedReach`): the caller holds that read, so
+   * insight selection never derives it again.
+   */
+  unsynced?: boolean;
   /** Rows of `month`, of the month before it, and of the month before that. */
   rows: {
     month: InsightTransactionRow[];
@@ -837,6 +843,7 @@ export function buildInsightFacts(sources: InsightSources): InsightFacts {
   return {
     month: sources.month,
     today: sources.today,
+    ...(sources.unsynced ? { unsynced: true } : {}),
     cardDebits: cardDebitsFrom(sources.balances, sources.today),
     attention: sources.attention,
     budgets: sources.budgets.map((b) => ({

@@ -16,8 +16,12 @@ import { INSIGHT_CARD_SIZE, InsightCard, type CardInsight } from "./insight-card
 
 type RecapInsight = Extract<Insight, { kind: "recap" }>;
 
-/** `/api/insights`: the selected cards (the recap carries its whole fact), and the day they were judged on. */
-type InsightsResponse = { today: string; insights: Insight[] };
+/**
+ * `/api/insights`: the selected cards (the recap carries its whole fact), the
+ * day they were judged on, and whether the month is unsynced as the outlook
+ * reads it (the spending cards are already left out then).
+ */
+type InsightsResponse = { today: string; unsynced: boolean; insights: Insight[] };
 
 // The recap story, the dialog primitive and everything else it draws load
 // only when the owner opens it (or reaches for it), never with the home route.
@@ -66,7 +70,9 @@ export const InsightsSection = React.memo(function InsightsSection({
   const data = load.current ? load.data : null;
   const [row, setRow] = React.useState<HTMLDivElement | null>(null);
 
-  if (!visible) return null;
+  // An unsynced month with no card left has nothing to say: the hero and the
+  // sections already tell it hasn't synced, so the row is absent, not empty.
+  if (!visible || (data !== null && data.unsynced && data.insights.length === 0)) return null;
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-3">
       <div className="flex min-h-9 items-center justify-between gap-3">

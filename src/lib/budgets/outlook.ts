@@ -25,7 +25,13 @@ import {
   toAgorot,
 } from "@/lib/analytics";
 import { isMonthHistoryComplete } from "@/lib/analytics/history-coverage";
-import { israelCalendarDay, monthDataDay, monthFullySynced, syncDayOf } from "@/lib/calendar";
+import {
+  israelCalendarDay,
+  monthDataReach,
+  monthFullySynced,
+  syncDayOf,
+  type MonthDataReach,
+} from "@/lib/calendar";
 import { reversalCreditsAsOf, type DetectionTransaction } from "@/lib/recurring-detection";
 import { isMonthClosed, monthElapsed, type YearMonth } from "./pace";
 import { countedRows, type OutlookRow } from "./outlook-rows";
@@ -128,20 +134,7 @@ export type Projection = {
 };
 
 /** How far the open month's data reaches; every open (not closed) month state carries it. */
-export type OutlookDataReach = {
-  /**
-   * Day of the month the data reaches (CONTEXT.md "data day"); null when
-   * the last sync predates the month, so nothing of it has been imported.
-   */
-  dataDay: number | null;
-  /**
-   * Whether some connected institution's latest successful sync falls in
-   * the month (on the home calendar day). Without a data day this tells
-   * "nothing synced" from a fresher institution already in; rows can't,
-   * since a bank lists installments ahead.
-   */
-  anySyncedThisMonth: boolean;
-};
+export type OutlookDataReach = MonthDataReach;
 
 export type MonthOutlook =
   | { state: "no-connection" }
@@ -557,13 +550,13 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
   const counted = countedRows(input.rows, month, today);
   const spent = computeMonthlySummary(counted).expenses;
   const usualMonth = usualMonthOf(input);
-  const dataDay = monthDataDay(month, today, syncDayOf(asOf));
-  const reach: OutlookDataReach = {
-    dataDay,
-    anySyncedThisMonth:
-      input.freshestSuccessfulSyncAt !== null &&
-      israelCalendarDay(input.freshestSuccessfulSyncAt) >= isoDay(month, 1),
-  };
+  const reach: OutlookDataReach = monthDataReach(
+    month,
+    today,
+    asOf,
+    input.freshestSuccessfulSyncAt,
+  );
+  const { dataDay } = reach;
 
   if (target === null) {
     if (usualMonth === null) return { state: "thin-history", spent, asOf, stale, ...reach };
