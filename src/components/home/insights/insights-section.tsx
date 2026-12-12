@@ -10,7 +10,7 @@ import { HEBREW_MONTHS_SHORT, monthKey } from "@/components/reports/format";
 import { monthPosition, type Insight, type InsightMonth } from "@/lib/analytics/insights";
 import { cn } from "@/lib/utils";
 import { monthName } from "../month";
-import { useMonthLoad } from "../month-load";
+import { NO_GENERATION, useMonthLoad } from "../month-load";
 import { SectionError } from "../sections/parts";
 import { INSIGHT_CARD_SIZE, InsightCard, type CardInsight } from "./insight-card";
 
@@ -55,9 +55,13 @@ export const InsightsSection = React.memo(function InsightsSection({
 }) {
   const titleId = React.useId();
   const [attempt, setAttempt] = React.useState(0);
-  const load = useMonthLoad(monthKey(month), `${refreshKey}:${attempt}`, (signal) =>
-    // A microtask later, so the hero's outlook request goes out first.
-    Promise.resolve().then(() => readInsights(month, signal)),
+  const load = useMonthLoad(
+    monthKey(month),
+    `${refreshKey}:${attempt}`,
+    (signal) =>
+      // A microtask later, so the hero's outlook request goes out first.
+      Promise.resolve().then(() => readInsights(month, signal)),
+    NO_GENERATION,
   );
   const data = load.current ? load.data : null;
   const [row, setRow] = React.useState<HTMLDivElement | null>(null);
