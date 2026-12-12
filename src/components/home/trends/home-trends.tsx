@@ -10,7 +10,7 @@ import { useMonthLoad } from "../month-load";
 import { monthName, sameMonth, shiftMonth, type HomeMonth, type MonthRange } from "../month";
 import { CategoryList, CategoryListSkeleton } from "./category-list";
 import { StatTiles, StatTilesSkeleton } from "./stat-tiles";
-import { sectionFact, sectionFigures, type MonthSyncFact, type OutlookRead } from "../outlook-view";
+import { behindOutlook, sectionFact, sectionFigures, type MonthSyncFact } from "../outlook-view";
 import { categoriesView, comparisonLabel, statsCaption, yearChartView } from "./trends-view";
 import { YearChart, YearChartSkeleton } from "./year-chart";
 
@@ -25,8 +25,10 @@ async function readTrends(month: HomeMonth, signal: AbortSignal): Promise<HomeTr
  * list and the twelve-month income-versus-expense chart, all from one
  * `/api/home-trends` read. It loads as soon as it mounts but draws nothing
  * until `visible`, like the sections after it. A refetch of the same month
- * (`refreshKey`: a sync settled, a target saved) keeps the figures on screen;
- * a month change shows the skeleton. Memoized: the home screen re-renders on
+ * (`refreshKey`: a sync settled, a target saved) keeps the figures on screen
+ * until the outlook answers; data older than that answer waits as the skeleton
+ * for its own read (`sectionFact`), or shows the error and retry if that read
+ * failed. A month change shows the skeleton. Memoized: the home screen re-renders on
  * every clock tick and sync-stream frame.
  */
 export const HomeTrends = React.memo(function HomeTrends({
@@ -35,7 +37,7 @@ export const HomeTrends = React.memo(function HomeTrends({
   refreshKey,
   visible,
   syncFact,
-  outlookRead,
+  outlookDataAt,
   onSelect,
 }: {
   month: HomeMonth;
@@ -48,8 +50,8 @@ export const HomeTrends = React.memo(function HomeTrends({
    * figures, and the categories no list.
    */
   syncFact: MonthSyncFact;
-  /** Where the outlook's read stands: figures it answered ahead of hold their skeleton (`sectionFact`). */
-  outlookRead: OutlookRead;
+  /** The clock reading of the outlook's answer: data older than it is held (`sectionFact`) or, failed, errors. */
+  outlookDataAt: number | undefined;
   onSelect: (month: HomeMonth) => void;
 }) {
   const [attempt, setAttempt] = React.useState(0);
@@ -57,7 +59,9 @@ export const HomeTrends = React.memo(function HomeTrends({
     // A microtask later, so the hero's outlook request goes out first.
     Promise.resolve().then(() => readTrends(month, signal)),
   );
-  const data = load.current ? load.data : null;
+  // Data behind the outlook answer whose re-read failed is not drawn under the new sync fact.
+  const data =
+    load.current && !(load.failed && behindOutlook(outlookDataAt, load)) ? load.data : null;
   const failed = data === null && load.failed;
   // A failed answer stays failed until the retry settles; meanwhile the
   // buttons say so and can't restart (and abort) it.
@@ -69,7 +73,7 @@ export const HomeTrends = React.memo(function HomeTrends({
   const comparedTo = data?.comparison.state === "shown" ? comparisonLabel(data.comparison) : null;
   const previous = shiftMonth(month, -1);
   const running = sameMonth(month, range.current);
-  const figures = sectionFigures(sectionFact(syncFact, outlookRead, load), month);
+  const figures = sectionFigures(sectionFact(syncFact, outlookDataAt, load), month);
   const notSynced = figures.kind === "show" ? figures.notSynced : null;
   // Held as the skeleton while the sync fact is unknown, so a month's ₪0 never flashes.
   const tiles = figures.kind === "show" ? data : null;

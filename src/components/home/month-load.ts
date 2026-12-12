@@ -15,6 +15,8 @@ export type MonthLoad<T> = {
   /** The latest request; a settle carrying any other is stale. */
   seq: number;
   key: string | null;
+  /** What the latest request asked for besides the key (see `monthLoadView`'s `wanted`). */
+  revision?: string;
   settledSeq: number;
   /** The last data that arrived, with the month it belongs to. */
   last: { key: string; data: T } | null;
@@ -25,8 +27,8 @@ export type MonthLoad<T> = {
 };
 
 export type MonthLoadAction<T> =
-  | { type: "request"; seq: number; key: string; at?: number }
-  | { type: "settle"; seq: number; key: string; result: MonthLoadResult<T>; at?: number };
+  | { type: "request"; seq: number; key: string; revision?: string }
+  | { type: "settle"; seq: number; key: string; result: MonthLoadResult<T>; at: number };
 
 export const INITIAL_MONTH_LOAD: MonthLoad<never> = {
   seq: 0,
@@ -37,11 +39,20 @@ export const INITIAL_MONTH_LOAD: MonthLoad<never> = {
 };
 
 /**
- * One order over every load on the screen, so a section can tell whether the
- * outlook answered after its own read began (`sectionFact`).
+ * One order over every answer on the screen, so a section can tell whether its
+ * data is older than the outlook answer it is drawn with (`sectionFact`).
  */
 let clock = 0;
-export const loadClock = () => ++clock;
+const loadClock = () => ++clock;
+
+/** The settle for an answer that lands now, stamped from the shared clock. */
+export function settleAction<T>(
+  seq: number,
+  key: string,
+  result: MonthLoadResult<T>,
+): MonthLoadAction<T> {
+  return { type: "settle", seq, key, result, at: loadClock() };
+}
 
 export function monthLoadReducer<T>(state: MonthLoad<T>, action: MonthLoadAction<T>): MonthLoad<T> {
   switch (action.type) {
@@ -52,6 +63,7 @@ export function monthLoadReducer<T>(state: MonthLoad<T>, action: MonthLoadAction
         ...state,
         seq: action.seq,
         key: action.key,
+        revision: action.revision,
         failedKey: action.key === state.key ? state.failedKey : null,
       };
     case "settle":
@@ -61,7 +73,7 @@ export function monthLoadReducer<T>(state: MonthLoad<T>, action: MonthLoadAction
             ...state,
             settledSeq: action.seq,
             last: { key: action.key, data: action.result.data },
-            lastAt: action.at ?? state.lastAt,
+            lastAt: action.at,
             failedKey: null,
           }
         : { ...state, settledSeq: action.seq, failedKey: action.key };
@@ -81,12 +93,22 @@ export type MonthLoadView<T> = {
   dataAt?: number;
 };
 
-export function monthLoadView<T>(state: MonthLoad<T>): MonthLoadView<T> {
+/**
+ * `wanted` is what the current render asks for. A render that wants something
+ * the latest request did not ask for is pending already, before its effect
+ * dispatches that request: no frame draws the previous answer as settled.
+ */
+export function monthLoadView<T>(
+  state: MonthLoad<T>,
+  wanted?: { key: string; revision: string },
+): MonthLoadView<T> {
   return {
     data: state.last?.data ?? null,
     current: state.last !== null && state.last.key === state.key,
     failed: state.failedKey !== null && state.failedKey === state.key,
-    pending: state.settledSeq !== state.seq,
+    pending:
+      state.settledSeq !== state.seq ||
+      (wanted !== undefined && (wanted.key !== state.key || wanted.revision !== state.revision)),
     dataAt: state.lastAt,
   };
 }
@@ -111,17 +133,17 @@ export function useMonthLoad<T>(
   useEffect(() => {
     const seq = ++seqRef.current;
     const controller = new AbortController();
-    dispatch({ type: "request", seq, key, at: loadClock() });
+    dispatch({ type: "request", seq, key, revision: String(revision) });
     loadRef.current(controller.signal).then(
-      (data) => dispatch({ type: "settle", seq, key, result: { ok: true, data }, at: loadClock() }),
+      (data) => dispatch(settleAction(seq, key, { ok: true, data })),
       () => {
         if (!controller.signal.aborted) {
-          dispatch({ type: "settle", seq, key, result: { ok: false }, at: loadClock() });
+          dispatch(settleAction(seq, key, { ok: false }));
         }
       },
     );
     return () => controller.abort();
   }, [key, revision]);
 
-  return monthLoadView(state);
+  return monthLoadView(state, { key, revision: String(revision) });
 }

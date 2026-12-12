@@ -76,23 +76,36 @@ export function monthSyncFact(
   return load.failed ? "synced" : "unknown";
 }
 
-export type OutlookRead = Pick<MonthLoadView<unknown>, "dataAt">;
+/**
+ * A section's data is its key's own but older than the outlook answer the
+ * sync fact comes from: it was read before the sync the fact reports.
+ */
+export function behindOutlook(
+  outlookDataAt: number | undefined,
+  read: Pick<MonthLoadView<unknown>, "current" | "dataAt">,
+): boolean {
+  return (
+    read.current &&
+    outlookDataAt !== undefined &&
+    read.dataAt !== undefined &&
+    outlookDataAt > read.dataAt
+  );
+}
 
 /**
- * The fact a section draws with. A section re-reading the month it shows
- * still holds data older than the outlook answer the fact comes from, and that
- * data must not meet that fact: the section waits (a skeleton) for its own
- * answer. The age of the data decides, not when the re-read began, so a re-read
- * started after the outlook answered (a first sync driven elsewhere ends)
- * holds too. A failed outlook re-read leaves the answer, and so the hold, as it was.
+ * The fact a section draws with. Data behind the outlook answer must not meet
+ * that answer's fact: while the section re-reads, it waits (a skeleton) for its
+ * own answer. The age of the data decides, not when the re-read began, so a
+ * re-read started after the outlook answered (a first sync driven elsewhere
+ * ends) holds too. A failed outlook re-read leaves the answer, and so the
+ * comparison, as it was. A failed section re-read is `failedBehind`'s.
  */
 export function sectionFact(
   fact: MonthSyncFact,
-  outlook: OutlookRead,
+  outlookDataAt: number | undefined,
   read: Pick<MonthLoadView<unknown>, "current" | "pending" | "dataAt">,
 ): MonthSyncFact {
-  const olderThanOutlook = (outlook.dataAt ?? 0) > (read.dataAt ?? 0);
-  return read.current && read.pending && olderThanOutlook ? "unknown" : fact;
+  return read.pending && behindOutlook(outlookDataAt, read) ? "unknown" : fact;
 }
 
 /** How home's month figures below the hero draw: held as a skeleton, or shown. */

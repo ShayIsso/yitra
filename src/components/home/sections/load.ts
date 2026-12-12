@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useMonthLoad } from "../month-load";
+import { behindOutlook } from "../outlook-view";
 
 /** Data read for every month alike (balances, queues, the latest rows): a month change keeps it. */
 export const ANY_MONTH = "any";
@@ -15,6 +16,8 @@ export type SectionLoad<T> = {
   pending: boolean;
   /** `data` is the key's own, kept on screen while a re-read is pending. */
   current: boolean;
+  /** The latest read failed, whether or not `data` is still on screen. */
+  readFailed: boolean;
   dataAt?: number;
   retry: () => void;
 };
@@ -45,7 +48,22 @@ export function useSectionLoad<T>(url: string, key: string, refreshKey: string):
     failed: data === null && load.failed,
     pending: load.pending,
     current: load.current,
+    readFailed: load.failed,
     dataAt: load.dataAt,
     retry,
   };
+}
+
+/**
+ * A section whose latest read failed while its data is behind the outlook
+ * answer draws its error with a retry, not that data under the new sync fact.
+ * Data not behind the outlook stays on screen through a failed re-read.
+ */
+export function failedBehind<T>(
+  load: SectionLoad<T>,
+  outlookDataAt: number | undefined,
+): SectionLoad<T> {
+  return load.readFailed && behindOutlook(outlookDataAt, load)
+    ? { ...load, data: null, failed: true }
+    : load;
 }
