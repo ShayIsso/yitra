@@ -40,7 +40,14 @@ const LEGS: WorldRow[] = [
 describe("a two-leg own-account transfer still pairs through P3", () => {
   it("is detected as a P3 inter-account candidate, incoming leg included", () => {
     const candidates = detectP3InterAccount(
-      LEGS.map((r) => ({ ...r, categoryId: null, reconciliationGroupId: null })),
+      LEGS.map((r) => ({
+        ...r,
+        categoryId: null,
+        reconciliationGroupId: null,
+        status: "completed" as const,
+        installmentNumber: null,
+        installmentTotal: null,
+      })),
     );
 
     expect(candidates).toMatchObject([

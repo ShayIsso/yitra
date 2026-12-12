@@ -5,13 +5,20 @@ import { isOwnAccountTransfer } from "@/lib/reconciliation/own-account-transfer"
 export type PendingMember = {
   id: string;
   bankType: string;
+  accountNumber: string;
   credentialDisplayName: string;
   date: string;
   description: string;
   chargedAmount: number;
   categoryName: string | null;
   categorySource: CategorySource | null;
-  reconciliationRole: "settlement_lump" | "settlement_detail" | "transfer_pair";
+  reconciliationRole:
+    | "settlement_lump"
+    | "settlement_detail"
+    | "transfer_pair"
+    | "reissued_card_pair";
+  /** Of a re-issued card pair, whether approving keeps this row; null for any other role. */
+  reissuedCardKept: boolean | null;
 };
 
 export type PendingGroup = {
@@ -22,8 +29,9 @@ export type PendingGroup = {
 
 /**
  * Which kind of match a group is, read from its members' roles — the shapes
- * the reconciliation phases write (P1 settlement, P2 transfer mirror, and the
- * single-row suspected transfer of #148). Presentation only: approving or
+ * the reconciliation phases write (P1 settlement, P2 transfer mirror, the
+ * single-row suspected transfer of #148, and the re-issued card pair of #418).
+ * Presentation only: approving or
  * rejecting goes through the same inbox operations for every kind.
  */
 export type ReconciliationGroupView =
@@ -42,6 +50,13 @@ export type ReconciliationGroupView =
       ownAccount: boolean;
     }
   | { kind: "suspected-transfer"; title: string; row: PendingMember }
+  | {
+      kind: "reissued-card";
+      title: string;
+      /** The row approving keeps; the other leaves the totals. */
+      kept: PendingMember;
+      duplicate: PendingMember;
+    }
   | { kind: "group"; title: string; count: number };
 
 export function reconciliationGroupView(members: PendingMember[]): ReconciliationGroupView {
@@ -65,6 +80,12 @@ export function reconciliationGroupView(members: PendingMember[]): Reconciliatio
       legs: [pairs[0], pairs[1]],
       ownAccount: isOwnAccountTransfer(members),
     };
+  }
+  const reissued = members.filter((m) => m.reconciliationRole === "reissued_card_pair");
+  const kept = reissued.find((m) => m.reissuedCardKept === true);
+  const duplicate = reissued.find((m) => m.reissuedCardKept === false);
+  if (members.length === 2 && kept && duplicate) {
+    return { kind: "reissued-card", title: "תשלום שנרשם בשני כרטיסים", kept, duplicate };
   }
   if (pairs.length === 1 && members.length === 1) {
     return { kind: "suspected-transfer", title: "חשד להעברה בין חשבונות", row: pairs[0] };
@@ -105,12 +126,45 @@ export function suspectedTransferConsequence(row: PendingMember): string {
 export const OWN_ACCOUNT_TRANSFER_CONSEQUENCE =
   "אישור יסמן את שתי התנועות כהעברה פנימית, ולכן שתיהן לא ייספרו בהכנסות ובהוצאות.";
 
+const cardEnding = (accountNumber: string) => accountNumber.slice(-4);
+
+/** The masked card number the home accounts section shows, so the two cards read alike. */
+export function maskedAccount(accountNumber: string): string {
+  return `****${cardEnding(accountNumber)}`;
+}
+
 /**
- * Mirrors `approveGroups`, which skips an incoming suspected transfer on the
- * server: such a row is approved one by one, never swept in with a selection.
+ * Mirrors `approveGroup` for a re-issued card pair: the duplicate becomes an
+ * internal transfer whatever its category, so the charge counts once, on the
+ * kept card. The sentence names the cards by their last digits alone: a
+ * masked number's asterisks reorder around it in right-to-left text.
  */
-export function isBulkApprovable(view: ReconciliationGroupView): boolean {
-  return !(view.kind === "suspected-transfer" && isCredit(view.row.chargedAmount));
+export function reissuedCardConsequence(view: { kept: PendingMember; duplicate: PendingMember }) {
+  const kept = cardEnding(view.kept.accountNumber);
+  const duplicate = cardEnding(view.duplicate.accountNumber);
+  return `אותו תשלום נרשם פעמיים, בכרטיס ${duplicate} ובכרטיס ${kept}. אישור ישאיר אותו בכרטיס ${kept}, והרישום בכרטיס ${duplicate} יסומן כהעברה פנימית ולא ייספר בהוצאות.`;
+}
+
+/**
+ * Mirrors `approveGroups`, which skips on the server an incoming suspected
+ * transfer and a re-issued card pair (CONTEXT.md "re-issued card pair"): such a
+ * group is approved one by one, never swept in with a selection. Reads the
+ * roles as the server does, so a pair whose kept row is unknown is left out
+ * too. Null when bulk approve may take the group.
+ */
+export function bulkExclusionText(members: PendingMember[]): string | null {
+  if (members.length > 0 && members.every((m) => m.reconciliationRole === "reissued_card_pair")) {
+    return "תשלום שנרשם בשני כרטיסים מאשרים בנפרד, לא בבחירה מרובה.";
+  }
+  const view = reconciliationGroupView(members);
+  if (view.kind === "suspected-transfer" && isCredit(view.row.chargedAmount)) {
+    return "זיכוי נכנס מאשרים בנפרד, לא בבחירה מרובה.";
+  }
+  return null;
+}
+
+export function isBulkApprovable(members: PendingMember[]): boolean {
+  return bulkExclusionText(members) === null;
 }
 
 /** Zero reads as incoming, matching the money colours (`amountColorClass`). */

@@ -18,6 +18,9 @@ function tx(overrides: Partial<ReconciliationTransaction> = {}): ReconciliationT
     description: "חיוב ויזה",
     categoryId: null,
     reconciliationGroupId: null,
+    status: "completed",
+    installmentNumber: null,
+    installmentTotal: null,
     ...overrides,
   };
 }

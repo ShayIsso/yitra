@@ -54,6 +54,11 @@ export interface ReconciliationStore {
     incomingSideId: string;
     confidence: number;
   }): Promise<void>;
+  queueReissuedCardPair(args: {
+    groupId: string;
+    txnIds: [string, string];
+    confidence: number;
+  }): Promise<void>;
 }
 
 export const drizzleReconciliationStore: ReconciliationStore = {
@@ -72,6 +77,9 @@ export const drizzleReconciliationStore: ReconciliationStore = {
         description: transactions.description,
         categoryId: transactions.categoryId,
         reconciliationGroupId: transactions.reconciliationGroupId,
+        status: transactions.status,
+        installmentNumber: transactions.installmentNumber,
+        installmentTotal: transactions.installmentTotal,
       })
       .from(transactions)
       .innerJoin(bankAccounts, eq(transactions.bankAccountId, bankAccounts.id))
@@ -87,6 +95,9 @@ export const drizzleReconciliationStore: ReconciliationStore = {
       description: row.description,
       categoryId: row.categoryId,
       reconciliationGroupId: row.reconciliationGroupId,
+      status: row.status,
+      installmentNumber: row.installmentNumber,
+      installmentTotal: row.installmentTotal,
     }));
   },
 
@@ -290,5 +301,20 @@ export const drizzleReconciliationStore: ReconciliationStore = {
         })
         .where(eq(transactions.id, args.incomingSideId));
     });
+  },
+
+  async queueReissuedCardPair(args: {
+    groupId: string;
+    txnIds: [string, string];
+    confidence: number;
+  }): Promise<void> {
+    await db
+      .update(transactions)
+      .set({
+        reconciliationGroupId: args.groupId,
+        reconciliationRole: "reissued_card_pair",
+        reconciliationConfidence: args.confidence,
+      })
+      .where(inArray(transactions.id, args.txnIds));
   },
 };

@@ -59,6 +59,7 @@ function storeOf(rows: InboxTransaction[]) {
     getRulesOrderedByPriority: async () => [
       { id: "r", categoryId: RULE_RESULT, matchType: "contains", pattern: "משכנתא", priority: 0 },
     ],
+    getReissuedCardSides: async () => [],
   };
   return { store, state };
 }
