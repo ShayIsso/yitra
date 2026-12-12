@@ -11,6 +11,7 @@ import { TRANSFER_CATEGORY_NAME } from "./category-names";
 import { isOwnAccountTransfer } from "./own-account-transfer";
 import { pairsToRecordOnReject, pairsToRecordOnUndo, type RejectedPair } from "./rejected-pairs";
 import { isReissuedCardPair, keptReissuedCardSide, type ReissuedCardSide } from "./reissued-card";
+import type { ReconciliationRole } from "./types";
 
 export type InboxTransaction = {
   id: string;
@@ -22,12 +23,7 @@ export type InboxTransaction = {
   categoryId: string | null;
   categorySource: CategorySource | null;
   reconciliationGroupId: string | null;
-  reconciliationRole:
-    | "settlement_lump"
-    | "settlement_detail"
-    | "transfer_pair"
-    | "reissued_card_pair"
-    | null;
+  reconciliationRole: ReconciliationRole | null;
   reconciliationConfidence: number | null;
   reconciliationConfirmedAt: Date | null;
   createdAt: Date;
@@ -55,6 +51,9 @@ export type TransferFlip = {
   keepUserCategory: boolean;
 };
 
+/** Rows an approval takes out of the group, and the pairs it records as rejected with them. */
+export type GroupRelease = { txnIds: string[]; rejections: RejectedPair[] };
+
 /** What a category reset is undoing: see `InboxStore.setCategory`. */
 export type ReleaseIntent = "reject" | "undo";
 
@@ -70,7 +69,7 @@ export type InboxStore = {
     groupId: string,
     now: Date,
     flips: TransferFlip[],
-    release?: { txnIds: string[]; rejections: RejectedPair[] },
+    release?: GroupRelease,
   ): Promise<void>;
   /** Clears the groups and persists `rejections` in the same transaction. */
   clearGroup(groupIds: string[], rejections?: RejectedPair[]): Promise<void>;
@@ -79,7 +78,8 @@ export type InboxStore = {
   /**
    * Resets the row to `categoryId` (a rule result, or null), unless it carries a
    * `user`/`memory` category at write time (the guard is in the write, so a
-   * category chosen after the caller read the row still wins).
+   * category chosen after the caller read the row still wins), nor while the
+   * row sits in a `re-issued card pair`.
    * - `reject`: an unconfirmed group; reconciliation wrote nothing to release.
    * - `undo`: a confirmed group; also releases the categories reconciliation
    *   itself writes (internal transfer, card settlement), which can sit under a
@@ -174,7 +174,7 @@ async function confirmWithFlips(
   groupId: string,
   plan: FlipPlan,
   store: InboxStore,
-  release?: { txnIds: string[]; rejections: RejectedPair[] },
+  release?: GroupRelease,
 ): Promise<void> {
   const categoryId = plan && (await store.getCategoryIdByName(TRANSFER_CATEGORY_NAME));
   const flips: TransferFlip[] =
@@ -189,7 +189,9 @@ async function confirmWithFlips(
   // Approving never writes merchant memory: a memory entry mapping a
   // "העברה מ…" key to an internal transfer would swallow every later credit
   // with that descriptor, salaries included (#303).
-  await store.confirmGroup(groupId, new Date(), flips, release);
+  // A release without its flip would free the kept row and record the pair
+  // while the duplicate still counts: both rows counting, never proposed again.
+  await store.confirmGroup(groupId, new Date(), flips, flips.length > 0 ? release : undefined);
 }
 
 async function reissuedCardKeptId(
@@ -303,6 +305,21 @@ export async function rejectGroups(
   return {};
 }
 
+/**
+ * Which rows an undo resets. Of a re-issued card pair only the row approval
+ * flipped to an internal transfer: reconciliation wrote nothing to any other
+ * (a pair confirmed without a flip, when the category or the sides were
+ * missing), so a rule reset could only drop an `ai`-categorized row.
+ */
+async function releasesOnUndo(
+  group: InboxTransaction[],
+  store: InboxStore,
+): Promise<(member: InboxTransaction) => boolean> {
+  if (!group.every((m) => m.reconciliationRole === "reissued_card_pair")) return () => true;
+  const transferCategoryId = await store.getCategoryIdByName(TRANSFER_CATEGORY_NAME);
+  return (member) => member.categoryId !== null && member.categoryId === transferCategoryId;
+}
+
 export async function undoTransaction(
   txnId: string,
   allGroupMembers: InboxTransaction[],
@@ -316,8 +333,12 @@ export async function undoTransaction(
   const group = allGroupMembers.filter(
     (m) => m.reconciliationGroupId === txn.reconciliationGroupId,
   );
+  const release = await releasesOnUndo(group, store);
+
   await store.clearRows([txnId], pairsToRecordOnUndo(txnId, group));
-  await store.setCategory(txnId, categorize(txn.description, rules), "undo");
+  if (release(txn)) {
+    await store.setCategory(txnId, categorize(txn.description, rules), "undo");
+  }
 
   const remaining = group.filter((m) => m.id !== txnId);
 
@@ -325,7 +346,9 @@ export async function undoTransaction(
     // Group has become a singleton (or is empty) — clear the remaining member too
     for (const rem of remaining) {
       await store.clearRows([rem.id]);
-      await store.setCategory(rem.id, categorize(rem.description, rules), "undo");
+      if (release(rem)) {
+        await store.setCategory(rem.id, categorize(rem.description, rules), "undo");
+      }
     }
   }
 

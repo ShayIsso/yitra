@@ -5,8 +5,7 @@ import {
   applyP2Mirror,
   detectP3InterAccount,
   applyP3InterAccount,
-  detectReissuedCardPair,
-  applyReissuedCardPair,
+  proposeReissuedCardPairs,
   type ReconciliationStore,
 } from "@/lib/reconciliation";
 import type { AiStepDeps, AiStepEvent } from "./ai-step";
@@ -40,11 +39,7 @@ export interface PostImportDeps {
  */
 async function queueReissuedCardPairs(store: ReconciliationStore): Promise<number> {
   try {
-    const candidates = detectReissuedCardPair(
-      await store.getRecentTransactions(90),
-      await store.getRejectedPairs(),
-    );
-    return (await applyReissuedCardPair(candidates, store)).queued;
+    return (await proposeReissuedCardPairs(store, 90, "apply")).queued;
   } catch {
     return 0;
   }

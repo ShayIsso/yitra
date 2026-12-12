@@ -337,6 +337,7 @@ export const drizzleReconciliationStore: ReconciliationStore = {
           .where(
             and(
               inArray(transactions.id, args.txnIds),
+              // The detector's `isFreeOrSettlementDetail`, checked again at write time.
               or(
                 isNull(transactions.reconciliationGroupId),
                 eq(transactions.reconciliationRole, "settlement_detail"),

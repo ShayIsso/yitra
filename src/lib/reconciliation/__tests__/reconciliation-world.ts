@@ -41,6 +41,10 @@ export function createWorld(seed: WorldRow[], options: { transferCategory?: bool
 
   const byId = (id: string) => rows.find((r) => r.id === id)!;
 
+  async function transferCategoryId(name: string): Promise<string | null> {
+    return options.transferCategory && name === "העברה פנימית" ? "cat-transfer" : null;
+  }
+
   function assign(groupId: string, ids: string[], role: (id: string) => Role, confidence: number) {
     for (const id of ids) {
       const row = byId(id);
@@ -74,9 +78,7 @@ export function createWorld(seed: WorldRow[], options: { transferCategory?: bool
     async getRejectedPairs() {
       return toRejectedPairs(rejections);
     },
-    async getCategoryIdByName() {
-      return options.transferCategory ? "cat-transfer" : null;
-    },
+    getCategoryIdByName: transferCategoryId,
     async applyAutoReconciliation() {
       throw new Error("auto-apply of settlements is not modelled in this world");
     },
@@ -174,9 +176,7 @@ export function createWorld(seed: WorldRow[], options: { transferCategory?: bool
       }
     },
     async setCategory() {},
-    async getCategoryIdByName() {
-      return null;
-    },
+    getCategoryIdByName: transferCategoryId,
     async getRulesOrderedByPriority() {
       return [];
     },

@@ -132,13 +132,16 @@ describe("a re-issued card pair on a sync", () => {
     await sync(oneCard);
     expect(oneCard.groupOf("bill")).not.toBeNull();
 
-    const reissued = createWorld([
-      { ...installment("old-2", "card-old"), date: "2026-10-18", installmentNumber: 2 },
-      installment("old", "card-old"),
-      installment("new", "card-new"),
-      purchase,
-      bill,
-    ]);
+    const reissued = createWorld(
+      [
+        { ...installment("old-2", "card-old"), date: "2026-10-18", installmentNumber: 2 },
+        installment("old", "card-old"),
+        installment("new", "card-new"),
+        purchase,
+        bill,
+      ],
+      { transferCategory: true },
+    );
     await sync(reissued);
     const pair = reissued.groupOf("old")!;
     expect(reissued.groupOf("new")).toBe(pair);

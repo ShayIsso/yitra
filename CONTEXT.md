@@ -126,7 +126,6 @@ The pair is only ever queued (role `reissued_card_pair`); nothing is removed or 
 - **Reject**: a `rejected pair` like any other. Both rows go free (no group), and they keep the categories they were imported with: reconciliation wrote nothing to them, so the reset to the rule result other groups get is skipped (it could leave an `ai`-categorized row uncategorized, outside Total Expenses). A row a card-bill group held before is not returned to it: P1 only settles free lumps, so it rejoins no group that still has its lump.
 - **Undo** of a confirmed pair releases the flipped row, the only one left in its group, to its rule result: like a P2 bank side, its category before the flip is not kept, so with no matching rule it is left uncategorized. The pair stays recorded, so it is not proposed again.
 - **History pass**: pairs whose rows arrived before the detector existed, or are older than the sync's 90 days, are queued by a one-off pass the owner runs after applying migration 0012 (`scripts/reissued-card-history-pass.ts`, dry run by default). It uses the same detector and queue write over all history, so it only queues, and a second run queues nothing new.
-- **Still open** (owner, 2026-12-12): the old card's next-debit estimate still counts the flipped duplicate; a card re-issued twice (three matching rows) queues nothing; undo leaves the flipped row uncategorized when no rule matches.
 
 ### `OTP` (one-time password)
 

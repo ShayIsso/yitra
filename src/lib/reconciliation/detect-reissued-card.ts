@@ -11,7 +11,8 @@ const MIN_CONFIDENCE = 0.7;
  * A card-bill (P1) group's detail row may be taken, queued or confirmed (owner
  * decision on #418): P1 claims every card row of a cycle, so a pair it reached
  * first would otherwise never surface. Its group keeps the rest unchanged.
- * Rows any other group holds stay where they are.
+ * Rows any other group holds stay where they are. The store's take checks
+ * the same rule again at write time.
  */
 function isFreeOrSettlementDetail(tx: ReconciliationTransaction): boolean {
   return tx.reconciliationGroupId === null || tx.reconciliationRole === "settlement_detail";

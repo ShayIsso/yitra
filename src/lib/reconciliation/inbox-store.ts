@@ -11,14 +11,21 @@ import {
   bankCredentials,
   categoryRules,
 } from "@/db/schema";
-import { and, eq, isNull, inArray, notInArray, or, asc, sql } from "drizzle-orm";
+import { and, eq, isNull, inArray, ne, notInArray, or, asc, sql } from "drizzle-orm";
 import { supersedeOpenSuggestions } from "@/lib/ai-categorization";
 import type { CategorySource } from "@/lib/merchant-memory";
-import type { InboxStore, InboxTransaction, ReleaseIntent, TransferFlip } from "./inbox-ops";
+import type {
+  GroupRelease,
+  InboxStore,
+  InboxTransaction,
+  ReleaseIntent,
+  TransferFlip,
+} from "./inbox-ops";
 import type { RejectedPair } from "./rejected-pairs";
 import { RECONCILIATION_CATEGORY_NAMES } from "./category-names";
 import { recordRejections } from "./rejection-writes";
 import { keptReissuedCardSide, type ReissuedCardSide } from "./reissued-card";
+import type { ReconciliationRole } from "./types";
 import type { CategoryRule } from "@/lib/categories/rules";
 
 // ── Row shape returned by the inbox query ───────────────────────────────────
@@ -43,8 +50,6 @@ export type InboxRow = {
   /** Of a re-issued card pair, whether this row stays on approval; null for any other role. */
   reissuedCardKept: boolean | null;
 };
-
-type ReconciliationRole = NonNullable<InboxTransaction["reconciliationRole"]>;
 
 /**
  * Per row, what `keptReissuedCardSide` reads: whether its account holds a
@@ -261,7 +266,7 @@ export const drizzleInboxStore: InboxStore = {
     groupId: string,
     now: Date,
     flips: TransferFlip[],
-    release?: { txnIds: string[]; rejections: RejectedPair[] },
+    release?: GroupRelease,
   ): Promise<void> {
     await db.transaction(async (tx) => {
       await tx
@@ -369,7 +374,19 @@ export const drizzleInboxStore: InboxStore = {
       const written = await tx
         .update(transactions)
         .set({ categoryId, categorySource: categoryId === null ? null : "rule" })
-        .where(and(eq(transactions.id, txnId), writable))
+        .where(
+          and(
+            eq(transactions.id, txnId),
+            writable,
+            // A sync can take a card-bill detail into a re-issued card pair
+            // between a reject's read and this reset; a waiting proposal is
+            // never re-typed. No flow resets a row while it sits in one.
+            or(
+              isNull(transactions.reconciliationRole),
+              ne(transactions.reconciliationRole, "reissued_card_pair"),
+            ),
+          ),
+        )
         .returning({ id: transactions.id });
       if (categoryId !== null && written.length > 0) await supersedeOpenSuggestions([txnId], tx);
     });

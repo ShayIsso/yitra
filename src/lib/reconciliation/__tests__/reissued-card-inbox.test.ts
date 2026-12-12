@@ -35,7 +35,11 @@ function pairRow(id: string, bankAccountId: string, overrides: Partial<InboxTran
   } satisfies InboxTransaction;
 }
 
-function storeOf(members: InboxTransaction[], sides: ReissuedCardSide[]) {
+function storeOf(
+  members: InboxTransaction[],
+  sides: ReissuedCardSide[],
+  { transferCategory = true } = {},
+) {
   const confirmed: TransferFlip[][] = [];
   const released: { txnIds: string[]; rejections: RejectedPair[] }[] = [];
   const recorded: RejectedPair[] = [];
@@ -56,7 +60,8 @@ function storeOf(members: InboxTransaction[], sides: ReissuedCardSide[]) {
     setCategory: async (id, _categoryId, intent) => {
       categoryWrites.push({ id, intent });
     },
-    getCategoryIdByName: async (name) => (name === "העברה פנימית" ? TRANSFER_CATEGORY : null),
+    getCategoryIdByName: async (name) =>
+      transferCategory && name === "העברה פנימית" ? TRANSFER_CATEGORY : null,
     getRulesOrderedByPriority: async () => [],
     getReissuedCardSides: async (ids) => sides.filter((s) => ids.includes(s.id)),
   };
@@ -174,7 +179,35 @@ describe("rejecting a re-issued card pair", () => {
   });
 });
 
+describe("approving with no internal-transfer category", () => {
+  it("confirms the pair as it stands, freeing and recording nothing, so both rows still count", async () => {
+    const { store, confirmed, released } = storeOf(
+      [oldCard, newCard],
+      [side("old", "card-old"), side("new", "card-new", { accountEarliest: "2026-11-01" })],
+      { transferCategory: false },
+    );
+
+    expect(await approveGroup("pair", store)).toEqual({});
+
+    expect(confirmed).toEqual([[]]);
+    expect(released).toEqual([]);
+  });
+});
+
 describe("undoing an approved re-issued card pair", () => {
+  it("resets no category when approval flipped neither row", async () => {
+    const approvedAt = new Date("2026-11-21T08:00:00Z");
+    const unflipped = [oldCard, newCard].map((r) => ({
+      ...r,
+      reconciliationConfirmedAt: approvedAt,
+    }));
+    const { store, categoryWrites } = storeOf(unflipped, []);
+
+    expect(await undoTransaction("old", unflipped, store)).toEqual({});
+
+    expect(categoryWrites).toEqual([]);
+  });
+
   it("releases the flipped row, the only one left in the group, and records it against itself", async () => {
     const flipped = {
       ...oldCard,

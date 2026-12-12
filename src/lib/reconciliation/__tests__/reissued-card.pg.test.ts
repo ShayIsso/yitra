@@ -379,8 +379,8 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
       expect(await undoTransaction(oldRow, members, drizzleInboxStore)).toEqual({});
 
       // No rule matches the invented description, so the duplicate is left
-      // uncategorized (an open point, unchanged here): it leaves the expense
-      // figures and is recurring evidence again.
+      // uncategorized: it leaves the expense figures and is recurring
+      // evidence again.
       expect(await reconciliationOf(oldRow)).toEqual({
         group: null,
         role: null,
@@ -557,6 +557,36 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
       });
     });
 
+    it("frees both rows on reject beside a queued lone lump, which stays as it was", async () => {
+      const { oldRow, newRow, lump, settlement } = await settleTheOldRowFirst(queuedBill());
+      await sync();
+
+      await rejectGroup((await reconciliationOf(oldRow)).group!, drizzleInboxStore);
+
+      expect(await reconciliationOf(oldRow)).toMatchObject({
+        group: null,
+        categoryId: furnitureId,
+      });
+      expect(await reconciliationOf(newRow)).toMatchObject({
+        group: null,
+        categoryId: furnitureId,
+      });
+      expect(await reconciliationOf(lump)).toEqual(settlement);
+      expect(await novemberFigures()).toEqual(QUEUED_BILL_BEFORE);
+    });
+
+    it("never resets the category of a row a sync took into a pair after a reject read it", async () => {
+      const { oldRow } = await settleTheOldRowFirst(queuedBill());
+      await sync();
+
+      await drizzleInboxStore.setCategory(oldRow, null, "reject");
+
+      expect(await reconciliationOf(oldRow)).toMatchObject({
+        role: "reissued_card_pair",
+        categoryId: furnitureId,
+      });
+    });
+
     it("lets the queued lone-lump group be approved as it stands, re-typing nothing", async () => {
       const { lump, settlement } = await settleTheOldRowFirst(queuedBill());
       await sync();
@@ -647,6 +677,33 @@ describe.skipIf(!isThrowaway)("a re-issued card pair on Postgres", () => {
         confirmed: true,
       });
     });
+  });
+
+  it("settles the new card's bill with the kept row on the sync after confirm", async () => {
+    const { oldRow, newRow } = await seedThePair();
+    const purchase = await insert({
+      ...installment(newAccount, 1, "2026-11-21", "-100.00"),
+      description: "מכולת לדוגמה",
+      type: "normal",
+      installmentNumber: null,
+      installmentTotal: null,
+    });
+    const bill = await insert(bankRow("2026-12-02", "-188.00", "חיוב ויזה"));
+    await sync();
+    expect((await reconciliationOf(bill)).group).toBeNull();
+
+    await approveGroup((await reconciliationOf(oldRow)).group!, drizzleInboxStore);
+    await sync();
+
+    const settlement = await reconciliationOf(bill);
+    expect(settlement).toMatchObject({
+      role: "settlement_lump",
+      confirmed: true,
+      categoryId: settlementId,
+    });
+    expect((await reconciliationOf(newRow)).group).toBe(settlement.group);
+    expect((await reconciliationOf(purchase)).group).toBe(settlement.group);
+    expect((await reconciliationOf(oldRow)).role).toBe("reissued_card_pair");
   });
 
   describe("the one-off history pass", () => {

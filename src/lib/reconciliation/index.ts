@@ -6,7 +6,7 @@ export { detectP3InterAccount } from "./detect-p3";
 export { applyP3InterAccount } from "./apply-p3";
 export { detectReissuedCardPair } from "./detect-reissued-card";
 export { applyReissuedCardPair } from "./apply-reissued-card";
-export { reissuedCardHistoryPass } from "./history-pass";
+export { proposeReissuedCardPairs, reissuedCardHistoryPass } from "./history-pass";
 export type { HistoryPassResult } from "./history-pass";
 export type { RejectedPairs } from "./rejected-pairs";
 export { drizzleReconciliationStore } from "./store";
