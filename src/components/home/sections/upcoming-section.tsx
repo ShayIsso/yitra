@@ -6,6 +6,7 @@ import { CaretLeftIcon, ClockIcon, RepeatIcon } from "@/components/icons";
 import { Amount } from "@/components/ui/amount";
 import { CADENCE_LABELS } from "@/components/cadence-labels";
 import { toLocalDate } from "@/components/transactions/days";
+import type { YearMonth } from "@/components/reports/format";
 import type { SectionLoad } from "./load";
 import { Bone, ListCard, ListSkeletonRows, ROW, Section, SectionBody, SectionEmpty } from "./parts";
 import {
@@ -34,10 +35,13 @@ function When({ row }: { row: UpcomingRow }): React.JSX.Element {
   switch (row.when.kind) {
     case "late":
       return (
-        <span className="text-attention-text inline-flex items-center gap-1 font-medium">
-          <ClockIcon weight="fill" className="size-3.5" />
-          {LATE_LABEL}
-        </span>
+        <>
+          {dateLabel(row.when.date)} ·{" "}
+          <span className="text-attention-text inline-flex items-center gap-1 font-medium">
+            <ClockIcon weight="fill" className="size-3.5" />
+            {LATE_LABEL}
+          </span>
+        </>
       );
     case "awaiting-category":
       return <>ירד, ממתין לקטגוריה</>;
@@ -58,10 +62,12 @@ function When({ row }: { row: UpcomingRow }): React.JSX.Element {
 export function UpcomingSection({
   load,
   today,
+  month,
 }: {
   load: SectionLoad<UpcomingForecast>;
   /** The home calendar day on the screen's clock. */
   today: string;
+  month: YearMonth;
 }) {
   return (
     <Section
@@ -83,7 +89,7 @@ export function UpcomingSection({
           </ListCard>
         }
       >
-        {(data) => <UpcomingList forecast={data} today={today} />}
+        {(data) => <UpcomingList forecast={data} today={today} month={month} />}
       </SectionBody>
     </Section>
   );
@@ -124,8 +130,16 @@ function ChargeRow({ row }: { row: UpcomingRow }) {
   );
 }
 
-function UpcomingList({ forecast, today }: { forecast: UpcomingForecast; today: string }) {
-  const { groups, hidden } = upcomingGroups(forecast, today);
+function UpcomingList({
+  forecast,
+  today,
+  month,
+}: {
+  forecast: UpcomingForecast;
+  today: string;
+  month: YearMonth;
+}) {
+  const { groups, hidden } = upcomingGroups(forecast, today, month);
   if (groups.length === 0) {
     return (
       <SectionEmpty
