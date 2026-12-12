@@ -16,6 +16,9 @@ function tx(overrides: Partial<ReconciliationTransaction> = {}): ReconciliationT
     description: "ביט",
     categoryId: null,
     reconciliationGroupId: null,
+    status: "completed",
+    installmentNumber: null,
+    installmentTotal: null,
     ...overrides,
   };
 }

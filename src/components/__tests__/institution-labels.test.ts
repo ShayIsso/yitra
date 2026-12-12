@@ -63,6 +63,7 @@ describe("ReconciliationInbox institution labels", () => {
     return {
       id,
       bankType: UNREGISTERED_ID,
+      accountNumber: "1111",
       credentialDisplayName: "Synthetic account",
       date: "2026-01-15",
       description: "Synthetic transfer",
@@ -70,6 +71,7 @@ describe("ReconciliationInbox institution labels", () => {
       categoryName: null,
       categorySource: null,
       reconciliationRole: "transfer_pair" as const,
+      reissuedCardKept: null,
     };
   }
 

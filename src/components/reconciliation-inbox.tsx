@@ -25,8 +25,10 @@ import {
   confidenceText,
   directionText,
   isBulkApprovable,
+  maskedAccount,
   OWN_ACCOUNT_TRANSFER_CONSEQUENCE,
   reconciliationGroupView,
+  reissuedCardConsequence,
   suspectedTransferConsequence,
   type PendingGroup,
   type PendingMember,
@@ -74,6 +76,7 @@ function KindIcon({ view }: { view: ReconciliationGroupView }) {
   const className = "size-5";
   switch (view.kind) {
     case "settlement":
+    case "reissued-card":
       return <CreditCardIcon weight="duotone" className={className} />;
     case "transfer":
       return <ArrowsLeftRightIcon weight="duotone" className={className} />;
@@ -135,9 +138,32 @@ function GroupSummary({ view }: { view: ReconciliationGroupView }) {
           {` ב${bankLabel(view.row.bankType)}`}
         </p>
       );
+    case "reissued-card":
+      return (
+        <p className="text-muted-foreground text-body">
+          <Figure amount={view.kept.chargedAmount} />
+          {` פעמיים ב${bankLabel(view.kept.bankType)}`}
+          <span className="tabular-nums">{` · ${formatDate(view.kept.date)}`}</span>
+        </p>
+      );
     case "group":
       return <p className="text-muted-foreground text-body">{view.count} תנועות בקבוצה</p>;
   }
+}
+
+/** Which card a re-issued card pair's row is on, and what approving does to it. */
+function ReissuedCardMarks({ member }: { member: PendingMember }) {
+  if (member.reissuedCardKept === null) return null;
+  return (
+    <>
+      <span dir="ltr" className="tabular-nums">
+        {maskedAccount(member.accountNumber)}
+      </span>
+      <Badge variant="outline" className="text-muted-foreground font-normal">
+        {member.reissuedCardKept ? "נשאר" : "כפילות"}
+      </Badge>
+    </>
+  );
 }
 
 function MemberRow({ member }: { member: PendingMember }) {
@@ -148,6 +174,7 @@ function MemberRow({ member }: { member: PendingMember }) {
         <div className="text-muted-foreground text-caption flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="tabular-nums">{formatDate(member.date)}</span>
           <BankBadge bankType={member.bankType} />
+          <ReissuedCardMarks member={member} />
           {member.categoryName && (
             <Badge variant="outline" className="text-muted-foreground font-normal">
               {member.categoryName}
@@ -229,6 +256,12 @@ function GroupCard({
         {view.kind === "suspected-transfer" && (
           <p className="text-muted-foreground text-body mx-4 mb-3 text-pretty">
             {suspectedTransferConsequence(view.row)}
+          </p>
+        )}
+
+        {view.kind === "reissued-card" && (
+          <p className="text-muted-foreground text-body mx-4 mb-3 text-pretty">
+            {reissuedCardConsequence(view)}
           </p>
         )}
 

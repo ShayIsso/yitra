@@ -16,6 +16,7 @@ function member(
   return {
     id,
     bankType: "synthetic-bank",
+    accountNumber: "1111",
     credentialDisplayName: "Synthetic account",
     date: "2026-03-10",
     description: "Synthetic row",
@@ -23,6 +24,7 @@ function member(
     categoryName: null,
     categorySource: null,
     reconciliationRole: role,
+    reissuedCardKept: null,
   };
 }
 

@@ -5,6 +5,8 @@ import {
   applyP2Mirror,
   detectP3InterAccount,
   applyP3InterAccount,
+  detectReissuedCardPair,
+  applyReissuedCardPair,
   type ReconciliationStore,
 } from "@/lib/reconciliation";
 import type { AiStepDeps, AiStepEvent } from "./ai-step";
@@ -32,8 +34,9 @@ export interface PostImportDeps {
 }
 
 /**
- * The post-import pipeline: reconciliation P1–P3, then recurring detection, then
- * the AI categorization step, then `sync_complete`. Extracted from `syncAllBanks`
+ * The post-import pipeline: reconciliation (re-issued card pairs, then P1–P3),
+ * then recurring detection, then the AI categorization step, then
+ * `sync_complete`. Extracted from `syncAllBanks`
  * so the ordering and the failure isolation are exercisable through store fakes.
  *
  * Recurring detection and the AI step are each wrapped so a failure in either is
@@ -42,6 +45,15 @@ export interface PostImportDeps {
  */
 export async function* runPostImportPipeline(deps: PostImportDeps): AsyncGenerator<PostSyncEvent> {
   const store = deps.reconciliationStore;
+
+  // Re-issued card pairs first: P1 claims every card row in a settlement
+  // cycle, and a pair inside a settlement group would never surface. Taking
+  // both rows out of P1's sum errs by one installment, as including both did.
+  const reissued = detectReissuedCardPair(
+    await store.getRecentTransactions(90),
+    await store.getRejectedPairs(),
+  );
+  const reissuedResult = await applyReissuedCardPair(reissued, store);
 
   // P1: credit-card settlement lump detection
   const recentTxns = await store.getRecentTransactions(90);
@@ -61,7 +73,7 @@ export async function* runPostImportPipeline(deps: PostImportDeps): AsyncGenerat
   yield {
     type: "reconciliation_summary",
     autoApplied: p1Result.autoApplied + p2Result.autoApplied + p3Result.autoApplied,
-    queued: p1Result.queued + p2Result.queued + p3Result.queued,
+    queued: reissuedResult.queued + p1Result.queued + p2Result.queued + p3Result.queued,
   };
 
   // Recurring detection runs after reconciliation so category-flipped

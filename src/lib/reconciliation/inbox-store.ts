@@ -11,13 +11,14 @@ import {
   bankCredentials,
   categoryRules,
 } from "@/db/schema";
-import { and, eq, isNull, inArray, notInArray, or, asc } from "drizzle-orm";
+import { and, eq, isNull, inArray, notInArray, or, asc, sql } from "drizzle-orm";
 import { supersedeOpenSuggestions } from "@/lib/ai-categorization";
 import type { CategorySource } from "@/lib/merchant-memory";
 import type { InboxStore, InboxTransaction, ReleaseIntent, TransferFlip } from "./inbox-ops";
 import type { RejectedPair } from "./rejected-pairs";
 import { RECONCILIATION_CATEGORY_NAMES } from "./category-names";
 import { recordRejections } from "./rejection-writes";
+import { keptReissuedCardSide, type ReissuedCardSide } from "./reissued-card";
 import type { CategoryRule } from "@/lib/categories/rules";
 
 // ── Row shape returned by the inbox query ───────────────────────────────────
@@ -35,11 +36,56 @@ export type InboxRow = {
   categoryName: string | null;
   categorySource: CategorySource | null;
   reconciliationGroupId: string;
-  reconciliationRole: "settlement_lump" | "settlement_detail" | "transfer_pair";
+  reconciliationRole: ReconciliationRole;
   reconciliationConfidence: number;
   reconciliationConfirmedAt: Date | null;
   createdAt: Date;
+  /** Of a re-issued card pair, whether this row stays on approval; null for any other role. */
+  reissuedCardKept: boolean | null;
 };
+
+type ReconciliationRole = NonNullable<InboxTransaction["reconciliationRole"]>;
+
+/**
+ * Per row, what `keptReissuedCardSide` reads: whether its account holds a
+ * later installment of the same plan, and when the account's activity begins.
+ */
+async function readReissuedCardSides(txnIds: string[]): Promise<ReissuedCardSide[]> {
+  if (txnIds.length === 0) return [];
+  return db
+    .select({
+      id: transactions.id,
+      bankAccountId: transactions.bankAccountId,
+      laterInstallment: sql<boolean>`exists (
+        select 1 from ${transactions} later
+        where later.bank_account_id = ${transactions.bankAccountId}
+          and later.description = ${transactions.description}
+          and later.installment_total = ${transactions.installmentTotal}
+          and later.installment_number > ${transactions.installmentNumber}
+      )`,
+      accountEarliest: sql<string>`(
+        select min(earliest.date)::text from ${transactions} earliest
+        where earliest.bank_account_id = ${transactions.bankAccountId}
+      )`,
+    })
+    .from(transactions)
+    .where(inArray(transactions.id, txnIds));
+}
+
+async function reissuedCardKeptIds(rows: { id: string; groupId: string }[]): Promise<Set<string>> {
+  const sides = await readReissuedCardSides(rows.map((r) => r.id));
+  const groupOf = new Map(rows.map((r) => [r.id, r.groupId]));
+  const byGroup = new Map<string, ReissuedCardSide[]>();
+  for (const side of sides) {
+    const groupId = groupOf.get(side.id)!;
+    byGroup.set(groupId, [...(byGroup.get(groupId) ?? []), side]);
+  }
+  const kept = new Set<string>();
+  for (const pair of byGroup.values()) {
+    if (pair.length === 2) kept.add(keptReissuedCardSide(pair[0], pair[1]).id);
+  }
+  return kept;
+}
 
 // ── Pending inbox query ──────────────────────────────────────────────────────
 
@@ -76,29 +122,34 @@ export async function getPendingInboxRows(): Promise<InboxRow[]> {
     // Only rows that belong to a reconciliation group
     .then((rows) => rows.filter((r) => r.reconciliationGroupId !== null));
 
-  return rows
-    .filter((r) => r.reconciliationGroupId && r.reconciliationRole && r.reconciliationConfidence)
-    .map((r) => ({
-      id: r.id,
-      bankAccountId: r.bankAccountId,
-      bankType: r.bankType,
-      accountNumber: r.accountNumber,
-      credentialDisplayName: r.credentialDisplayName,
-      date: r.date,
-      description: r.description,
-      chargedAmount: Number(r.chargedAmount),
-      categoryId: r.categoryId,
-      categoryName: r.categoryName ?? null,
-      categorySource: r.categorySource,
-      reconciliationGroupId: r.reconciliationGroupId!,
-      reconciliationRole: r.reconciliationRole as
-        | "settlement_lump"
-        | "settlement_detail"
-        | "transfer_pair",
-      reconciliationConfidence: Number(r.reconciliationConfidence),
-      reconciliationConfirmedAt: r.reconciliationConfirmedAt,
-      createdAt: r.createdAt,
-    }));
+  const pending = rows.filter(
+    (r) => r.reconciliationGroupId && r.reconciliationRole && r.reconciliationConfidence,
+  );
+  const kept = await reissuedCardKeptIds(
+    pending
+      .filter((r) => r.reconciliationRole === "reissued_card_pair")
+      .map((r) => ({ id: r.id, groupId: r.reconciliationGroupId! })),
+  );
+
+  return pending.map((r) => ({
+    id: r.id,
+    bankAccountId: r.bankAccountId,
+    bankType: r.bankType,
+    accountNumber: r.accountNumber,
+    credentialDisplayName: r.credentialDisplayName,
+    date: r.date,
+    description: r.description,
+    chargedAmount: Number(r.chargedAmount),
+    categoryId: r.categoryId,
+    categoryName: r.categoryName ?? null,
+    categorySource: r.categorySource,
+    reconciliationGroupId: r.reconciliationGroupId!,
+    reconciliationRole: r.reconciliationRole!,
+    reconciliationConfidence: Number(r.reconciliationConfidence),
+    reconciliationConfirmedAt: r.reconciliationConfirmedAt,
+    createdAt: r.createdAt,
+    reissuedCardKept: r.reconciliationRole === "reissued_card_pair" ? kept.has(r.id) : null,
+  }));
 }
 
 /**
@@ -300,6 +351,8 @@ export const drizzleInboxStore: InboxStore = {
       .limit(1);
     return rows[0]?.id ?? null;
   },
+
+  getReissuedCardSides: readReissuedCardSides,
 
   async getRulesOrderedByPriority(): Promise<CategoryRule[]> {
     // Lower priority number = higher priority (verified by reading categorize() in rules.ts:

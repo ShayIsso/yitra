@@ -14,21 +14,29 @@ type Row = ReconciliationTransaction & {
 export type WorldRow = Pick<
   ReconciliationTransaction,
   "id" | "bankAccountId" | "bankType" | "date" | "chargedAmount" | "description"
->;
+> &
+  Partial<Pick<ReconciliationTransaction, "status" | "installmentNumber" | "installmentTotal">>;
 
-/**
- * An in-memory database shared by the reconciliation and inbox stores, so a
- * test can drive the real sequence: detect, reject in the inbox, detect again.
- */
-export function createWorld(seed: WorldRow[], options: { transferCategory?: boolean } = {}) {
-  const rows: Row[] = seed.map((r) => ({
+function stored(r: WorldRow): Row {
+  return {
+    status: "completed",
+    installmentNumber: null,
+    installmentTotal: null,
     ...r,
     categoryId: null,
     reconciliationGroupId: null,
     role: null,
     confidence: null,
     confirmedAt: null,
-  }));
+  };
+}
+
+/**
+ * An in-memory database shared by the reconciliation and inbox stores, so a
+ * test can drive the real sequence: detect, reject in the inbox, detect again.
+ */
+export function createWorld(seed: WorldRow[], options: { transferCategory?: boolean } = {}) {
+  const rows: Row[] = seed.map(stored);
   const rejections: RejectedPair[] = [];
 
   const byId = (id: string) => rows.find((r) => r.id === id)!;
@@ -57,6 +65,9 @@ export function createWorld(seed: WorldRow[], options: { transferCategory?: bool
         description: r.description,
         categoryId: r.categoryId,
         reconciliationGroupId: r.reconciliationGroupId,
+        status: r.status,
+        installmentNumber: r.installmentNumber,
+        installmentTotal: r.installmentTotal,
       }));
     },
     async getRejectedPairs() {
@@ -90,6 +101,9 @@ export function createWorld(seed: WorldRow[], options: { transferCategory?: bool
     },
     async queueInterAccount(a) {
       assign(a.groupId, [a.outgoingSideId, a.incomingSideId], () => "transfer_pair", a.confidence);
+    },
+    async queueReissuedCardPair(a) {
+      assign(a.groupId, a.txnIds, () => "reissued_card_pair", a.confidence);
     },
   };
 
@@ -148,18 +162,28 @@ export function createWorld(seed: WorldRow[], options: { transferCategory?: bool
     async getRulesOrderedByPriority() {
       return [];
     },
+    async getReissuedCardSides(txnIds) {
+      return txnIds.map((id) => {
+        const r = byId(id);
+        const account = rows.filter((o) => o.bankAccountId === r.bankAccountId);
+        return {
+          id,
+          bankAccountId: r.bankAccountId,
+          laterInstallment: account.some(
+            (o) =>
+              o.description === r.description &&
+              o.installmentTotal === r.installmentTotal &&
+              (o.installmentNumber ?? 0) > (r.installmentNumber ?? 0),
+          ),
+          accountEarliest: account.map((o) => o.date).sort()[0],
+        };
+      });
+    },
   };
 
   return {
     addRow(r: WorldRow) {
-      rows.push({
-        ...r,
-        categoryId: null,
-        reconciliationGroupId: null,
-        role: null,
-        confidence: null,
-        confirmedAt: null,
-      });
+      rows.push(stored(r));
     },
     queueSuspected(id: string) {
       assign(`suspect-${id}`, [id], () => "transfer_pair", 0.5);

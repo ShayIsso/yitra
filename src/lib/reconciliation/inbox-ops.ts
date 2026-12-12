@@ -10,6 +10,7 @@ import type { CategorySource } from "@/lib/merchant-memory";
 import { TRANSFER_CATEGORY_NAME } from "./category-names";
 import { isOwnAccountTransfer } from "./own-account-transfer";
 import { pairsToRecordOnReject, pairsToRecordOnUndo, type RejectedPair } from "./rejected-pairs";
+import { isReissuedCardPair, keptReissuedCardSide, type ReissuedCardSide } from "./reissued-card";
 
 export type InboxTransaction = {
   id: string;
@@ -21,7 +22,12 @@ export type InboxTransaction = {
   categoryId: string | null;
   categorySource: CategorySource | null;
   reconciliationGroupId: string | null;
-  reconciliationRole: "settlement_lump" | "settlement_detail" | "transfer_pair" | null;
+  reconciliationRole:
+    | "settlement_lump"
+    | "settlement_detail"
+    | "transfer_pair"
+    | "reissued_card_pair"
+    | null;
   reconciliationConfidence: number | null;
   reconciliationConfirmedAt: Date | null;
   createdAt: Date;
@@ -73,6 +79,8 @@ export type InboxStore = {
   setCategory(txnId: string, categoryId: string | null, intent: ReleaseIntent): Promise<void>;
   getCategoryIdByName(name: string): Promise<string | null>;
   getRulesOrderedByPriority(): Promise<CategoryRule[]>;
+  /** What `keptReissuedCardSide` reads for each of the rows, as the data stands now. */
+  getReissuedCardSides(txnIds: string[]): Promise<ReissuedCardSide[]>;
 };
 
 /**
@@ -153,11 +161,29 @@ function legsToFlip(
   return { legs: [bankSide], keepUserCategory: isSuspected };
 }
 
+/**
+ * A re-issued card pair is one charge on two card numbers, so, like a P2
+ * mirror, approving flips one row whatever its source: the row the kept side
+ * does not hold. Decided at approval, not when queued, so an installment that
+ * arrived since on one of the cards is seen.
+ */
+async function reissuedCardLegToFlip(
+  members: InboxTransaction[],
+  store: InboxStore,
+): Promise<{ legs: InboxTransaction[]; keepUserCategory: boolean } | null> {
+  const sides = await store.getReissuedCardSides(members.map((m) => m.id));
+  if (sides.length !== 2) return null;
+  const kept = keptReissuedCardSide(sides[0], sides[1]);
+  return { legs: members.filter((m) => m.id !== kept.id), keepUserCategory: false };
+}
+
 async function transferFlipsFor(
   members: InboxTransaction[],
   store: InboxStore,
 ): Promise<TransferFlip[]> {
-  const plan = legsToFlip(members);
+  const plan = isReissuedCardPair(members)
+    ? await reissuedCardLegToFlip(members, store)
+    : legsToFlip(members);
   if (!plan) return [];
   const categoryId = await store.getCategoryIdByName(TRANSFER_CATEGORY_NAME);
   if (!categoryId) return [];
@@ -216,6 +242,10 @@ async function rejectMembers(
 ): Promise<void> {
   // The rejected pairs are recorded with the clear, so no sync can re-propose them.
   await store.clearGroup([groupId], pairsToRecordOnReject(members));
+  // A queued re-issued card pair holds the categories its rows were imported
+  // with; a rule reset could leave an `ai`-categorized row uncategorized and so
+  // out of Total Expenses, when rejecting must keep both rows counting.
+  if (isReissuedCardPair(members)) return;
   for (const member of members) {
     await store.setCategory(member.id, categorize(member.description, rules), "reject");
   }
@@ -241,6 +271,20 @@ export async function rejectGroups(
   return {};
 }
 
+/**
+ * Which rows an undo resets. Of a re-issued card pair only the row approval
+ * flipped to an internal transfer: the kept row's category is the one it was
+ * imported with, and undo is a rejection, so both rows go on counting.
+ */
+async function releasesOnUndo(
+  group: InboxTransaction[],
+  store: InboxStore,
+): Promise<(member: InboxTransaction) => boolean> {
+  if (!isReissuedCardPair(group)) return () => true;
+  const transferCategoryId = await store.getCategoryIdByName(TRANSFER_CATEGORY_NAME);
+  return (member) => member.categoryId !== null && member.categoryId === transferCategoryId;
+}
+
 export async function undoTransaction(
   txnId: string,
   allGroupMembers: InboxTransaction[],
@@ -251,25 +295,21 @@ export async function undoTransaction(
   if (!txn.reconciliationGroupId) return { error: "העסקה אינה חלק מקבוצת התאמה" };
 
   const rules = await store.getRulesOrderedByPriority();
-
-  await store.clearRows(
-    [txnId],
-    pairsToRecordOnUndo(
-      txnId,
-      allGroupMembers.filter((m) => m.reconciliationGroupId === txn.reconciliationGroupId),
-    ),
+  const group = allGroupMembers.filter(
+    (m) => m.reconciliationGroupId === txn.reconciliationGroupId,
   );
-  await store.setCategory(txnId, categorize(txn.description, rules), "undo");
+  const release = await releasesOnUndo(group, store);
 
-  const remaining = allGroupMembers.filter(
-    (m) => m.id !== txnId && m.reconciliationGroupId === txn.reconciliationGroupId,
-  );
+  await store.clearRows([txnId], pairsToRecordOnUndo(txnId, group));
+  if (release(txn)) await store.setCategory(txnId, categorize(txn.description, rules), "undo");
+
+  const remaining = group.filter((m) => m.id !== txnId);
 
   if (remaining.length <= 1) {
     // Group has become a singleton (or is empty) — clear the remaining member too
     for (const rem of remaining) {
       await store.clearRows([rem.id]);
-      await store.setCategory(rem.id, categorize(rem.description, rules), "undo");
+      if (release(rem)) await store.setCategory(rem.id, categorize(rem.description, rules), "undo");
     }
   }
 

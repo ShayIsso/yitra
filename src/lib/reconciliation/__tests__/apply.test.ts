@@ -14,6 +14,7 @@ function makeStore(overrides: Partial<ReconciliationStore> = {}): Reconciliation
     queueMirror: vi.fn().mockResolvedValue(undefined),
     applyAutoInterAccount: vi.fn().mockResolvedValue(undefined),
     queueInterAccount: vi.fn().mockResolvedValue(undefined),
+    queueReissuedCardPair: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -32,6 +33,9 @@ function makeCandidate(
       description: "חיוב ויזה",
       categoryId: null,
       reconciliationGroupId: null,
+      status: "completed",
+      installmentNumber: null,
+      installmentTotal: null,
     },
     cardDetails: [
       {
@@ -43,6 +47,9 @@ function makeCandidate(
         description: "קפה",
         categoryId: "cat-expense",
         reconciliationGroupId: null,
+        status: "completed",
+        installmentNumber: null,
+        installmentTotal: null,
       },
       {
         id: "card-2",
@@ -53,6 +60,9 @@ function makeCandidate(
         description: "מסעדה",
         categoryId: "cat-food",
         reconciliationGroupId: null,
+        status: "completed",
+        installmentNumber: null,
+        installmentTotal: null,
       },
     ],
     confidence,

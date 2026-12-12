@@ -22,6 +22,7 @@ function suspected(groupId: string, chargedAmount: number): PendingGroup {
   const row: PendingMember = {
     id: `tx-${groupId}`,
     bankType: "discount",
+    accountNumber: "1111",
     credentialDisplayName: "Synthetic account",
     date: "2026-03-10",
     description: chargedAmount > 0 ? 'העברה מחברה לדוגמה בע"מ' : "העברה לחשבון שלי",
@@ -29,6 +30,7 @@ function suspected(groupId: string, chargedAmount: number): PendingGroup {
     categoryName: null,
     categorySource: null,
     reconciliationRole: "transfer_pair",
+    reissuedCardKept: null,
   };
   return { groupId, confidence: 0.5, members: [row] };
 }
