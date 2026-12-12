@@ -541,6 +541,17 @@ describe("recurring still due this month, across the home surfaces", () => {
       expect(page).toEqual(home);
     });
 
+    it("on 14 December the recap counts the series among the live ones, on its listed day inside the horizon", async () => {
+      world = listedAheadOnDecember14;
+      vi.setSystemTime(world.now);
+      const { insights } = (await (
+        await getInsights(new Request("http://localhost:3000/api/insights?year=2026&month=12"))
+      ).json()) as { insights: Insight[] };
+      expect(insights.find((i) => i.kind === "recap")).toMatchObject({
+        recurring: { count: 1, monthlyTotal: 64 },
+      });
+    });
+
     it("with next month's charge listed too, both surfaces name this month's", async () => {
       const { home, page } = await dates(WORLDS.listedAhead);
       expect(home).toEqual([["series-Invented Gym", "2026-06-20"]]);
