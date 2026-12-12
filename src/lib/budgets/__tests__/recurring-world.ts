@@ -328,6 +328,39 @@ export const refundAcrossMonthBoundary: RecurringWorld = {
   ],
 };
 
+/**
+ * #412's accepted consequence, the shortest chain that reaches a month reader
+ * holding the month before: five refunds, each of its own merchant's purchase
+ * seven days earlier, the first purchase on Oct 31. A reader starting on Nov 1
+ * pairs the first refund with the next purchase, each later refund with the
+ * one after, and the last with the series' charge on Dec 1.
+ */
+export const refundChainPastTheMonthBefore: RecurringWorld = (() => {
+  const chain = [
+    ["Invented Pharmacy", "2026-10-31", "2026-11-07"],
+    ["Invented Garage", "2026-11-07", "2026-11-14"],
+    ["Invented Bakery", "2026-11-14", "2026-11-21"],
+    ["Invented Bookshop", "2026-11-21", "2026-11-28"],
+    ["Invented Florist", "2026-11-28", "2026-12-05"],
+  ] as const;
+  return {
+    month: { year: 2026, month: 12 },
+    today: "2026-12-06",
+    now: new Date("2026-12-06T09:00:00Z"),
+    patterns: [series("Invented Stream")],
+    rows: [
+      debit("Invented Stream", "2026-09-01", 40, SHARED_CATEGORY),
+      debit("Invented Stream", "2026-10-01", 40, SHARED_CATEGORY),
+      debit("Invented Stream", "2026-11-01", 40, SHARED_CATEGORY),
+      debit("Invented Stream", "2026-12-01", 40, SHARED_CATEGORY),
+      ...chain.flatMap(([merchant, bought, refunded]) => [
+        debit(merchant, bought, 40, SHARED_CATEGORY),
+        { ...debit(merchant, refunded, -40, SHARED_CATEGORY), id: `${merchant} refund` },
+      ]),
+    ],
+  };
+})();
+
 /** Rolling averages that don't end at the agora, so every surface must share one rounding. */
 export const unevenAmounts: RecurringWorld = june(
   "2026-06-15",

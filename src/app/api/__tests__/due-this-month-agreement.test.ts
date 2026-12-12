@@ -24,6 +24,7 @@ import {
   octoberSyncedWithoutSeptember,
   refundAcrossMonthBoundary,
   refundBesideSeriesCharge,
+  refundChainPastTheMonthBefore,
   series,
   successfulSyncStoreOf,
   type RecurringWorld,
@@ -463,6 +464,23 @@ describe("recurring still due this month, across the home surfaces", () => {
         });
       },
     );
+
+    it("accepted consequence: a chain of five refunds reaching back past the month before still reverses the series' charge in the hero and the biggest-expense read alone", async () => {
+      const w = refundChainPastTheMonthBefore;
+      const chargeId = "Invented Stream@2026-12-01";
+      expect(reversedAsOf(evidenceOf(w.rows), w.today).has(chargeId)).toBe(false);
+
+      const { outlook, insight, thisMonth } = await surfaces(w);
+      expect(insight.ids).toEqual([]);
+      expect(thisMonth.ids).toEqual([]);
+      expect(outlook.ids).toEqual(["series-Invented Stream"]);
+
+      const query = `?year=${w.month.year}&month=${w.month.month}`;
+      const { insights } = (await (
+        await getInsights(new Request(`http://localhost:3000/api/insights${query}`))
+      ).json()) as { insights: Insight[] };
+      expect(insights.find((i) => i.kind === "biggest-expense")).toBeUndefined();
+    });
   });
 
   it("lists an arrived charge's next cycle only under בהמשך, in no this-month figure", async () => {
