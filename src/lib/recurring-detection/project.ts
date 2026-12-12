@@ -219,6 +219,10 @@ function silenceEnd(today: Date, syncDay: SyncDay | null): Date | null {
  * a credit already in the data has reversed its debit whatever day the data
  * reaches, but days after the sync are unknown, not silent.
  *
+ * `reversedView` is a prebuilt `reversedAsOf` set, for a caller whose
+ * `recentTxns` is a cut of the evidence but whose reversals must be read over
+ * all of it (#413). Absent, it is built over `recentTxns`.
+ *
  * Comparison uses UTC integer day-floor arithmetic, mirroring the `datesWithin`
  * semantics in src/lib/transaction-matching/dates.ts. So `today` should be the
  * `home calendar day` at UTC midnight (`israelDayAtUtcMidnight`): a raw instant
@@ -229,10 +233,11 @@ export function projectSeries(
   recentTxns: readonly DetectionTransaction[],
   today: Date,
   syncDay: SyncDay | null,
+  reversedView?: ReadonlySet<string>,
 ): SeriesProjection[] {
   const end = silenceEnd(today, syncDay);
   const index = indexChargesByMerchant(recentTxns);
-  const reversed = reversedAsOf(recentTxns, today.toISOString().slice(0, 10));
+  const reversed = reversedView ?? reversedAsOf(recentTxns, today.toISOString().slice(0, 10));
 
   return patterns.map((pattern) => {
     const observed = seriesCharges(pattern.merchant, index, reversed).charges;
