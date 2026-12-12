@@ -59,7 +59,7 @@ export const HomeSections = React.memo(function HomeSections({
    * unknown; unsynced, the budgets show no pace and the merchants no list.
    */
   syncFact: MonthSyncFact;
-  /** The clock reading of the outlook's answer: data older than it is held (`sectionFact`) or, failed, errors (`failedBehind`). */
+  /** The load-clock stamp of the outlook's answer (see `sectionFact`). */
   outlookDataAt: number | undefined;
   /** Last run per current institution; [] when that read failed (unknown, not "none"). */
   lastSyncRuns: SyncRunSummary[];

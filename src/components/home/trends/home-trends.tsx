@@ -26,10 +26,9 @@ async function readTrends(month: HomeMonth, signal: AbortSignal): Promise<HomeTr
  * `/api/home-trends` read. It loads as soon as it mounts but draws nothing
  * until `visible`, like the sections after it. A refetch of the same month
  * (`refreshKey`: a sync settled, a target saved) keeps the figures on screen
- * until the outlook answers; data older than that answer waits as the skeleton
- * for its own read (`sectionFact`), or shows the error and retry if that read
- * failed. A month change shows the skeleton. Memoized: the home screen re-renders on
- * every clock tick and sync-stream frame.
+ * until the outlook answers, then waits as the skeleton for its own read
+ * (`sectionFact`); a month change shows the skeleton. Memoized: the home
+ * screen re-renders on every clock tick and sync-stream frame.
  */
 export const HomeTrends = React.memo(function HomeTrends({
   month,
@@ -50,7 +49,7 @@ export const HomeTrends = React.memo(function HomeTrends({
    * figures, and the categories no list.
    */
   syncFact: MonthSyncFact;
-  /** The clock reading of the outlook's answer: data older than it is held (`sectionFact`) or, failed, errors. */
+  /** The load-clock stamp of the outlook's answer (see `sectionFact`). */
   outlookDataAt: number | undefined;
   onSelect: (month: HomeMonth) => void;
 }) {
@@ -59,7 +58,6 @@ export const HomeTrends = React.memo(function HomeTrends({
     // A microtask later, so the hero's outlook request goes out first.
     Promise.resolve().then(() => readTrends(month, signal)),
   );
-  // Data behind the outlook answer whose re-read failed is not drawn under the new sync fact.
   const data =
     load.current && !(load.failed && behindOutlook(outlookDataAt, load)) ? load.data : null;
   const failed = data === null && load.failed;
