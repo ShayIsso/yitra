@@ -29,12 +29,14 @@ export { assessSeries } from "./assess";
 export type { SeriesAssessment } from "./assess";
 export {
   projectSeries,
+  projectSeriesFrom,
   projectUpcomingCharges,
   DEFAULT_HORIZON_DAYS,
   indexChargesByMerchant,
   reversalCreditsAsOf,
   reversedAsOf,
   seriesCharges,
+  seriesView,
 } from "./project";
 export type {
   ChargeEvidence,

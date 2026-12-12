@@ -95,8 +95,8 @@ export function toSubscriptionRow(
       // post after the sync ran.
       liveness = { kind: "unsynced", projectedDate, syncDay: syncDay?.israelDay ?? null };
     } else {
-      // A projection before today means nothing is listed ahead (#416), so the
-      // latest charge is already on or before today.
+      // A projection before today means no series charge is listed ahead
+      // (#416), so the latest charge is already on or before today.
       const lastChargeDate = isoDate(evidence.lastObservedChargeDate);
       liveness = { kind: "passed", projectedDate, lastChargeDate };
     }
