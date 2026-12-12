@@ -6,6 +6,7 @@ import {
   type OutlookRecurringCharge,
   type OutlookRow,
 } from "@/lib/budgets";
+import { outlookInput } from "./recurring-world";
 
 /**
  * A data day older than other rows already imported: banks sync one at a time,
@@ -13,7 +14,7 @@ import {
  * names invented. June 2026, usual month 4,200 → 140 a day of history.
  */
 function input(over: Partial<MonthOutlookInput> = {}): MonthOutlookInput {
-  return {
+  return outlookInput({
     month: { year: 2026, month: 6 },
     today: "2026-06-15",
     now: new Date("2026-06-15T09:00:00Z"),
@@ -31,7 +32,7 @@ function input(over: Partial<MonthOutlookInput> = {}): MonthOutlookInput {
     credentialCount: 2,
     sync: { running: false, banksDone: 0 },
     ...over,
-  };
+  });
 }
 
 let nextId = 0;

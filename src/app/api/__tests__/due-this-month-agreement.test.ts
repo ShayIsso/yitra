@@ -498,9 +498,9 @@ describe("recurring still due this month, across the home surfaces", () => {
       });
     });
 
-    it("accepted consequence: a chain of five refunds reaching back past the month before still reverses the series' charge in the biggest-expense read alone", async () => {
+    it("holds the series' charge as happened on every surface when a chain of refunds reaches back past the month before", async () => {
       const w = refundChainPastTheMonthBefore;
-      const chargeId = "Invented Stream@2026-12-01";
+      const chargeId = "Invented Stream@2026-04-04";
       expect(reversedAsOf(evidenceOf(w.rows), w.today).has(chargeId)).toBe(false);
 
       const { outlook, insight, thisMonth, later } = await surfaces(w);
@@ -508,8 +508,12 @@ describe("recurring still due this month, across the home surfaces", () => {
         expect(figure).toEqual({ ids: [], count: 0, total: 0, late: [] });
       }
       expect(later).toEqual(["series-Invented Stream"]);
+      expect(await subscriptionsPage(w)).toMatchObject({ missed: [], dormant: [] });
 
-      expect(await biggestExpenseCard(w)).toBeUndefined();
+      expect(await biggestExpenseCard(w)).toMatchObject({ transactionId: chargeId });
+      expect(await recapCard(w, "2026-05-06")).toMatchObject({
+        mostExpensiveDay: { date: "2026-04-04", amount: 40 },
+      });
     });
   });
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { monthOutlook, type MonthOutlookInput, type OutlookRow } from "@/lib/budgets";
+import { outlookInput } from "./recurring-world";
 
 const NOW = new Date("2026-06-15T09:00:00Z");
 const TARGET = 5000;
@@ -11,7 +12,7 @@ const TARGET = 5000;
  */
 function input(over: Partial<MonthOutlookInput> = {}): MonthOutlookInput {
   const today = over.today ?? "2026-06-15";
-  return {
+  return outlookInput({
     month: { year: 2026, month: 6 },
     today,
     now: NOW,
@@ -29,7 +30,7 @@ function input(over: Partial<MonthOutlookInput> = {}): MonthOutlookInput {
     credentialCount: 2,
     sync: { running: false, banksDone: 0 },
     ...over,
-  };
+  });
 }
 
 let nextId = 0;

@@ -5,7 +5,7 @@
  * suite read the same fixtures. All names and figures are invented.
  */
 import type { RecurringDueInput, SuccessfulSyncStore } from "@/lib/budgets";
-import type { OutlookRow, YearMonth } from "@/lib/budgets";
+import type { MonthOutlookInput, OutlookRow, YearMonth } from "@/lib/budgets";
 import { syncDayOf, type SyncDay } from "@/lib/calendar";
 import type {
   Cadence,
@@ -96,6 +96,14 @@ export function debit(
     reconciliationRole: null,
     ...over,
   };
+}
+
+/** A month outlook's input, its recurring evidence read off its rows unless it brings its own. */
+export function outlookInput(
+  input: Omit<MonthOutlookInput, "reversalEvidence"> &
+    Partial<Pick<MonthOutlookInput, "reversalEvidence">>,
+): MonthOutlookInput {
+  return { ...input, reversalEvidence: input.reversalEvidence ?? evidenceOf(input.rows) };
 }
 
 /**
@@ -359,31 +367,31 @@ export const settlementLumpBesideAnotherCharge: RecurringWorld = {
 };
 
 /**
- * #412's accepted consequence, the shortest chain that reaches a month reader
- * holding the month before (the biggest-expense insight): five refunds, each
- * of its own merchant's purchase seven days earlier, the first purchase on
- * Oct 31. A reader starting on Nov 1 pairs the first refund with the next
- * purchase, each later refund with the one after, and the last with the
- * series' charge on Dec 1.
+ * #412: six refunds, each of its own merchant's purchase, the first purchase
+ * on Feb 28 and each refund on or after the next merchant's purchase. Read
+ * from Mar 1 without the Feb 28 purchase, the first refund takes the next
+ * purchase, each later one the one after, and the last the series' Apr 4
+ * charge; every reader pairs over the rows before the month too.
  */
 export const refundChainPastTheMonthBefore: RecurringWorld = (() => {
   const chain = [
-    ["Invented Pharmacy", "2026-10-31", "2026-11-07"],
-    ["Invented Garage", "2026-11-07", "2026-11-14"],
-    ["Invented Bakery", "2026-11-14", "2026-11-21"],
-    ["Invented Bookshop", "2026-11-21", "2026-11-28"],
-    ["Invented Florist", "2026-11-28", "2026-12-05"],
+    ["Invented Pharmacy", "2026-02-28", "2026-03-07"],
+    ["Invented Garage", "2026-03-06", "2026-03-09"],
+    ["Invented Bakery", "2026-03-09", "2026-03-16"],
+    ["Invented Bookshop", "2026-03-16", "2026-03-23"],
+    ["Invented Florist", "2026-03-23", "2026-03-30"],
+    ["Invented Tailor", "2026-03-30", "2026-04-04"],
   ] as const;
   return {
-    month: { year: 2026, month: 12 },
-    today: "2026-12-06",
-    now: new Date("2026-12-06T09:00:00Z"),
+    month: { year: 2026, month: 4 },
+    today: "2026-04-05",
+    now: new Date("2026-04-05T09:00:00Z"),
     patterns: [series("Invented Stream")],
     rows: [
-      debit("Invented Stream", "2026-09-01", 40, SHARED_CATEGORY),
-      debit("Invented Stream", "2026-10-01", 40, SHARED_CATEGORY),
-      debit("Invented Stream", "2026-11-01", 40, SHARED_CATEGORY),
-      debit("Invented Stream", "2026-12-01", 40, SHARED_CATEGORY),
+      debit("Invented Stream", "2026-01-04", 40, SHARED_CATEGORY),
+      debit("Invented Stream", "2026-02-04", 40, SHARED_CATEGORY),
+      debit("Invented Stream", "2026-03-04", 40, SHARED_CATEGORY),
+      debit("Invented Stream", "2026-04-04", 40, SHARED_CATEGORY),
       ...chain.flatMap(([merchant, bought, refunded]) => [
         debit(merchant, bought, 40, SHARED_CATEGORY),
         { ...debit(merchant, refunded, -40, SHARED_CATEGORY), id: `${merchant} refund` },

@@ -12,7 +12,6 @@ import {
   excludeSettlementLumps,
   monthDateRange,
   outflowContribution,
-  reversedPostingIds,
   toAgorot,
 } from "@/lib/analytics";
 import {
@@ -90,10 +89,9 @@ const isoOf = (date: Date): string => date.toISOString().slice(0, 10);
  * today, and as of the data day for its projection.
  *
  * `reversed` is the reversal view as of the day judged. Both callers hand the
- * one view over the recurring evidence without flagged lumps
- * ({@link monthReversalsAsOf}), so the hero and the due list pair alike;
- * `rows` then only weigh what the arrived postings hold. Absent, `rows` pair
- * alone.
+ * one view over the recurring evidence ({@link monthReversalsAsOf}), so the
+ * hero and the due list pair alike; `rows` only weigh what the arrived
+ * postings hold.
  *
  * Late needs `oldestSyncDay` too: only data that covers a due date can say the
  * charge missed it (CONTEXT.md "recurring due this month", #400).
@@ -109,7 +107,7 @@ export function judgeRecurring(
   monthEnd: string,
   today: string,
   oldestSyncDay: string | null,
-  reversed: ReadonlySet<string> = reversedPostingIds(rows),
+  reversed: ReadonlySet<string>,
 ): { arrived: JudgedRecurringCharge[]; due: DueRecurringCharge[]; arrivedInSpent: number } {
   const outflowById = new Map(rows.map((r) => [r.id, outflowContribution(r.chargedAmount)]));
   let arrivedInSpent = 0;
@@ -290,13 +288,10 @@ function group(charges: RecurringListedCharge[]): RecurringGroup {
 /**
  * The reversal view the due rule and the month outlook judge arrivals on, as
  * of `day`: every evidence row pairs, before the month and after it (#413,
- * #412), but a flagged settlement lump dated by `monthEnd` does not, as the
- * month's counted rows never held one (CONTEXT.md "reversed posting"). Each
- * reversed posting's id, mapped to its credit's.
- *
- * A lump dated after the month still pairs: the rows after the month were
- * read without their flag before #412, and #412 changes nothing about lumps.
- * Whether any reader should pair a lump is open (#412's PR, "for the owner").
+ * #412), except a flagged settlement lump dated by `monthEnd`, which the
+ * month's counted rows never hold. A lump dated after the month pairs, as it
+ * did before #412 (CONTEXT.md "reversed posting"). Each reversed posting's id,
+ * mapped to its credit's.
  */
 export function monthReversalsAsOf(
   evidence: readonly DetectionTransaction[],

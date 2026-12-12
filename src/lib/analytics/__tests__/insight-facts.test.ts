@@ -45,8 +45,9 @@ function row(
   };
 }
 
+/** The sources, their recurring evidence every row they hold unless `overrides` brings its own. */
 function sourcesAsOf(overrides: Partial<InsightSources>): Omit<InsightSources, "syncDay"> {
-  return {
+  const base = {
     month: { year: 2026, month: 3 },
     today: "2026-03-15",
     rows: { month: [], previous: [], beforePrevious: [] },
@@ -59,6 +60,16 @@ function sourcesAsOf(overrides: Partial<InsightSources>): Omit<InsightSources, "
     recurringDue: { charges: [], total: 0 },
     expenseTarget: null,
     ...overrides,
+  };
+  const { month, previous, beforePrevious } = base.rows;
+  return {
+    ...base,
+    reversalEvidence: overrides.reversalEvidence ?? [
+      ...beforePrevious,
+      ...previous,
+      ...month,
+      ...base.reversalMarginRows,
+    ],
   };
 }
 
@@ -434,6 +445,37 @@ describe("buildInsightFacts", () => {
             [row("2026-02-27", -40, "car")],
           ),
         ).toMatchObject({ transactionId: charge.id, amount: 40 });
+      });
+
+      describe("over the recurring evidence before the month", () => {
+        const biggestWithEvidence = (
+          purchase: InsightTransactionRow,
+          charge: InsightTransactionRow,
+        ) =>
+          buildInsightFacts(
+            sources({
+              today: "2026-03-06",
+              rows: {
+                month: [charge, row("2026-03-04", 40, "car")],
+                previous: [],
+                beforePrevious: [],
+              },
+              reversalEvidence: [purchase],
+            }),
+          ).biggestExpense;
+
+        it("names the series' charge when only the evidence holds the refunded purchase", () => {
+          const charge = seriesCharge("2026-03-02");
+          expect(biggestWithEvidence(row("2026-02-27", -40, "car"), charge)).toMatchObject({
+            transactionId: charge.id,
+            amount: 40,
+          });
+        });
+
+        it("leaves a flagged settlement lump in the evidence out, so the refund takes the series' charge", () => {
+          const lump = row("2026-02-27", -40, "car", { reconciliationRole: "settlement_lump" });
+          expect(biggestWithEvidence(lump, seriesCharge("2026-03-02"))).toBeNull();
+        });
       });
     });
 

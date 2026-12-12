@@ -6,13 +6,13 @@ import {
   type OutlookRecurringCharge,
   type OutlookRow,
 } from "@/lib/budgets";
-import { evidenceOf } from "./recurring-world";
+import { evidenceOf, outlookInput } from "./recurring-world";
 
 /** All figures and names invented. Rent is a confirmed monthly series of ₪4,000. */
 const NOW = new Date("2026-06-20T09:00:00Z");
 
 function input(over: Partial<MonthOutlookInput> = {}): MonthOutlookInput {
-  return {
+  return outlookInput({
     month: { year: 2026, month: 6 },
     today: "2026-06-13",
     now: NOW,
@@ -30,7 +30,7 @@ function input(over: Partial<MonthOutlookInput> = {}): MonthOutlookInput {
     credentialCount: 1,
     sync: { running: false, banksDone: 0 },
     ...over,
-  };
+  });
 }
 
 function row(
@@ -253,7 +253,7 @@ describe("monthOutlook — a reversed posting is not an arrival", () => {
       },
     );
 
-    it("pairs over the month's counted rows alone without reversalEvidence, so the refund reverses the rent", () => {
+    it("pairs over the evidence it is given: without the purchase from the month before, the refund reverses the rent", () => {
       const outlook = active(
         monthOutlook(input({ ...syncedOn("2026-06-07"), rows: [rentEarly, refund], recurring })),
       );

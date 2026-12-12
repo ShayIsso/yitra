@@ -21,7 +21,6 @@ import {
   byDateThenId,
   computeMonthlySummary,
   outflowContribution,
-  reversalCredits,
   toAgorot,
 } from "@/lib/analytics";
 import { isMonthHistoryComplete } from "@/lib/analytics/history-coverage";
@@ -93,13 +92,8 @@ export type MonthOutlookInput = {
    * `transactions`). Reversals are judged on it as the due rule judges them
    * ({@link monthReversalsAsOf}), as of today and as of the data day, so the
    * hero and the due list pair alike (#412, #353). No figure reads it.
-   *
-   * The store always passes it. Only unit tests omit it, and then the month's
-   * counted rows pair alone, without the month before: the reading #412
-   * replaced. It stays optional because the outlook suites build their
-   * inputs in several local helpers, not one.
    */
-  reversalEvidence?: readonly DetectionTransaction[];
+  reversalEvidence: readonly DetectionTransaction[];
   recurring: OutlookRecurringCharge[];
   history: PriorMonthExpenses[];
   /**
@@ -340,18 +334,15 @@ type ReversalPairing = {
 
 /**
  * The due rule's own pairing over its evidence, so the hero and the due list
- * agree by construction (#353); without it, the month's counted rows alone.
+ * agree by construction (#353).
  */
 function reversalPairing(
-  evidence: readonly DetectionTransaction[] | undefined,
-  counted: readonly OutlookRow[],
+  evidence: readonly DetectionTransaction[],
   today: string,
   monthEnd: string,
 ): ReversalPairing {
-  const creditsAsOf = evidence
-    ? (day: string) => monthReversalsAsOf(evidence, day, monthEnd)
-    : (day: string) => reversalCredits(counted.filter((r) => r.date <= day));
-  const dateOf = new Map([...(evidence ?? []), ...counted].map((r) => [r.id, r.date]));
+  const creditsAsOf = (day: string) => monthReversalsAsOf(evidence, day, monthEnd);
+  const dateOf = new Map(evidence.map((r) => [r.id, r.date]));
   const onToday = creditsAsOf(today);
   return {
     reversedAsOf: (day) =>
@@ -578,7 +569,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
   }
 
   const monthEnd = isoDay(month, elapsed.daysInMonth);
-  const pairing = reversalPairing(input.reversalEvidence, counted, today, monthEnd);
+  const pairing = reversalPairing(input.reversalEvidence, today, monthEnd);
   const { due: dueCharges } = judgeRecurring(
     input.recurring,
     counted,

@@ -13,6 +13,7 @@ import {
 } from "@/components/home/forecast-view";
 import type { ActiveOutlook } from "@/components/home/outlook-view";
 import { monthOutlook } from "@/lib/budgets";
+import { outlookInput } from "@/lib/budgets/__tests__/recurring-world";
 
 const NOV = { year: 2026, month: 11 };
 const TARGET = 5000;
@@ -533,29 +534,31 @@ describe("forecast words beside the hero on a stale data day (#373)", () => {
       categoryType: "expense" as const,
       reconciliationRole: null,
     });
-    const outlook = monthOutlook({
-      month: JUNE,
-      today: "2026-06-17",
-      now: new Date("2026-06-17T09:00:00Z"),
-      target,
-      rows: [row("a", "2026-06-04", -1500), row("b", "2026-06-16", -6000)],
-      recurring: [
-        {
-          id: "series-rent",
-          amount: 3000,
-          expectedDate: "2026-06-25",
-          arrived: false,
-          awaitingCategory: false,
-          cadence: "monthly",
-        },
-      ],
-      history: [3, 4, 5].map((month) => ({ month: { year: 2026, month }, expenses: 4200 })),
-      historyCompleteSince: "2025-06-01",
-      lastSuccessfulSyncAt: new Date("2026-06-15T06:00:00Z"),
-      freshestSuccessfulSyncAt: new Date("2026-06-17T06:00:00Z"),
-      credentialCount: 2,
-      sync: { running: false, banksDone: 0 },
-    });
+    const outlook = monthOutlook(
+      outlookInput({
+        month: JUNE,
+        today: "2026-06-17",
+        now: new Date("2026-06-17T09:00:00Z"),
+        target,
+        rows: [row("a", "2026-06-04", -1500), row("b", "2026-06-16", -6000)],
+        recurring: [
+          {
+            id: "series-rent",
+            amount: 3000,
+            expectedDate: "2026-06-25",
+            arrived: false,
+            awaitingCategory: false,
+            cadence: "monthly",
+          },
+        ],
+        history: [3, 4, 5].map((month) => ({ month: { year: 2026, month }, expenses: 4200 })),
+        historyCompleteSince: "2025-06-01",
+        lastSuccessfulSyncAt: new Date("2026-06-15T06:00:00Z"),
+        freshestSuccessfulSyncAt: new Date("2026-06-17T06:00:00Z"),
+        credentialCount: 2,
+        sync: { running: false, banksDone: 0 },
+      }),
+    );
     return JSON.parse(JSON.stringify(outlook)) as ActiveOutlook;
   };
 
