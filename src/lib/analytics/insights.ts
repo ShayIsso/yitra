@@ -264,17 +264,19 @@ export function selectInsights(facts: InsightFacts): Insight[] {
   const phase = monthPosition(facts.month, facts.today).phase;
   if (phase === "not-started") return [];
   const current = phase === "current";
-  const speaks = !facts.unsynced;
+  const describesSpending = !facts.unsynced;
   const candidates: (Insight | null)[] = [
     current ? cardDebitInsight(facts.cardDebits) : null,
     countInsight("uncategorized", facts.attention.uncategorized),
     countInsight("needs-review", facts.attention.needsReview),
-    current && speaks ? budgetRiskInsight(facts.budgets) : null,
+    current && describesSpending ? budgetRiskInsight(facts.budgets) : null,
     current ? upcomingRecurringInsight(facts.upcomingRecurring) : null,
-    speaks && isMonthOverMonthChangeVisible(facts.month, facts.today)
+    describesSpending && isMonthOverMonthChangeVisible(facts.month, facts.today)
       ? categoryJumpInsight(facts.categoryChanges, facts.comparedThrough)
       : null,
-    speaks && facts.biggestExpense ? { kind: "biggest-expense", ...facts.biggestExpense } : null,
+    describesSpending && facts.biggestExpense
+      ? { kind: "biggest-expense", ...facts.biggestExpense }
+      : null,
     facts.recap ? { kind: "recap", ...facts.recap } : null,
   ];
   return candidates.filter((i): i is Insight => i !== null);
