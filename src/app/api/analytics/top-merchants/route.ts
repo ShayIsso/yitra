@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 import { getTopMerchants } from "@/lib/analytics";
 import { formatZodError } from "@/lib/api-utils";
+import { israelCalendarDay } from "@/lib/calendar";
 
 const querySchema = z.object({
   year: z.coerce.number().int().min(2000).max(2100),
@@ -13,7 +14,8 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const { year, month, limit } = querySchema.parse(Object.fromEntries(searchParams));
-    const data = await getTopMerchants(year, month, limit);
+    const today = israelCalendarDay(new Date());
+    const data = await getTopMerchants(year, month, today, limit);
     return NextResponse.json(data);
   } catch (err) {
     if (err instanceof ZodError) {

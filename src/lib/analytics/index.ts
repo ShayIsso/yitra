@@ -29,12 +29,12 @@ import {
 } from "./insights";
 
 import { toAgorot } from "./agorot";
-import { monthToDateWindow } from "./month-to-date";
+import { countedThroughToday, monthToDateWindow } from "./month-to-date";
 import {
   reversalCredits,
-  reversalLeadIn,
   reversalMargin,
   reversedPostingIds,
+  type ReversalRow,
 } from "./reversed-posting";
 
 export { monthDateRange, monthIndex, monthAtIndex } from "./month-window";
@@ -591,10 +591,42 @@ export type InsightTransactionRow = {
   reconciliationRole: ReconciliationRole | null;
 };
 
+/** A recurring-evidence row as the pairing reads it. */
+export type PairingEvidenceRow = ReversalRow & { reconciliationRole: ReconciliationRole | null };
+
+/**
+ * The rows before `month` that pair with its own: the evidence before it and
+ * the month before that the reader already holds, one row per id, without the
+ * flagged lumps the insights never pair. The held month keeps a month older
+ * than the evidence window pairing with its month before.
+ */
+function pairingRowsBefore(
+  month: InsightMonth,
+  evidence: readonly PairingEvidenceRow[],
+  held: readonly InsightTransactionRow[],
+): ReversalRow[] {
+  const monthStart = monthDateRange(month.year, month.month).from;
+  const byId = new Map<string, PairingEvidenceRow>();
+  for (const r of evidence) if (r.date < monthStart) byId.set(r.id, r);
+  for (const r of held) byId.set(r.id, r);
+  return excludeSettlementLumps([...byId.values()]);
+}
+
 export type InsightSources = {
   month: InsightMonth;
   /** YYYY-MM-DD. */
   today: string;
+  /**
+   * The oldest successful sync's day (`getOldestSuccessfulSyncDay`): the
+   * month-over-month comparison stops at the month's data day.
+   */
+  syncDay: SyncDay | null;
+  /**
+   * The month is a running month with nothing of it synced, as the month
+   * outlook reads it (`isUnsyncedReach`): the caller holds that read, so
+   * insight selection never derives it again.
+   */
+  unsynced?: boolean;
   /** Rows of `month`, of the month before it, and of the month before that. */
   rows: {
     month: InsightTransactionRow[];
@@ -606,6 +638,13 @@ export type InsightSources = {
    * month's own postings were reversed, and count in no figure.
    */
   reversalMarginRows: InsightTransactionRow[];
+  /**
+   * The recurring evidence the caller already read (`readDetectionEvidence`).
+   * Its rows dated before a judged month only pair, with the month before it,
+   * so a chain of refunds reaching back past that month reads as the due rule
+   * reads it (CONTEXT.md "reversed posting", #412). No figure reads them.
+   */
+  reversalEvidence: readonly PairingEvidenceRow[];
   categories: RollupCategory[];
   balances: AccountBalance[];
   attention: InsightFacts["attention"];
@@ -713,12 +752,12 @@ function biggestChangeOf(
  * A reversed posting never happened, so it and the credit that reversed it
  * both leave the per-day figures: leaving out only the charge would understate
  * the reversal's own day. A pair can cross either end of the month, so
- * `boundaryRows`, the days just before and after it, only mark reversals and
- * never add to a day.
+ * `boundaryRows`, the month before and the days just after it, only mark
+ * reversals and never add to a day.
  */
 function mostExpensiveDayOf(
   rows: readonly InsightTransactionRow[],
-  boundaryRows: readonly InsightTransactionRow[],
+  boundaryRows: readonly ReversalRow[],
 ): RecapFact["mostExpensiveDay"] {
   const reversals = reversalCredits([...rows, ...boundaryRows]);
   const paired = new Set([...reversals.keys(), ...reversals.values()]);
@@ -749,12 +788,10 @@ function recapFact(
   // Category spend filters lumps itself; the row-level day and biggest-expense
   // reads below need the rows filtered here.
   const rows = excludeSettlementLumps(allRows);
-  // The comparison rows are the whole month before, so they already hold the
-  // days a credit early in this month can reach back to: no read of their own.
-  const leadIn = reversalLeadIn(month);
-  const leadInRows = excludeSettlementLumps(comparisonRows).filter(
-    (r) => r.date >= leadIn.from && r.date <= leadIn.to,
-  );
+  // Every row before the month pairs, not only the days a credit early in it
+  // can reach: which debit a credit there took depends on the credits before
+  // it (#412).
+  const earlier = pairingRowsBefore(month, sources.reversalEvidence, comparisonRows);
   const nodes = rollUpCategorySpend(rows, sources.categories);
   const byCategoryTotal = nodes.reduce((sum, n) => sum + n.amount, 0);
   const top = nodes[0];
@@ -776,7 +813,7 @@ function recapFact(
         }
       : null,
     biggestChange: biggestChangeOf(nodes, rollUpCategorySpend(comparisonRows, sources.categories)),
-    mostExpensiveDay: mostExpensiveDayOf(rows, [...leadInRows, ...marginRows]),
+    mostExpensiveDay: mostExpensiveDayOf(rows, [...earlier, ...marginRows]),
     recurring: {
       count: monthly.length,
       monthlyTotal: toAgorot(monthly.reduce((sum, c) => sum + c.amount, 0)),
@@ -794,25 +831,31 @@ function recapFact(
 
 /**
  * Reduces the insights aggregate's reads to the compact {@link InsightFacts}
- * that {@link selectInsights} chooses from. For the current month every
- * comparison is month-to-date — this month through today against last month
- * through the same day — and rows dated after today are not spent yet.
+ * that {@link selectInsights} chooses from. For the current month the
+ * category comparison is month-to-date — this month through its data day
+ * against last month through the same day ({@link monthToDateWindow}) — and
+ * rows dated after today are not spent yet.
  */
 export function buildInsightFacts(sources: InsightSources): InsightFacts {
   const { month, today, categories } = sources;
   const categoryById = new Map(categories.map((c) => [c.id, c]));
   const position = monthPosition(month, today);
   const started = position.phase !== "not-started";
-  const window = monthToDateWindow(month, today, sources.rows) ?? { month: [], previous: [] };
-  // Lumps are filtered here for the row-level biggest-expense read; category
-  // spend drops them on its own. A reversed posting never happened, so it is
+  const window = monthToDateWindow(month, today, sources.rows, sources.syncDay);
+  // The month's own rows, a row after the data day included: only the
+  // category comparison stops at the data day. Lumps are filtered here for
+  // the row-level biggest-expense read; category spend drops them on its
+  // own. A reversed posting never happened, so it is
   // never the month's biggest expense, even when the reversal lands in the
-  // next month's first days; a margin row dated after today is not in yet.
-  const charges = excludeSettlementLumps(window.month);
+  // next month's first days; a margin row dated after today is not in yet. The
+  // rows before the month pair too: a credit early in the month can take back
+  // its own merchant's debit there (#412).
+  const charges = excludeSettlementLumps(countedThroughToday(month, today, sources.rows.month));
   const margins = excludeSettlementLumps(sources.reversalMarginRows).filter((r) => r.date <= today);
-  const reversed = reversedPostingIds([...charges, ...margins]);
+  const earlier = pairingRowsBefore(month, sources.reversalEvidence, sources.rows.previous);
+  const reversed = reversedPostingIds([...earlier, ...charges, ...margins]);
   const biggest = largestExpenseRow(charges.filter((r) => !reversed.has(r.id)));
-  const spend = windowCategorySpend(window, categories);
+  const spend = windowCategorySpend(window ?? { month: [], previous: [] }, categories);
 
   // A month still running has no story yet, so the recap tells last month's,
   // whose reversal margin is this month's first days, through today.
@@ -833,6 +876,7 @@ export function buildInsightFacts(sources: InsightSources): InsightFacts {
   return {
     month: sources.month,
     today: sources.today,
+    ...(sources.unsynced ? { unsynced: true } : {}),
     cardDebits: cardDebitsFrom(sources.balances, sources.today),
     attention: sources.attention,
     budgets: sources.budgets.map((b) => ({
@@ -853,6 +897,7 @@ export function buildInsightFacts(sources: InsightSources): InsightFacts {
       total: sources.recurringDue.total,
     },
     categoryChanges: compareTopLevel(spend.month, spend.previous),
+    ...(window?.comparedThrough === undefined ? {} : { comparedThrough: window.comparedThrough }),
     biggestExpense: biggest && {
       transactionId: biggest.id,
       description: biggest.customDescription ?? biggest.description,
@@ -907,8 +952,9 @@ export async function getMonthlySummary(year: number, month: number): Promise<Mo
 export async function getMonthMerchantTransactions(
   year: number,
   month: number,
-): Promise<Required<MerchantTransaction>[]> {
+): Promise<(Required<MerchantTransaction> & { date: string })[]> {
   return (await getMonthTransactionDetails(year, month)).map((r) => ({
+    date: r.date,
     description: r.description,
     chargedAmount: r.chargedAmount,
     categoryType: r.categoryType,
@@ -974,12 +1020,33 @@ export async function getTransactionDetailsBetween(
   }));
 }
 
+/**
+ * {@link computeTopMerchants} over the rows that count as of `today`: a running
+ * month's through today, the same rows the month outlook's spent, the stat
+ * tiles and the categories count (a row a card lists ahead is not spent yet),
+ * a closed month whole.
+ */
+export function topMerchantsThroughToday(
+  month: InsightMonth,
+  today: string,
+  rows: readonly (MerchantTransaction & { date: string })[],
+  limit?: number,
+): TopMerchant[] {
+  return computeTopMerchants(countedThroughToday(month, today, rows), limit);
+}
+
 export async function getTopMerchants(
   year: number,
   month: number,
+  today: string,
   limit?: number,
 ): Promise<TopMerchant[]> {
-  return computeTopMerchants(await getMonthMerchantTransactions(year, month), limit);
+  return topMerchantsThroughToday(
+    { year, month },
+    today,
+    await getMonthMerchantTransactions(year, month),
+    limit,
+  );
 }
 
 /** An account as stored, before the next-debit estimate is substituted for card accounts. */

@@ -106,3 +106,8 @@ export function swipeStep(dx: number, dy: number): -1 | 0 | 1 {
 export function monthName(m: HomeMonth): string {
   return HEBREW_MONTHS[m.month - 1];
 }
+
+/** Days 1 through `through` of `m`, in words: "1–4 בנובמבר", or "1 בנובמבר" for one day. */
+export function comparedDaysLabel(m: HomeMonth, through: number): string {
+  return `${through === 1 ? "1" : `1–${through}`} ב${monthName(m)}`;
+}

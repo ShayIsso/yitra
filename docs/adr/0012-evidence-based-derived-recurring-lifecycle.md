@@ -156,3 +156,20 @@ On the subscriptions page a projected charge before today is either in the synce
 attention count). The page no longer says "late" for its projection: "late" is the due rule's
 calendar verdict, and near a month end the day-interval projection and the calendar disagree
 about the same series.
+
+## Note 2026-12-12: a charge listed ahead is the next payment (#416)
+
+A card can list a charge ahead of its date: the row is in the data now, dated after today. The
+projected date above ("last observed charge + cadence") read such a row as the series' last charge,
+so the subscriptions page named a future date as a past charge and put the next payment a whole
+cycle after it. A series charge dated after today (the home calendar day; one dated today has
+happened) is now the series' **next** payment: the projected date is the earliest such charge's
+day, and only with none is it the last charge plus the cadence interval, as before. "Last charged"
+names the latest series charge dated on or before today. On the home screen "בהמשך" dates a series
+by the charge the bank lists after the month's end the same way; the due rule's verdict and its
+day for the current month are unchanged.
+
+Liveness is untouched: silence still runs from the most recent series charge, listed ahead or not,
+so a charge the bank already lists keeps its series live, and nothing reads as missed or dormant
+because of it. The forecast's 31-day horizon now measures to the listed day, so a series whose
+listed charge is further out than that is left out of the forecast until the day comes within it.

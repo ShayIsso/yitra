@@ -553,7 +553,9 @@ function LivenessText({ liveness }: { liveness: SubscriptionLiveness }) {
         <p className="text-body">
           <span className="tabular-nums">{formatDate(liveness.projectedDate)}</span>
           <span className="text-caption text-muted-foreground block">
-            {inDays(liveness.daysUntil)} · חויב לאחרונה {formatDayMonth(liveness.lastChargeDate)}
+            {inDays(liveness.daysUntil)}
+            {liveness.lastChargeDate !== null &&
+              ` · חויב לאחרונה ${formatDayMonth(liveness.lastChargeDate)}`}
           </span>
         </p>
       );

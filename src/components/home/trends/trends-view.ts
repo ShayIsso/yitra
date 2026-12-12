@@ -14,7 +14,7 @@ import {
   formatSignedILS,
   formatSignedPercent,
 } from "@/components/reports/format";
-import { monthName } from "../month";
+import { comparedDaysLabel, monthName } from "../month";
 import type { SectionFigures } from "../outlook-view";
 import type { DeltaView } from "@/components/reports/parts";
 
@@ -158,11 +158,19 @@ export function comparisonCaption(comparison: HomeTrendComparison): string {
   }
 }
 
-/** What a change is measured against, in words ("מול …" is the chip's). */
+/**
+ * What a change is measured against, in words ("מול …" is the chip's): the
+ * days compared when the comparison stops at the data day, before today.
+ */
 export function comparisonLabel({
   basis,
   previousMonth,
-}: Pick<Extract<HomeTrendComparison, { state: "shown" }>, "basis" | "previousMonth">): string {
+  comparedThrough,
+}: Pick<
+  Extract<HomeTrendComparison, { state: "shown" }>,
+  "basis" | "previousMonth" | "comparedThrough"
+>): string {
+  if (comparedThrough !== undefined) return comparedDaysLabel(previousMonth, comparedThrough);
   const name = monthName(previousMonth);
   return basis === "month-to-date" ? `אותם ימים ב${name}` : name;
 }
@@ -220,13 +228,15 @@ export function sparklinePath(
 
 /**
  * Bar lengths for the income-versus-expense chart, each a fraction of the
- * window's largest figure. A negative month figure (a net-refund month) has
- * no bar.
+ * largest figure among the drawn months. A negative month figure (a net-refund
+ * month) has no bar. A month for which `drawn` is false takes no part in the
+ * scale, so it cannot shrink the bars that are on screen (#411).
  */
 export function chartColumns(
   months: readonly { income: number; expenses: number }[],
+  drawn: (index: number) => boolean = () => true,
 ): { income: number; expenses: number }[] {
-  const max = Math.max(0, ...months.flatMap((m) => [m.income, m.expenses]));
+  const max = Math.max(0, ...months.flatMap((m, i) => (drawn(i) ? [m.income, m.expenses] : [])));
   const scale = (v: number) => (max > 0 ? Math.max(0, v) / max : 0);
   return months.map((m) => ({ income: scale(m.income), expenses: scale(m.expenses) }));
 }
@@ -280,8 +290,8 @@ export type YearChartView =
 /**
  * The twelve-month chart's slots, aligned to `months`. While nothing of the
  * shown month has synced, its slot has no bars and its only words are the
- * line saying so (#392). The scale still spans all twelve months, so every
- * other month draws exactly as it does synced.
+ * line saying so (#392). The scale comes from the drawn months only (#411),
+ * so the other bars change height on the day the hidden month first syncs.
  */
 export function yearChartView(
   figures: SectionFigures,
@@ -289,14 +299,16 @@ export function yearChartView(
 ): YearChartView {
   if (figures.kind === "wait" || data === null) return { kind: "wait" };
   const { notSynced } = figures;
-  const columns = chartColumns(data.months);
+  const hiddenText = (i: number) => (i === data.selectedIndex ? notSynced : null);
+  const columns = chartColumns(data.months, (i) => hiddenText(i) === null);
   return {
     kind: "show",
     months: data.months,
-    slots: data.months.map((m, i) =>
-      notSynced !== null && i === data.selectedIndex
-        ? { kind: "unsynced", text: notSynced }
-        : { kind: "figures", income: m.income, expenses: m.expenses, bars: columns[i] },
-    ),
+    slots: data.months.map((m, i): YearSlot => {
+      const text = hiddenText(i);
+      return text !== null
+        ? { kind: "unsynced", text }
+        : { kind: "figures", income: m.income, expenses: m.expenses, bars: columns[i] };
+    }),
   };
 }

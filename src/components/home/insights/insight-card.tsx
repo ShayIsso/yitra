@@ -14,12 +14,17 @@ import {
 import { CategoryDot } from "@/components/category-dot";
 import { Amount } from "@/components/ui/amount";
 import { Card } from "@/components/ui/card";
-import { monthPosition, type Insight, type InsightMonth } from "@/lib/analytics/insights";
+import type { Insight, InsightMonth } from "@/lib/analytics/insights";
 import { cn } from "@/lib/utils";
 import { formatDayMonth } from "../format";
 import { HeroAmount } from "../hero-states";
 import { CategoryIcon } from "@/components/category-icon";
-import { cardDebitLines, insightHref, isAttentionInsight } from "./insight-view";
+import {
+  cardDebitLines,
+  categoryJumpEyebrow,
+  insightHref,
+  isAttentionInsight,
+} from "./insight-view";
 
 /** Every card in the row is this size, the skeleton's bones included, so loading shifts nothing. */
 export const INSIGHT_CARD_SIZE = "h-44 w-60 shrink-0 snap-start";
@@ -213,11 +218,7 @@ function cardContent(
         mark: <CategoryIcon icon={insight.icon} className={MARK} />,
         body: (
           <>
-            <Eyebrow>
-              {monthPosition(month, today).phase === "current"
-                ? "עלייה מול אותם ימים בחודש שעבר"
-                : "עלייה מול החודש שעבר"}
-            </Eyebrow>
+            <Eyebrow>{categoryJumpEyebrow(insight, month, today)}</Eyebrow>
             <Title>
               <span className="me-1.5 inline-flex align-middle">
                 <CategoryDot color={insight.color} />

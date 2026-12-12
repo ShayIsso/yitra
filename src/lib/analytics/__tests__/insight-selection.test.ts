@@ -168,6 +168,17 @@ describe("selectInsights", () => {
       });
     });
 
+    it("names the days compared when the comparison stops at the data day, and none otherwise", () => {
+      const jumpOf = (f: InsightFacts) => selectInsights(f).find((i) => i.kind === "category-jump");
+      expect(jumpOf(facts({ categoryChanges: changes, comparedThrough: 4 }))).toMatchObject({
+        categoryId: "c4",
+        comparedThrough: 4,
+      });
+      expect(JSON.stringify(jumpOf(facts({ categoryChanges: changes })))).not.toContain(
+        "comparedThrough",
+      );
+    });
+
     it("ignores rises under ₪100 and categories with no spend last month", () => {
       const insights = selectInsights(facts({ categoryChanges: [changes[2], changes[3]] }));
       expect(insights).toEqual([]);
@@ -306,5 +317,37 @@ describe("areQuietCategoriesVisible", () => {
 
   it("never shows them for a month that has not started", () => {
     expect(areQuietCategoriesVisible(march, "2026-02-20")).toBe(false);
+  });
+});
+
+describe("selectInsights on an unsynced month", () => {
+  const kinds = (f: InsightFacts) => selectInsights(f).map((i) => i.kind);
+
+  it("leaves out the three kinds that describe the month's spending and keeps the rest", () => {
+    expect(kinds(facts({ ...everything(), unsynced: true }))).toEqual([
+      "card-debit",
+      "uncategorized",
+      "needs-review",
+      "upcoming-recurring",
+      "recap",
+    ]);
+  });
+
+  it("selects every kind for a month that is not unsynced", () => {
+    expect(kinds(facts(everything()))).toEqual(
+      expect.arrayContaining(["budget-risk", "category-jump", "biggest-expense"]),
+    );
+  });
+
+  it("can be left with no card at all", () => {
+    const quiet = facts({
+      ...everything(),
+      unsynced: true,
+      recap: null,
+      cardDebits: [],
+      attention: { uncategorized: 0, needsReview: 0 },
+      upcomingRecurring: NOTHING_DUE,
+    });
+    expect(selectInsights(quiet)).toEqual([]);
   });
 });

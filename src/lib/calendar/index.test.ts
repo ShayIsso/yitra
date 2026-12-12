@@ -3,6 +3,9 @@ import {
   dayAtUtcMidnight,
   israelCalendarDay,
   israelDayAtUtcMidnight,
+  isUnsyncedReach,
+  monthDataDay,
+  monthDataReach,
   monthFullySynced,
 } from "@/lib/calendar";
 
@@ -86,5 +89,58 @@ describe("monthFullySynced", () => {
     const december = { year: 2026, month: 12 };
     expect(monthFullySynced(new Date("2026-12-31T21:59:00Z"), december)).toBe(false);
     expect(monthFullySynced(new Date("2026-12-31T22:30:00Z"), december)).toBe(true);
+  });
+});
+
+describe("monthDataDay", () => {
+  const DECEMBER = { year: 2026, month: 12 };
+
+  it("is the day of the month the oldest sync reaches", () => {
+    expect(monthDataDay(DECEMBER, "2026-12-14", { israelDay: "2026-12-04" })).toBe(4);
+  });
+
+  it("is today when the sync is today", () => {
+    expect(monthDataDay(DECEMBER, "2026-12-14", { israelDay: "2026-12-14" })).toBe(14);
+  });
+
+  it("is capped at today when the sync's day is ahead of it", () => {
+    expect(monthDataDay(DECEMBER, "2026-12-14", { israelDay: "2026-12-16" })).toBe(14);
+  });
+
+  it("is null when the sync predates the month's first day", () => {
+    expect(monthDataDay(DECEMBER, "2026-12-14", { israelDay: "2026-11-28" })).toBeNull();
+  });
+
+  it("is the month's last day once the sync is past its end", () => {
+    expect(monthDataDay({ year: 2026, month: 11 }, "2026-12-14", { israelDay: "2026-12-04" })).toBe(
+      30,
+    );
+  });
+
+  it("is null with no successful sync", () => {
+    expect(monthDataDay(DECEMBER, "2026-12-14", null)).toBeNull();
+  });
+});
+
+describe("monthDataReach and isUnsyncedReach", () => {
+  const DECEMBER = { year: 2026, month: 12 };
+  const at = (day: string) => new Date(`${day}T09:00:00Z`);
+
+  it("is unsynced when every institution last synced before the month began", () => {
+    const reach = monthDataReach(DECEMBER, "2026-12-06", at("2026-11-27"), at("2026-11-28"));
+    expect(reach).toEqual({ dataDay: null, anySyncedThisMonth: false });
+    expect(isUnsyncedReach(reach)).toBe(true);
+  });
+
+  it("is partly synced, so not unsynced, when a fresher institution synced this month", () => {
+    const reach = monthDataReach(DECEMBER, "2026-12-06", at("2026-11-27"), at("2026-12-04"));
+    expect(reach).toEqual({ dataDay: null, anySyncedThisMonth: true });
+    expect(isUnsyncedReach(reach)).toBe(false);
+  });
+
+  it("is not unsynced once every institution has synced in the month", () => {
+    const reach = monthDataReach(DECEMBER, "2026-12-06", at("2026-12-02"), at("2026-12-04"));
+    expect(reach).toEqual({ dataDay: 2, anySyncedThisMonth: true });
+    expect(isUnsyncedReach(reach)).toBe(false);
   });
 });

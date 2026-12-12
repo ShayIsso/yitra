@@ -23,12 +23,14 @@ const ok = (seq: number, key: string, data: string): MonthLoadAction<string> => 
   seq,
   key,
   result: { ok: true, data },
+  generation: 0,
 });
 const fail = (seq: number, key: string): MonthLoadAction<string> => ({
   type: "settle",
   seq,
   key,
   result: { ok: false },
+  generation: 0,
 });
 
 describe("monthLoadView", () => {
@@ -47,6 +49,7 @@ describe("monthLoadView", () => {
       current: true,
       failed: false,
       pending: false,
+      dataGeneration: 0,
     });
   });
 
@@ -66,7 +69,13 @@ describe("monthLoadView", () => {
     const view = monthLoadView(
       run([request(1, "2026-11"), ok(1, "2026-11", "before"), request(2, "2026-11")]),
     );
-    expect(view).toEqual({ data: "before", current: true, failed: false, pending: true });
+    expect(view).toEqual({
+      data: "before",
+      current: true,
+      failed: false,
+      pending: true,
+      dataGeneration: 0,
+    });
   });
 
   it("replaces the data once the refetch lands", () => {
@@ -85,7 +94,13 @@ describe("monthLoadView", () => {
     const view = monthLoadView(
       run([request(1, "2026-11"), ok(1, "2026-11", "nov"), request(2, "2026-10")]),
     );
-    expect(view).toEqual({ data: "nov", current: false, failed: false, pending: true });
+    expect(view).toEqual({
+      data: "nov",
+      current: false,
+      failed: false,
+      pending: true,
+      dataGeneration: 0,
+    });
   });
 
   it("reports a failure for the requested month", () => {
@@ -102,7 +117,13 @@ describe("monthLoadView", () => {
         fail(2, "2026-11"),
       ]),
     );
-    expect(view).toEqual({ data: "before", current: true, failed: true, pending: false });
+    expect(view).toEqual({
+      data: "before",
+      current: true,
+      failed: true,
+      pending: false,
+      dataGeneration: 0,
+    });
   });
 
   it("drops a failure once another month is requested", () => {
@@ -121,7 +142,13 @@ describe("monthLoadView", () => {
         ok(2, "2026-10", "oct"),
       ]),
     );
-    expect(view).toEqual({ data: "oct", current: true, failed: false, pending: false });
+    expect(view).toEqual({
+      data: "oct",
+      current: true,
+      failed: false,
+      pending: false,
+      dataGeneration: 0,
+    });
   });
 
   it("loads afresh, not as a failure, when the owner comes back to a month that failed earlier", () => {

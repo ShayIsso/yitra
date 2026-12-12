@@ -13,7 +13,8 @@ import {
 import {
   getBudgetStatuses,
   getMonthlyTargets,
-  getOldestSuccessfulSyncDay,
+  getSuccessfulSyncRange,
+  isMonthClosed,
   recurringDueThisMonth,
 } from "@/lib/budgets";
 import {
@@ -24,7 +25,13 @@ import {
 import { getUncategorizedTransactionCount } from "@/lib/transactions";
 import { createReviewStore } from "@/lib/ai-categorization";
 import { formatZodError } from "@/lib/api-utils";
-import { dayAtUtcMidnight, israelCalendarDay } from "@/lib/calendar";
+import {
+  dayAtUtcMidnight,
+  isUnsyncedReach,
+  israelCalendarDay,
+  monthDataReach,
+  syncDayOf,
+} from "@/lib/calendar";
 
 const querySchema = z.object({
   year: z.coerce.number().int().min(2000).max(2100),
@@ -49,7 +56,8 @@ export async function GET(request: Request) {
     const previous = previousMonth({ year, month });
     const beforePrevious = previousMonth(previous);
     const margin = reversalMargin({ year, month });
-    const pendingSyncDay = getOldestSuccessfulSyncDay();
+    const syncRange = getSuccessfulSyncRange();
+    const pendingSyncDay = syncRange.then(({ oldest }) => syncDayOf(oldest));
 
     const [
       monthRows,
@@ -65,6 +73,7 @@ export async function GET(request: Request) {
       uncategorized,
       needsReview,
       syncDay,
+      { oldest, freshest },
     ] = await Promise.all([
       getMonthTransactionDetails(year, month),
       getMonthTransactionDetails(previous.year, previous.month),
@@ -82,7 +91,16 @@ export async function GET(request: Request) {
       getUncategorizedTransactionCount(),
       createReviewStore().getPendingSuggestionCount(),
       pendingSyncDay,
+      syncRange,
     ]);
+
+    // The outlook's own reading of "unsynced" (a closed month and a first-run
+    // install, with no sync to read, never are): the spending insights go
+    // silent where the hero and the sections already say nothing has synced.
+    const unsynced =
+      oldest !== null &&
+      !isMonthClosed({ year, month }, today) &&
+      isUnsyncedReach(monthDataReach({ year, month }, today, oldest, freshest));
 
     // Liveness on the same two days the month outlook judges it on.
     const { upcoming } = projectUpcomingCharges(
@@ -104,8 +122,19 @@ export async function GET(request: Request) {
     const facts = buildInsightFacts({
       month: { year, month },
       today,
+      syncDay,
+      unsynced,
       rows: { month: monthRows, previous: previousRows, beforePrevious: beforePreviousRows },
       reversalMarginRows: marginRows,
+      reversalEvidence: recentTxns.map((t) => ({
+        id: t.id,
+        date: t.date,
+        description: t.description,
+        chargedAmount: t.chargedAmount,
+        categoryId: t.categoryId ?? null,
+        categoryType: t.categoryType ?? null,
+        reconciliationRole: t.reconciliationRole ?? null,
+      })),
       categories,
       balances,
       attention: { uncategorized, needsReview },
@@ -124,7 +153,7 @@ export async function GET(request: Request) {
       expenseTarget,
     });
 
-    return NextResponse.json({ today: facts.today, insights: selectInsights(facts) });
+    return NextResponse.json({ today: facts.today, unsynced, insights: selectInsights(facts) });
   } catch (err) {
     if (err instanceof ZodError) {
       return NextResponse.json({ error: formatZodError(err) }, { status: 400 });

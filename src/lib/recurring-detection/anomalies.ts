@@ -1,10 +1,10 @@
 import type { SyncDay } from "@/lib/calendar";
 import {
   cadenceIntervalDays,
-  indexChargesByMerchant,
   projectSeries,
-  reversedAsOf,
-  seriesCharges,
+  seriesView,
+  type SeriesView,
+  type SeriesProjection,
 } from "./project";
 import type {
   PersistedRecurringPattern,
@@ -46,14 +46,20 @@ export function detectPriceChanges(
   recentTxns: DetectionTransaction[],
   today: Date,
 ): PriceChangeAlert[] {
-  const index = indexChargesByMerchant(recentTxns);
-  const reversed = reversedAsOf(recentTxns, today.toISOString().slice(0, 10));
+  return priceChangesIn(patterns, seriesView(recentTxns, today));
+}
+
+/** {@link detectPriceChanges} over a {@link SeriesView} already built, on its day. */
+export function priceChangesIn(
+  patterns: readonly PersistedRecurringPattern[],
+  view: SeriesView,
+): PriceChangeAlert[] {
   const alerts: PriceChangeAlert[] = [];
 
   for (const pattern of patterns) {
     if (pattern.status !== "active") continue;
 
-    const observed = seriesCharges(pattern.merchant, index, reversed).charges;
+    const observed = view.postings(pattern.merchant).charges;
     if (observed.length === 0) continue;
 
     const latestAmount = Math.abs(observed[observed.length - 1].chargedAmount);
@@ -99,7 +105,14 @@ export function detectMissedPayments(
   today: Date,
   syncDay: SyncDay | null,
 ): MissedPaymentAlert[] {
-  const projections = projectSeries(patterns, recentTxns, today, syncDay);
+  return missedPaymentsIn(patterns, projectSeries(patterns, recentTxns, today, syncDay));
+}
+
+/** {@link detectMissedPayments} over the patterns' projections, zipped by index. */
+export function missedPaymentsIn(
+  patterns: readonly PersistedRecurringPattern[],
+  projections: readonly SeriesProjection[],
+): MissedPaymentAlert[] {
   const alerts: MissedPaymentAlert[] = [];
 
   patterns.forEach((pattern, i) => {
@@ -144,7 +157,16 @@ export function detectDormant(
   syncDay: SyncDay | null,
 ): DormantAlert[] {
   if (syncDay === null) return [];
-  const projections = projectSeries(patterns, recentTxns, today, syncDay);
+  return dormantIn(patterns, projectSeries(patterns, recentTxns, today, syncDay), syncDay);
+}
+
+/** {@link detectDormant} over the patterns' projections, zipped by index. */
+export function dormantIn(
+  patterns: readonly PersistedRecurringPattern[],
+  projections: readonly SeriesProjection[],
+  syncDay: SyncDay | null,
+): DormantAlert[] {
+  if (syncDay === null) return [];
   const alerts: DormantAlert[] = [];
 
   patterns.forEach((pattern, i) => {

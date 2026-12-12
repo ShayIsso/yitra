@@ -109,11 +109,22 @@ export type InsightFacts = {
   month: InsightMonth;
   /** YYYY-MM-DD. */
   today: string;
+  /**
+   * A running month with nothing of it synced (CONTEXT.md "month outlook"):
+   * the insights that describe its spending stay silent, since its rows can
+   * only be ones a bank listed ahead.
+   */
+  unsynced?: true;
   cardDebits: CardDebitFact[];
   attention: { uncategorized: number; needsReview: number };
   budgets: BudgetFact[];
   upcomingRecurring: RecurringDueFact;
   categoryChanges: CategoryChangeFact[];
+  /**
+   * When `categoryChanges` stop at the data day, before today: the last day of
+   * the month before they count (the month-to-date window's). Absent otherwise.
+   */
+  comparedThrough?: number;
   biggestExpense: BiggestExpenseFact | null;
   recap: RecapFact | null;
 };
@@ -124,7 +135,7 @@ export type Insight =
   | { kind: "needs-review"; count: number }
   | { kind: "budget-risk"; budgets: BudgetFact[] }
   | { kind: "upcoming-recurring"; total: number; charges: RecurringChargeFact[] }
-  | ({ kind: "category-jump"; change: number } & CategoryChangeFact)
+  | ({ kind: "category-jump"; change: number; comparedThrough?: number } & CategoryChangeFact)
   | ({ kind: "biggest-expense" } & BiggestExpenseFact)
   | ({ kind: "recap" } & RecapFact);
 
@@ -226,7 +237,10 @@ function upcomingRecurringInsight(due: RecurringDueFact): Insight | null {
  */
 export const CATEGORY_JUMP_MIN_INCREASE = 100;
 
-function categoryJumpInsight(changes: CategoryChangeFact[]): Insight | null {
+function categoryJumpInsight(
+  changes: CategoryChangeFact[],
+  comparedThrough: number | undefined,
+): Insight | null {
   let jump: { fact: CategoryChangeFact; change: number } | null = null;
   for (const fact of changes) {
     const change = toAgorot(fact.amount - fact.previous);
@@ -234,7 +248,8 @@ function categoryJumpInsight(changes: CategoryChangeFact[]): Insight | null {
     if (!jump || change > jump.change) jump = { fact, change };
   }
   if (!jump) return null;
-  return { kind: "category-jump", ...jump.fact, change: jump.change };
+  const insight = { kind: "category-jump" as const, ...jump.fact, change: jump.change };
+  return comparedThrough === undefined ? insight : { ...insight, comparedThrough };
 }
 
 /**
@@ -249,16 +264,19 @@ export function selectInsights(facts: InsightFacts): Insight[] {
   const phase = monthPosition(facts.month, facts.today).phase;
   if (phase === "not-started") return [];
   const current = phase === "current";
+  const describesSpending = !facts.unsynced;
   const candidates: (Insight | null)[] = [
     current ? cardDebitInsight(facts.cardDebits) : null,
     countInsight("uncategorized", facts.attention.uncategorized),
     countInsight("needs-review", facts.attention.needsReview),
-    current ? budgetRiskInsight(facts.budgets) : null,
+    current && describesSpending ? budgetRiskInsight(facts.budgets) : null,
     current ? upcomingRecurringInsight(facts.upcomingRecurring) : null,
-    isMonthOverMonthChangeVisible(facts.month, facts.today)
-      ? categoryJumpInsight(facts.categoryChanges)
+    describesSpending && isMonthOverMonthChangeVisible(facts.month, facts.today)
+      ? categoryJumpInsight(facts.categoryChanges, facts.comparedThrough)
       : null,
-    facts.biggestExpense ? { kind: "biggest-expense", ...facts.biggestExpense } : null,
+    describesSpending && facts.biggestExpense
+      ? { kind: "biggest-expense", ...facts.biggestExpense }
+      : null,
     facts.recap ? { kind: "recap", ...facts.recap } : null,
   ];
   return candidates.filter((i): i is Insight => i !== null);

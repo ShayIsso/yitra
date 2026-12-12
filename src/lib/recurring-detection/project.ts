@@ -1,6 +1,6 @@
-// Direct, as the file allows: it is dependency-free, and the analytics index
-// would load the DB client into this pure core.
-import { byDateThenId, reversedPostingIds } from "@/lib/analytics/reversed-posting";
+// Direct, as the file allows: it imports nothing that reaches the DB client,
+// and the analytics index would load that client into this pure core.
+import { byDateThenId, reversalCredits } from "@/lib/analytics/reversed-posting";
 import { dayAtUtcMidnight, type SyncDay } from "@/lib/calendar";
 import { merchantKey, sameMerchant } from "@/lib/transaction-matching";
 import type { Cadence, DetectionTransaction, PersistedRecurringPattern } from "./types";
@@ -56,17 +56,26 @@ export function indexChargesByMerchant(txns: readonly DetectionTransaction[]): M
 
 /**
  * Ids of the `reversed posting`s among `txns` as of `day` (YYYY-MM-DD): only
- * credits dated by then reverse anything. The pairing is analytics' own
- * (`reversedPostingIds`), so a series and the month outlook never disagree
- * about which posting was taken back.
+ * credits dated by then reverse anything. The pairing is analytics' own, so a
+ * series, the due rule and the month outlook never disagree about which
+ * posting was taken back.
  */
 export function reversedAsOf(txns: readonly DetectionTransaction[], day: string): Set<string> {
-  return reversedPostingIds(
+  return new Set(reversalCreditsAsOf(txns, day).keys());
+}
+
+/** {@link reversedAsOf}'s pairing: each reversed posting's id, mapped to its credit's. */
+export function reversalCreditsAsOf(
+  txns: readonly DetectionTransaction[],
+  day: string,
+): Map<string, string> {
+  return reversalCredits(
     txns
       .filter((t) => t.date <= day)
       .map((t) => ({
         id: t.id,
         date: t.date,
+        description: t.description,
         chargedAmount: t.chargedAmount,
         categoryId: t.categoryId ?? null,
         categoryType: t.categoryType ?? null,
@@ -143,16 +152,53 @@ export function seriesCharges(
   return result;
 }
 
+const isoDay = (date: Date): string => date.toISOString().slice(0, 10);
+
+/**
+ * The recurring evidence as the matcher reads it on one day: the merchant
+ * index and the reversal view, built once for a call and read for every
+ * series in it. It holds the day they were built for, and the readers judge
+ * on that day, so a reversal view can never be read on another (#414).
+ */
+export type SeriesView = {
+  /** The day judged on: the reversals are those of credits dated by it. */
+  readonly today: Date;
+  /** The series' postings for `merchant` ({@link seriesCharges}). */
+  postings(merchant: string): SeriesPostings;
+};
+
+/**
+ * {@link SeriesView} over `txns` on `today`, the `home calendar day` at UTC
+ * midnight (see {@link projectSeries}).
+ */
+export function seriesView(txns: readonly DetectionTransaction[], today: Date): SeriesView {
+  const index = indexChargesByMerchant(txns);
+  const reversed = reversedAsOf(txns, isoDay(today));
+  return { today, postings: (merchant) => seriesCharges(merchant, index, reversed) };
+}
+
 /** What the window's matching charges say about one series. All-or-nothing. */
 export type ChargeEvidence = {
-  /** Most recent observed matching charge. */
+  /**
+   * Most recent observed matching charge, one the bank lists ahead included:
+   * a charge already in the data keeps its series live (ADR-0012, #416).
+   */
   lastObservedChargeDate: Date;
   /**
-   * Days from that charge to the sync day (never past today): CONTEXT.md
-   * "silence". Null with no successful sync: no day has been read.
+   * The latest matching charge dated on or before today: the last charge that
+   * has happened. Null when the bank lists every one ahead.
+   */
+  lastChargeThroughToday: Date | null;
+  /**
+   * Days from `lastObservedChargeDate` to the sync day (never past today):
+   * CONTEXT.md "silence". Null with no successful sync: no day has been read.
    */
   silenceDays: number | null;
-  /** That charge + the cadence interval. May be in the past. */
+  /**
+   * The next charge (CONTEXT.md "projected charge"): the earliest one dated
+   * after today, which the bank already lists, else the last charge + the
+   * cadence interval. May be in the past.
+   */
   projectedDate: Date;
   /** Mean of the last ≤3 series charges (absolute): the observed amount, CONTEXT.md `series charge`. */
   observedAmount: number;
@@ -178,7 +224,7 @@ export type ProjectedCharge = {
   /** User-set name; the UI prefers it over `merchant`. */
   displayName: string | null;
   cadence: Cadence;
-  /** Last observed charge + cadence interval. In the past while the series is overdue but live. */
+  /** The evidence's `projectedDate`. In the past while the series is overdue but live. */
   projectedDate: Date;
   /** Mean of the last ≤3 series charges — the evidence's `observedAmount`. */
   expectedAmount: number;
@@ -194,7 +240,8 @@ export type UpcomingChargesForecast = {
 /**
  * Horizon wide enough that every live monthly series appears exactly once:
  * a live monthly series is at most 44 days silent, so its projection lands no
- * further out than 30 days (ADR-0012).
+ * further out than 30 days (ADR-0012). One whose next charge the bank already
+ * lists is forecast on that day instead, so it is in only when that day is.
  */
 export const DEFAULT_HORIZON_DAYS = 31;
 
@@ -219,9 +266,9 @@ function silenceEnd(today: Date, syncDay: SyncDay | null): Date | null {
  * a credit already in the data has reversed its debit whatever day the data
  * reaches, but days after the sync are unknown, not silent.
  *
- * `reversedView` is a prebuilt `reversedAsOf` set, for a caller whose
- * `recentTxns` is a cut of the evidence but whose reversals must be read over
- * all of it (#413). Absent, it is built over `recentTxns`.
+ * A charge dated after today is one the bank lists ahead (#416): it keeps the
+ * series live like any other, but it is the next charge, not the last one, so
+ * the projection is its day; a charge dated today has happened.
  *
  * Comparison uses UTC integer day-floor arithmetic, mirroring the `datesWithin`
  * semantics in src/lib/transaction-matching/dates.ts. So `today` should be the
@@ -233,14 +280,31 @@ export function projectSeries(
   recentTxns: readonly DetectionTransaction[],
   today: Date,
   syncDay: SyncDay | null,
-  reversedView?: ReadonlySet<string>,
 ): SeriesProjection[] {
+  return projectSeriesFrom(patterns, seriesView(recentTxns, today), syncDay);
+}
+
+/**
+ * {@link projectSeries} over a view a caller already built, judged on the day
+ * it was built for. Liveness reads the charges dated through `through`
+ * (YYYY-MM-DD) when given: a caller whose reversals and postings read all the
+ * evidence but whose verdict stops at a month's end (#413). A posting's
+ * reference is the postings before it, so the charges up to that day are the
+ * same as over evidence cut there.
+ */
+export function projectSeriesFrom(
+  patterns: readonly PersistedRecurringPattern[],
+  view: SeriesView,
+  syncDay: SyncDay | null,
+  through?: string,
+): SeriesProjection[] {
+  const { today } = view;
   const end = silenceEnd(today, syncDay);
-  const index = indexChargesByMerchant(recentTxns);
-  const reversed = reversedView ?? reversedAsOf(recentTxns, today.toISOString().slice(0, 10));
+  const todayDay = isoDay(today);
 
   return patterns.map((pattern) => {
-    const observed = seriesCharges(pattern.merchant, index, reversed).charges;
+    const { charges } = view.postings(pattern.merchant);
+    const observed = through === undefined ? charges : charges.filter((t) => t.date <= through);
 
     if (observed.length === 0) {
       return { patternId: pattern.id, isLive: false, evidence: null };
@@ -252,8 +316,17 @@ export function projectSeries(
         ? null
         : Math.floor((end.getTime() - lastObservedChargeDate.getTime()) / MS_PER_DAY);
 
-    const projectedDate = new Date(lastObservedChargeDate.getTime());
-    projectedDate.setUTCDate(projectedDate.getUTCDate() + cadenceIntervalDays(pattern.cadence));
+    const lastPast = observed.findLast((t) => t.date <= todayDay);
+    const listedAhead = observed.find((t) => t.date > todayDay);
+    const lastChargeThroughToday = lastPast ? dayAtUtcMidnight(lastPast.date) : null;
+
+    let projectedDate: Date;
+    if (listedAhead) {
+      projectedDate = dayAtUtcMidnight(listedAhead.date);
+    } else {
+      projectedDate = new Date(lastObservedChargeDate.getTime());
+      projectedDate.setUTCDate(projectedDate.getUTCDate() + cadenceIntervalDays(pattern.cadence));
+    }
 
     const last3 = observed.slice(-3).map((txn) => Math.abs(txn.chargedAmount));
 
@@ -262,6 +335,7 @@ export function projectSeries(
       isLive: silenceDays === null || silenceDays < dormancyThreshold(pattern.cadence),
       evidence: {
         lastObservedChargeDate,
+        lastChargeThroughToday,
         silenceDays,
         projectedDate,
         observedAmount: last3.reduce((sum, amount) => sum + amount, 0) / last3.length,
