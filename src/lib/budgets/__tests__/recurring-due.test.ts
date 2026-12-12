@@ -232,6 +232,17 @@ describe("recurringDueThisMonth", () => {
       ]);
     });
 
+    it("reads a past month's charge reversed after the month's end as not arrived, as the missed-payment view does", () => {
+      const world: RecurringWorld = { ...reversedAcrossMonths, month: { year: 2026, month: 6 } };
+      const { charges, due } = ruleOf(world);
+      expect(charges.map((c) => ({ id: c.id, arrived: c.arrived }))).toEqual([
+        { id: "series-Invented Stream", arrived: true },
+      ]);
+      expect(listed(due)).toEqual([
+        { id: "series-Invented Stream", date: "2026-06-28", late: true, awaitingCategory: false },
+      ]);
+    });
+
     const juneOn14 = (patterns: RecurringWorld["patterns"], rows: RecurringWorld["rows"]) =>
       ({
         month: { year: 2026, month: 6 },

@@ -191,6 +191,8 @@ type SeriesMonth = {
  * the home calendar day. Evidence stops at the month's
  * end: rows the bank already lists for later months (installments) would
  * otherwise make a series' latest charge next month's and hide this month's.
+ * The reversal view is the exception: it reads all the evidence, so a credit
+ * after a past month's end still reverses its posting (#413).
  *
  * A series' latest charge this month decides it: dated after today, the bank
  * lists it ahead and it is due that day; up to today, it has arrived when it
@@ -215,7 +217,7 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
     dayAtUtcMidnight(today),
     input.syncDay,
   );
-  const reversedToday = reversedAsOf(evidence, today);
+  const reversedToday = reversedAsOf(input.transactions, today);
   const index = indexChargesByMerchant(evidence);
   const series: SeriesMonth[] = [];
 
@@ -273,6 +275,26 @@ function group(charges: RecurringListedCharge[]): RecurringGroup {
 }
 
 /**
+ * Credits dated after the month's end and up to today, as the judge's reversal
+ * view needs them: a past month's posting is reversed as of today by a credit
+ * the month's own rows don't hold (#413). They only pair with debits; no
+ * figure reads them. None exist for the running month.
+ */
+function creditsAfterMonth(input: RecurringDueInput, monthEnd: string): OutlookRow[] {
+  return input.transactions
+    .filter((t) => t.chargedAmount > 0 && t.date > monthEnd && t.date <= input.today)
+    .map((t) => ({
+      id: t.id,
+      date: t.date,
+      description: t.description,
+      chargedAmount: t.chargedAmount,
+      categoryId: t.categoryId ?? null,
+      categoryType: (t.categoryType ?? null) as OutlookRow["categoryType"],
+      reconciliationRole: null,
+    }));
+}
+
+/**
  * The rule, whole: each live series' charge for the month, which of them are
  * still due in it (on which day, late or not), and the other live series'
  * next charges within `horizonDays` of today (ADR-0012's 31-day horizon). A
@@ -289,7 +311,7 @@ export function recurringDueThisMonth(
   const charges = series.map((s) => s.charge);
   const { due } = judgeRecurring(
     charges,
-    countedRows(input.rows, month, today),
+    [...countedRows(input.rows, month, today), ...creditsAfterMonth(input, monthEnd)],
     monthEnd,
     today,
     input.syncDay?.israelDay ?? null,
