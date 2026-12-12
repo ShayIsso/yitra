@@ -24,7 +24,6 @@ import {
   octoberSyncedWithoutSeptember,
   refundAcrossMonthBoundary,
   refundBesideSeriesCharge,
-  refundBesideSettlementLump,
   refundChainPastTheMonthBefore,
   series,
   settlementLumpBesideAnotherCharge,
@@ -480,49 +479,24 @@ describe("recurring still due this month, across the home surfaces", () => {
       },
     );
 
-    it.each([
-      ["in December", refundBesideSettlementLump, "2026-12-02", "2027-01-06"],
-      ["beside another charge", settlementLumpBesideAnotherCharge, "2026-03-04", "2026-04-06"],
-    ])(
-      "%s: pairs a flagged settlement lump on every surface as detection does",
-      async (_, w, chargeDate, nextMonthDay) => {
-        const chargeId = `Invented Stream@${chargeDate}`;
-        expect(reversedAsOf(evidenceOf(w.rows), w.today).has(chargeId)).toBe(false);
+    it("leaves a flagged settlement lump out of the pairing on every month surface, while detection's own reading pairs it, as on main", async () => {
+      const w = settlementLumpBesideAnotherCharge;
+      const chargeId = "Invented Stream@2026-03-04";
+      expect(reversedAsOf(evidenceOf(w.rows), w.today).has(chargeId)).toBe(false);
+      expect(await subscriptionsPage(w)).toMatchObject({ missed: [], dormant: [] });
 
-        const { outlook, insight, thisMonth, later } = await surfaces(w);
-        for (const figure of [outlook, insight, thisMonth]) {
-          expect(figure).toEqual({ ids: [], count: 0, total: 0, late: [] });
-        }
-        expect(later).toEqual(["series-Invented Stream"]);
-        expect(await subscriptionsPage(w)).toMatchObject({ missed: [], dormant: [] });
+      const { outlook, insight, thisMonth } = await surfaces(w);
+      expect(outlook.ids).toEqual(["series-Invented Stream"]);
+      expect(insight).toEqual(outlook);
+      expect(thisMonth).toEqual(outlook);
 
-        const hero = (world: RecurringWorld) =>
-          getMonthOutlookWithStore(
-            world.month,
-            { today: world.today, now: world.now },
-            outlookStore(world),
-          );
-        const creditPairingNothing = {
-          ...w,
-          rows: w.rows.map((r) =>
-            r.id === "bank reversal" ? { ...r, categoryId: "cat-other" } : r,
-          ),
-        };
-        expect(await hero(w)).toEqual(await hero(creditPairingNothing));
-
-        expect(await biggestExpenseCard(w)).toMatchObject({ transactionId: chargeId });
-        const recap = await recapCard(w, nextMonthDay);
-        expect(recap).toMatchObject({ mostExpensiveDay: { date: chargeDate, amount: 40 } });
-        const figures = (card: typeof recap) => {
-          if (card?.kind !== "recap") throw new Error("expected a recap");
-          const { income, expenses, netSavings, savingsRate } = card;
-          return { income, expenses, netSavings, savingsRate };
-        };
-        expect(figures(recap)).toEqual(
-          figures(await recapCard(creditPairingNothing, nextMonthDay)),
-        );
-      },
-    );
+      expect(await biggestExpenseCard(w)).toMatchObject({
+        transactionId: "Invented Bakery@2026-03-06",
+      });
+      expect(await recapCard(w, "2026-04-06")).toMatchObject({
+        mostExpensiveDay: { date: "2026-03-06", amount: 25 },
+      });
+    });
 
     it("accepted consequence: a chain of five refunds reaching back past the month before still reverses the series' charge in the biggest-expense read alone", async () => {
       const w = refundChainPastTheMonthBefore;

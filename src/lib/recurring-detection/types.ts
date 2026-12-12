@@ -1,3 +1,5 @@
+import type { ReconciliationRole } from "@/lib/analytics";
+
 /** The three cadences we detect. Annual = once per year. */
 export type Cadence = "monthly" | "quarterly" | "annual";
 
@@ -39,6 +41,12 @@ export type DetectionTransaction = {
   /** Pairs a reversed posting with its credit. Absent: uncategorized, never reversed. */
   categoryId?: string | null;
   categoryType?: string | null;
+  /**
+   * Detection never reads it: its evidence pairs a flagged settlement lump. The
+   * due rule and the month outlook drop one from their reversal view, as every
+   * month reader does (CONTEXT.md "reversed posting").
+   */
+  reconciliationRole?: ReconciliationRole;
 };
 
 /**

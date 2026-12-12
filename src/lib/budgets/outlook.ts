@@ -32,11 +32,12 @@ import {
   syncDayOf,
   type MonthDataReach,
 } from "@/lib/calendar";
-import { reversalCreditsAsOf, type DetectionTransaction } from "@/lib/recurring-detection";
+import type { DetectionTransaction } from "@/lib/recurring-detection";
 import { isMonthClosed, monthElapsed, type YearMonth } from "./pace";
 import { countedRows, type OutlookRow } from "./outlook-rows";
 import {
   judgeRecurring,
+  monthReversalsAsOf,
   recurringTotal,
   type DueRecurringCharge,
   type OutlookRecurringCharge,
@@ -89,13 +90,13 @@ export type MonthOutlookInput = {
   rows: OutlookRow[];
   /**
    * The recurring evidence `recurring` was judged on (`recurringDueThisMonth`'s
-   * `transactions`). Reversals are judged on it, as of today and as of the
-   * data day, so the hero pairs exactly as the due rule and recurring
-   * detection do (#412, #353). No figure reads it.
+   * `transactions`). Reversals are judged on it as the due rule judges them
+   * ({@link monthReversalsAsOf}), as of today and as of the data day, so the
+   * hero and the due list pair alike (#412, #353). No figure reads it.
    *
    * The store always passes it. Only unit tests omit it, and then the month's
-   * counted rows pair alone: no month before and no flagged lump, the reading
-   * #412 replaced. It stays optional because the outlook suites build their
+   * counted rows pair alone, without the month before: the reading #412
+   * replaced. It stays optional because the outlook suites build their
    * inputs in several local helpers, not one.
    */
   reversalEvidence?: readonly DetectionTransaction[];
@@ -347,7 +348,7 @@ function reversalPairing(
   today: string,
 ): ReversalPairing {
   const creditsAsOf = evidence
-    ? (day: string) => reversalCreditsAsOf(evidence, day)
+    ? (day: string) => monthReversalsAsOf(evidence, day)
     : (day: string) => reversalCredits(counted.filter((r) => r.date <= day));
   const dateOf = new Map([...(evidence ?? []), ...counted].map((r) => [r.id, r.date]));
   const onToday = creditsAsOf(today);

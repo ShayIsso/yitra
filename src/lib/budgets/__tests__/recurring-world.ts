@@ -110,14 +110,17 @@ export function evidenceOf(rows: readonly OutlookRow[]): DetectionTransaction[] 
         ? !internal.includes(r.categoryType ?? "")
         : r.chargedAmount > 0 && r.categoryType === "expense",
     )
-    .map(({ id, description, date, chargedAmount, categoryId, categoryType }) => ({
-      id,
-      description,
-      date,
-      chargedAmount,
-      categoryId,
-      categoryType,
-    }));
+    .map(
+      ({ id, description, date, chargedAmount, categoryId, categoryType, reconciliationRole }) => ({
+        id,
+        description,
+        date,
+        chargedAmount,
+        categoryId,
+        categoryType,
+        reconciliationRole: reconciliationRole ?? undefined,
+      }),
+    );
 }
 
 const monthPrefix = ({ year, month }: YearMonth) => `${year}-${String(month).padStart(2, "0")}-`;
@@ -330,31 +333,12 @@ export const refundAcrossMonthBoundary: RecurringWorld = {
 
 /**
  * #412: a flagged settlement lump that still carries the series' category, at
- * its amount, on the 4th, and a bank-worded credit on the 5th. Recurring
- * evidence holds the lump, so the credit takes it back, the nearer debit, and
- * the series' charge on the 2nd stands on every surface.
- */
-export const refundBesideSettlementLump: RecurringWorld = {
-  month: { year: 2026, month: 12 },
-  today: "2026-12-07",
-  now: new Date("2026-12-07T09:00:00Z"),
-  patterns: [series("Invented Stream")],
-  rows: [
-    debit("Invented Stream", "2026-10-02", 40, SHARED_CATEGORY),
-    debit("Invented Stream", "2026-11-02", 40, SHARED_CATEGORY),
-    debit("Invented Stream", "2026-12-02", 40, SHARED_CATEGORY),
-    debit("Invented Card Bill", "2026-12-04", 40, {
-      ...SHARED_CATEGORY,
-      reconciliationRole: "settlement_lump",
-    }),
-    { ...debit("Invented Bank Reversal", "2026-12-05", -40, SHARED_CATEGORY), id: "bank reversal" },
-  ],
-};
-
-/**
- * #412: the same lump in March, beside another merchant's smaller charge, so
- * a reader that left the lump out of its pairing would name that charge the
- * month's biggest expense.
+ * its amount, the day after the series' charge, and a bank-worded credit
+ * three days later. Every month reader leaves the lump out of the pairing, so
+ * the credit takes back the series' charge on every month surface and another
+ * merchant's smaller charge is the month's biggest expense. Recurring
+ * detection's evidence pairs the lump instead and holds the charge as
+ * arrived, a difference that predates #412 (CONTEXT.md "reversed posting").
  */
 export const settlementLumpBesideAnotherCharge: RecurringWorld = {
   month: { year: 2026, month: 3 },
@@ -542,6 +526,5 @@ export const WORLDS = {
   unevenAmounts,
   refundBesideSeriesCharge,
   refundAcrossMonthBoundary,
-  refundBesideSettlementLump,
   settlementLumpBesideAnotherCharge,
 };

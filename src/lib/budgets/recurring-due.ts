@@ -8,11 +8,18 @@
  * Server-only: it reads the analytics and recurring-detection indexes, which
  * pull the DB client. Client code may import its types, never its values.
  */
-import { monthDateRange, outflowContribution, reversedPostingIds, toAgorot } from "@/lib/analytics";
+import {
+  excludeSettlementLumps,
+  monthDateRange,
+  outflowContribution,
+  reversedPostingIds,
+  toAgorot,
+} from "@/lib/analytics";
 import {
   DEFAULT_HORIZON_DAYS,
   indexChargesByMerchant,
   projectSeries,
+  reversalCreditsAsOf,
   reversedAsOf,
   seriesCharges,
   type Cadence,
@@ -83,9 +90,10 @@ const isoOf = (date: Date): string => date.toISOString().slice(0, 10);
  * today, and as of the data day for its projection.
  *
  * `reversed` is the reversal view as of the day judged. Both callers hand the
- * one view over the recurring evidence, so the hero and the due list pair
- * alike (CONTEXT.md "reversed posting"); `rows` then only weigh what the
- * arrived postings hold. Absent, `rows` pair alone.
+ * one view over the recurring evidence without flagged lumps
+ * ({@link monthReversalsAsOf}), so the hero and the due list pair alike;
+ * `rows` then only weigh what the arrived postings hold. Absent, `rows` pair
+ * alone.
  *
  * Late needs `oldestSyncDay` too: only data that covers a due date can say the
  * charge missed it (CONTEXT.md "recurring due this month", #400).
@@ -210,11 +218,12 @@ type SeriesMonth = {
  * projects to Mar 2, one on the 1st of a 31-day month onto the 31st), so it
  * only dates a charge beyond the month.
  */
-function seriesMonths(input: RecurringDueInput, reversedToday: ReadonlySet<string>): SeriesMonth[] {
+function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
   const { month, today } = input;
   const { from, to } = monthDateRange(month.year, month.month);
   const spendIds = spendRowIds(input.rows);
   const evidence = input.transactions.filter((t) => t.date <= to);
+  const reversedToday = reversedAsOf(input.transactions, today);
   const projections = projectSeries(
     input.patterns,
     evidence,
@@ -279,6 +288,20 @@ function group(charges: RecurringListedCharge[]): RecurringGroup {
 }
 
 /**
+ * The reversal view a month reader judges arrivals on, as of `day`: every
+ * evidence row pairs, before the month and after it (#413, #412), but a
+ * flagged settlement lump does not, as in every month reader and unlike
+ * recurring detection (CONTEXT.md "reversed posting"). Each reversed
+ * posting's id, mapped to its credit's.
+ */
+export function monthReversalsAsOf(
+  evidence: readonly DetectionTransaction[],
+  day: string,
+): Map<string, string> {
+  return reversalCreditsAsOf(excludeSettlementLumps(evidence), day);
+}
+
+/**
  * The rule, whole: each live series' charge for the month, which of them are
  * still due in it (on which day, late or not), and the other live series'
  * next charges within `horizonDays` of today (ADR-0012's 31-day horizon). A
@@ -291,10 +314,7 @@ export function recurringDueThisMonth(
 ): RecurringDueThisMonth {
   const { month, today } = input;
   const { to: monthEnd } = monthDateRange(month.year, month.month);
-  // One reversal view over all the evidence, before the month and after it, so
-  // the verdict pairs exactly as detection does (#413, #412).
-  const reversedToday = reversedAsOf(input.transactions, today);
-  const series = seriesMonths(input, reversedToday);
+  const series = seriesMonths(input);
   const charges = series.map((s) => s.charge);
   const { due } = judgeRecurring(
     charges,
@@ -302,7 +322,7 @@ export function recurringDueThisMonth(
     monthEnd,
     today,
     input.syncDay?.israelDay ?? null,
-    reversedToday,
+    new Set(monthReversalsAsOf(input.transactions, today).keys()),
   );
   const dueById = new Map(due.map((c) => [c.id, c]));
 
