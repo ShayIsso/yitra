@@ -16,6 +16,8 @@ import {
   lastDayOfMonth,
   late,
   listedAhead,
+  listedAfterMonthEnd,
+  listedAheadOnDecember14,
   longCadences,
   nextCycle,
   refundAcrossMonthBoundary,
@@ -156,6 +158,43 @@ describe("recurringDueThisMonth", () => {
     expect(later.charges.map((c) => [c.id, c.date])).toEqual([
       ["series-Invented License", "2028-03-01"],
     ]);
+  });
+
+  describe("a charge the bank lists ahead is the next payment (#416)", () => {
+    it("dates a later charge the bank already lists after the month's end to that day, not its projection", () => {
+      const { due, later } = ruleOf(listedAfterMonthEnd);
+      expect(due.charges).toEqual([]);
+      expect(later.charges.map((c) => [c.id, c.date])).toEqual([
+        ["series-Invented Gym", "2027-01-06"],
+      ]);
+    });
+
+    it("leaves a series out of later when the charge the bank lists after the month is beyond the horizon", () => {
+      // Arrived 1 December; the card lists January's for the 2nd, 32 days out.
+      const world: RecurringWorld = {
+        month: { year: 2026, month: 12 },
+        today: "2026-12-01",
+        now: new Date("2026-12-01T09:00:00Z"),
+        patterns: [series("Invented Gym")],
+        rows: [
+          debit("Invented Gym", "2026-10-01", 64),
+          debit("Invented Gym", "2026-11-01", 64),
+          debit("Invented Gym", "2026-12-01", 64),
+          debit("Invented Gym", "2027-01-02", 64),
+        ],
+      };
+      const { due, later } = ruleOf(world);
+      expect(due.charges).toEqual([]);
+      expect(later.charges).toEqual([]);
+    });
+
+    it("lists a charge listed ahead within the month once, under due, and its next cycle nowhere", () => {
+      const { due, later } = ruleOf(listedAheadOnDecember14);
+      expect(listed(due)).toEqual([
+        { id: "series-Invented Gym", date: "2026-12-22", late: false, awaitingCategory: false },
+      ]);
+      expect(later.charges).toEqual([]);
+    });
   });
 
   it("never dates a later charge inside the month, whatever the day-interval projection says", () => {

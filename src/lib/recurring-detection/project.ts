@@ -154,14 +154,26 @@ export function seriesCharges(
 
 /** What the window's matching charges say about one series. All-or-nothing. */
 export type ChargeEvidence = {
-  /** Most recent observed matching charge. */
+  /**
+   * Most recent observed matching charge, one the bank lists ahead included:
+   * a charge already in the data keeps its series live (ADR-0012, #416).
+   */
   lastObservedChargeDate: Date;
   /**
-   * Days from that charge to the sync day (never past today): CONTEXT.md
-   * "silence". Null with no successful sync: no day has been read.
+   * The latest matching charge dated on or before today: the last charge that
+   * has happened. Null when the bank lists every one ahead.
+   */
+  lastChargeThroughToday: Date | null;
+  /**
+   * Days from `lastObservedChargeDate` to the sync day (never past today):
+   * CONTEXT.md "silence". Null with no successful sync: no day has been read.
    */
   silenceDays: number | null;
-  /** That charge + the cadence interval. May be in the past. */
+  /**
+   * The next charge (CONTEXT.md "projected charge"): the earliest one dated
+   * after today, which the bank already lists, else the last charge + the
+   * cadence interval. May be in the past.
+   */
   projectedDate: Date;
   /** Mean of the last ≤3 series charges (absolute): the observed amount, CONTEXT.md `series charge`. */
   observedAmount: number;
@@ -187,7 +199,7 @@ export type ProjectedCharge = {
   /** User-set name; the UI prefers it over `merchant`. */
   displayName: string | null;
   cadence: Cadence;
-  /** Last observed charge + cadence interval. In the past while the series is overdue but live. */
+  /** The evidence's `projectedDate`. In the past while the series is overdue but live. */
   projectedDate: Date;
   /** Mean of the last ≤3 series charges — the evidence's `observedAmount`. */
   expectedAmount: number;
@@ -203,7 +215,8 @@ export type UpcomingChargesForecast = {
 /**
  * Horizon wide enough that every live monthly series appears exactly once:
  * a live monthly series is at most 44 days silent, so its projection lands no
- * further out than 30 days (ADR-0012).
+ * further out than 30 days (ADR-0012). One whose next charge the bank already
+ * lists is forecast on that day instead, so it is in only when that day is.
  */
 export const DEFAULT_HORIZON_DAYS = 31;
 
@@ -228,6 +241,10 @@ function silenceEnd(today: Date, syncDay: SyncDay | null): Date | null {
  * a credit already in the data has reversed its debit whatever day the data
  * reaches, but days after the sync are unknown, not silent.
  *
+ * A charge dated after today is one the bank lists ahead (#416): it keeps the
+ * series live like any other, but it is the next charge, not the last one, so
+ * the projection is its day; a charge dated today has happened.
+ *
  * `reversedView` is a prebuilt `reversedAsOf` set, for a caller whose
  * `recentTxns` is a cut of the evidence but whose reversals must be read over
  * all of it (#413). Absent, it is built over `recentTxns`.
@@ -245,8 +262,9 @@ export function projectSeries(
   reversedView?: ReadonlySet<string>,
 ): SeriesProjection[] {
   const end = silenceEnd(today, syncDay);
+  const todayDay = today.toISOString().slice(0, 10);
   const index = indexChargesByMerchant(recentTxns);
-  const reversed = reversedView ?? reversedAsOf(recentTxns, today.toISOString().slice(0, 10));
+  const reversed = reversedView ?? reversedAsOf(recentTxns, todayDay);
 
   return patterns.map((pattern) => {
     const observed = seriesCharges(pattern.merchant, index, reversed).charges;
@@ -261,8 +279,17 @@ export function projectSeries(
         ? null
         : Math.floor((end.getTime() - lastObservedChargeDate.getTime()) / MS_PER_DAY);
 
-    const projectedDate = new Date(lastObservedChargeDate.getTime());
-    projectedDate.setUTCDate(projectedDate.getUTCDate() + cadenceIntervalDays(pattern.cadence));
+    const lastPast = observed.findLast((t) => t.date <= todayDay);
+    const listedAhead = observed.find((t) => t.date > todayDay);
+    const lastChargeThroughToday = lastPast ? dayAtUtcMidnight(lastPast.date) : null;
+
+    let projectedDate: Date;
+    if (listedAhead) {
+      projectedDate = dayAtUtcMidnight(listedAhead.date);
+    } else {
+      projectedDate = new Date(lastObservedChargeDate.getTime());
+      projectedDate.setUTCDate(projectedDate.getUTCDate() + cadenceIntervalDays(pattern.cadence));
+    }
 
     const last3 = observed.slice(-3).map((txn) => Math.abs(txn.chargedAmount));
 
@@ -271,6 +298,7 @@ export function projectSeries(
       isLive: silenceDays === null || silenceDays < dormancyThreshold(pattern.cadence),
       evidence: {
         lastObservedChargeDate,
+        lastChargeThroughToday,
         silenceDays,
         projectedDate,
         observedAmount: last3.reduce((sum, amount) => sum + amount, 0) / last3.length,
