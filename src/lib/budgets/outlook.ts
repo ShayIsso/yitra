@@ -346,9 +346,10 @@ function reversalPairing(
   evidence: readonly DetectionTransaction[] | undefined,
   counted: readonly OutlookRow[],
   today: string,
+  monthEnd: string,
 ): ReversalPairing {
   const creditsAsOf = evidence
-    ? (day: string) => monthReversalsAsOf(evidence, day)
+    ? (day: string) => monthReversalsAsOf(evidence, day, monthEnd)
     : (day: string) => reversalCredits(counted.filter((r) => r.date <= day));
   const dateOf = new Map([...(evidence ?? []), ...counted].map((r) => [r.id, r.date]));
   const onToday = creditsAsOf(today);
@@ -577,7 +578,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
   }
 
   const monthEnd = isoDay(month, elapsed.daysInMonth);
-  const pairing = reversalPairing(input.reversalEvidence, counted, today);
+  const pairing = reversalPairing(input.reversalEvidence, counted, today, monthEnd);
   const { due: dueCharges } = judgeRecurring(
     input.recurring,
     counted,

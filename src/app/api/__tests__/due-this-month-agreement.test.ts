@@ -479,7 +479,7 @@ describe("recurring still due this month, across the home surfaces", () => {
       },
     );
 
-    it("leaves a flagged settlement lump out of the pairing on every month surface, while detection's own reading pairs it, as on main", async () => {
+    it("leaves a flagged settlement lump out of the pairing on every month surface, while detection's own reading pairs it", async () => {
       const w = settlementLumpBesideAnotherCharge;
       const chargeId = "Invented Stream@2026-03-04";
       expect(reversedAsOf(evidenceOf(w.rows), w.today).has(chargeId)).toBe(false);

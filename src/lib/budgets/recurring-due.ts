@@ -288,17 +288,23 @@ function group(charges: RecurringListedCharge[]): RecurringGroup {
 }
 
 /**
- * The reversal view a month reader judges arrivals on, as of `day`: every
- * evidence row pairs, before the month and after it (#413, #412), but a
- * flagged settlement lump does not, as in every month reader and unlike
- * recurring detection (CONTEXT.md "reversed posting"). Each reversed
- * posting's id, mapped to its credit's.
+ * The reversal view the due rule and the month outlook judge arrivals on, as
+ * of `day`: every evidence row pairs, before the month and after it (#413,
+ * #412), but a flagged settlement lump dated by `monthEnd` does not, as the
+ * month's counted rows never held one (CONTEXT.md "reversed posting"). Each
+ * reversed posting's id, mapped to its credit's.
+ *
+ * A lump dated after the month still pairs: the rows after the month were
+ * read without their flag before #412, and #412 changes nothing about lumps.
+ * Whether any reader should pair a lump is open (#412's PR, "for the owner").
  */
 export function monthReversalsAsOf(
   evidence: readonly DetectionTransaction[],
   day: string,
+  monthEnd: string,
 ): Map<string, string> {
-  return reversalCreditsAsOf(excludeSettlementLumps(evidence), day);
+  const throughMonth = excludeSettlementLumps(evidence.filter((t) => t.date <= monthEnd));
+  return reversalCreditsAsOf([...throughMonth, ...evidence.filter((t) => t.date > monthEnd)], day);
 }
 
 /**
@@ -314,6 +320,8 @@ export function recurringDueThisMonth(
 ): RecurringDueThisMonth {
   const { month, today } = input;
   const { to: monthEnd } = monthDateRange(month.year, month.month);
+  // The series' charges come from detection's own view (lumps pair there), the
+  // arrival verdict from the month readers' (CONTEXT.md "reversed posting").
   const series = seriesMonths(input);
   const charges = series.map((s) => s.charge);
   const { due } = judgeRecurring(
@@ -322,7 +330,7 @@ export function recurringDueThisMonth(
     monthEnd,
     today,
     input.syncDay?.israelDay ?? null,
-    new Set(monthReversalsAsOf(input.transactions, today).keys()),
+    new Set(monthReversalsAsOf(input.transactions, today, monthEnd).keys()),
   );
   const dueById = new Map(due.map((c) => [c.id, c]));
 
