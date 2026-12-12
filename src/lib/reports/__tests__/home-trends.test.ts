@@ -513,9 +513,7 @@ describe("buildHomeTrends — a running month compared through the data day (#41
   });
 });
 
-describe("buildHomeTrends — a sync on today changes nothing (#415)", () => {
-  // Generated invented months, their days drawn from a fixed list.
-  const DAYS = [1, 2, 4, 5, 6, 7, 8, 9, 14, 16, 17, 18, 21, 22, 23, 24, 25, 27, 28];
+describe("buildHomeTrends — a sync on today against no data day, over generated months (#415)", () => {
   const LEAVES = ["grocery", "dining", "transport", "salary", "fund"];
   const AMOUNTS = [50, 100, 250, 400, 600, 1000, 2500];
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -528,27 +526,30 @@ describe("buildHomeTrends — a sync on today changes nothing (#415)", () => {
     };
     const pick = <T>(xs: readonly T[]) => xs[Math.floor(next() * xs.length)];
     const monthAt = (index: number) => ({ year: Math.floor(index / 12), month: (index % 12) + 1 });
+    /** A day of `m`, any of its days from the 1st to its last. */
+    const dateIn = (m: Month) => {
+      const days = new Date(Date.UTC(m.year, m.month, 0)).getUTCDate();
+      return `${m.year}-${pad(m.month)}-${pad(1 + Math.floor(next() * days))}`;
+    };
     const todayIndex = 2026 * 12 + Math.floor(next() * 12);
-    const todayMonth = monthAt(todayIndex);
-    const today = `${todayMonth.year}-${pad(todayMonth.month)}-${pad(pick(DAYS))}`;
+    const today = dateIn(monthAt(todayIndex));
     const rows: HomeTrendRow[] = [];
     for (let back = 0; back < 14; back++) {
       const m = monthAt(todayIndex - back);
       for (let i = Math.floor(next() * 9); i > 0; i--) {
         const leaf = pick(LEAVES);
         const sign = leaf === "salary" || next() < 0.1 ? 1 : -1;
-        rows.push(row(`${m.year}-${pad(m.month)}-${pad(pick(DAYS))}`, leaf, sign * pick(AMOUNTS)));
+        rows.push(row(dateIn(m), leaf, sign * pick(AMOUNTS)));
       }
     }
     return { selected: monthAt(todayIndex - pick([0, 0, 0, 1, 2, 11])), today, rows };
   }
 
-  it("draws every figure and caption field as the comparison through today did", () => {
-    for (let seed = 1; seed <= 300; seed++) {
+  it("gives byte-identical output for a sync on today and for no data day, the through-today path", () => {
+    for (let seed = 1; seed <= 500; seed++) {
       const { selected, today, rows } = world(seed);
       const asOf = (syncDay: SyncDay | null) =>
         JSON.stringify(buildHomeTrends(input(selected, today, rows, ALL_HISTORY, syncDay)));
-      // No data day is the path every month took before #415: through today.
       expect(asOf({ israelDay: today }), `seed ${seed}`).toBe(asOf(null));
     }
   });
