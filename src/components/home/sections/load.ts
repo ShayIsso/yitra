@@ -13,6 +13,8 @@ export type SectionLoad<T> = {
   failed: boolean;
   /** A read has not been answered yet. */
   pending: boolean;
+  /** `data` is the key's own, kept on screen while a re-read is pending. */
+  current: boolean;
   retry: () => void;
 };
 
@@ -41,6 +43,7 @@ export function useSectionLoad<T>(url: string, key: string, refreshKey: string):
     last: load.data,
     failed: data === null && load.failed,
     pending: load.pending,
+    current: load.current,
     retry,
   };
 }

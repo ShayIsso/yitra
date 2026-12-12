@@ -341,6 +341,7 @@ export function HomeScreen({
           refreshKey={sectionsKey}
           visible={sectionsShown}
           syncFact={syncFact}
+          outlookAnswered={!outlook.pending}
           onSelect={select}
         />
       )}
@@ -355,6 +356,7 @@ export function HomeScreen({
           onMonthlyTargets={setTargets}
           today={homeDay}
           syncFact={syncFact}
+          outlookAnswered={!outlook.pending}
         />
       )}
 

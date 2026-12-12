@@ -9,6 +9,7 @@ import {
 import {
   monthSyncFact,
   notSyncedYetLine,
+  sectionFact,
   sectionFigures,
   type OutlookOf,
   type OutlookResponse,
@@ -219,5 +220,44 @@ describe("monthSyncFact and sectionFigures (#375)", () => {
       expect(surfacesAfter(...back)).toEqual(all("wait"));
       expect(surfacesAfter(...back, answer(3, "2026-12", thin()))).toEqual(all("unsynced"));
     });
+  });
+});
+
+describe("a section's re-read after a sync settles (#410)", () => {
+  // December had not synced; a sync then settles, so the outlook and a
+  // section both re-read (seq 2) and the outlook may answer first.
+  const before = [request(1, "2026-12"), answer(1, "2026-12", thin())];
+  const reread = [...before, request(2, "2026-12")];
+  const section = (...more: MonthLoadAction<Load>[]) =>
+    monthLoadView(run(...before, request(2, "2026-12"), ...more));
+  const figuresOf = (outlook: MonthLoadAction<Load>[], read: ReturnType<typeof section>) => {
+    const view = monthLoadView(run(...outlook));
+    return sectionFigures(sectionFact(monthSyncFact(view), !view.pending, read), DEC);
+  };
+
+  it("keeps the old fact with the old data while the outlook is pending too", () => {
+    expect(figuresOf(reread, section())).toEqual({ kind: "show", notSynced: NOT_SYNCED });
+  });
+
+  it("holds the skeleton when the outlook answers before the section's read", () => {
+    expect(figuresOf([...reread, answer(2, "2026-12", synced)], section())).toEqual({
+      kind: "wait",
+    });
+  });
+
+  it("holds it when the outlook's re-read failed too", () => {
+    expect(figuresOf([...reread, failure(2, "2026-12")], section())).toEqual({ kind: "wait" });
+  });
+
+  it("shows the new fact once the section's read lands", () => {
+    expect(
+      figuresOf([...reread, answer(2, "2026-12", synced)], section(answer(2, "2026-12", synced))),
+    ).toEqual({ kind: "show", notSynced: null });
+  });
+
+  it("leaves first load and a month switch to the existing hold", () => {
+    expect(sectionFact("synced", true, monthLoadView(run(request(1, "2026-12"))))).toBe("synced");
+    const switched = monthLoadView(run(...before, request(2, "2026-11")));
+    expect(sectionFact("synced", true, switched)).toBe("synced");
   });
 });

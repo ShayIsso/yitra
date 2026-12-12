@@ -76,6 +76,20 @@ export function monthSyncFact(
   return load.failed ? "synced" : "unknown";
 }
 
+/**
+ * The fact a section draws with. A section re-reading the month it shows still
+ * holds data read before the outlook that has since answered, so that data
+ * must not meet the outlook's new fact: it waits (a skeleton) for its own
+ * answer. While the outlook is pending too, fact and data are both the old ones.
+ */
+export function sectionFact(
+  fact: MonthSyncFact,
+  outlookAnswered: boolean,
+  read: Pick<MonthLoadView<unknown>, "current" | "pending">,
+): MonthSyncFact {
+  return outlookAnswered && read.current && read.pending ? "unknown" : fact;
+}
+
 /** How home's month figures below the hero draw: held as a skeleton, or shown. */
 export type SectionFigures = { kind: "wait" } | { kind: "show"; notSynced: string | null };
 

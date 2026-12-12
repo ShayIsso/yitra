@@ -8,7 +8,7 @@ import type { MonthlyTargetsData } from "@/lib/budgets";
 import type { Category } from "@/lib/categories";
 import type { SyncRunSummary } from "@/lib/sync/runs";
 import type { HomeMonth } from "../month";
-import { sectionFigures, type MonthSyncFact } from "../outlook-view";
+import { sectionFact, sectionFigures, type MonthSyncFact } from "../outlook-view";
 import { AccountsSection } from "./accounts-section";
 import { ACTIVITY_LIMIT, ActivitySection } from "./activity-section";
 import { AttentionSection } from "./attention-section";
@@ -48,6 +48,7 @@ export const HomeSections = React.memo(function HomeSections({
   onMonthlyTargets,
   today,
   syncFact,
+  outlookAnswered,
 }: {
   categories: Category[];
   month: HomeMonth;
@@ -58,6 +59,8 @@ export const HomeSections = React.memo(function HomeSections({
    * unknown; unsynced, the budgets show no pace and the merchants no list.
    */
   syncFact: MonthSyncFact;
+  /** The outlook has no read in flight: a section still re-reading holds its skeleton (`sectionFact`). */
+  outlookAnswered: boolean;
   /** Last run per current institution; [] when that read failed (unknown, not "none"). */
   lastSyncRuns: SyncRunSummary[];
   /** Hands the monthly targets up once read, so the target dialog needn't read them again. */
@@ -117,14 +120,15 @@ export const HomeSections = React.memo(function HomeSections({
   const day = today ?? israelCalendarDay(new Date());
   // The next re-read tries a failed balances read again.
   const balances = onboardingBalances(accounts.data, accounts.failed);
-  const figures = sectionFigures(syncFact, month);
+  const budgetsFigures = sectionFigures(sectionFact(syncFact, outlookAnswered, budgets), month);
+  const merchantsFigures = sectionFigures(sectionFact(syncFact, outlookAnswered, merchants), month);
   return (
     <div className="flex flex-col gap-6">
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-6">
-          <BudgetsSection load={budgets} categoriesById={categoriesById} figures={figures} />
+          <BudgetsSection load={budgets} categoriesById={categoriesById} figures={budgetsFigures} />
           <GoalsSection load={goals} />
-          <MerchantsSection load={merchants} figures={figures} />
+          <MerchantsSection load={merchants} figures={merchantsFigures} />
         </div>
         <div className="flex min-w-0 flex-col gap-6">
           <AttentionSection
