@@ -563,11 +563,9 @@ function LivenessText({ liveness }: { liveness: SubscriptionLiveness }) {
       return (
         <p className="text-body">
           <span className="tabular-nums">{expectedOn(liveness.projectedDate)}</span>
-          {liveness.lastChargeDate !== null && (
-            <span className="text-caption text-muted-foreground block">
-              חויב לאחרונה {formatDayMonth(liveness.lastChargeDate)}
-            </span>
-          )}
+          <span className="text-caption text-muted-foreground block">
+            חויב לאחרונה {formatDayMonth(liveness.lastChargeDate)}
+          </span>
         </p>
       );
     case "unsynced":

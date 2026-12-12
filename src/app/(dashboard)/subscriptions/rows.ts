@@ -31,7 +31,7 @@ import type {
  */
 export type SubscriptionLiveness =
   | { kind: "upcoming"; projectedDate: string; lastChargeDate: string | null; daysUntil: number }
-  | { kind: "passed"; projectedDate: string; lastChargeDate: string | null }
+  | { kind: "passed"; projectedDate: string; lastChargeDate: string }
   | { kind: "unsynced"; projectedDate: string; syncDay: string | null }
   | { kind: "silent"; lastChargeDate: string }
   | { kind: "no-evidence" };
@@ -86,15 +86,18 @@ export function toSubscriptionRow(
     const daysUntil =
       Math.ceil((evidence.projectedDate.getTime() - today.getTime()) / MS_PER_DAY) || 0;
     const projectedDate = isoDate(evidence.projectedDate);
-    const lastChargeDate =
-      evidence.lastChargeThroughToday && isoDate(evidence.lastChargeThroughToday);
     if (daysUntil >= 0) {
+      const lastChargeDate =
+        evidence.lastChargeThroughToday && isoDate(evidence.lastChargeThroughToday);
       liveness = { kind: "upcoming", projectedDate, lastChargeDate, daysUntil };
     } else if (syncDay === null || projectedDate >= syncDay.israelDay) {
       // The same cut #400 makes for "late": a charge due on the sync day may
       // post after the sync ran.
       liveness = { kind: "unsynced", projectedDate, syncDay: syncDay?.israelDay ?? null };
     } else {
+      // A projection before today means nothing is listed ahead (#416), so the
+      // latest charge is already on or before today.
+      const lastChargeDate = isoDate(evidence.lastObservedChargeDate);
       liveness = { kind: "passed", projectedDate, lastChargeDate };
     }
   }
