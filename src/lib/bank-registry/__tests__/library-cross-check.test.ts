@@ -59,22 +59,25 @@ const SCRAPERS_DIR = path.join(
   "scrapers",
 );
 
-/** The library factory's `case CompanyTypes.x: return new _y.default` plus `_y = require("./file")`. */
+/**
+ * The library factory's `case CompanyTypes.x: return new _y.default` plus `_y = require("./path")`.
+ * The path may be nested (Leumi lives at `./leumi/leumi` since 6.13).
+ */
 function scraperFileOf(company: CompanyTypes): string {
   const factory = readFileSync(path.join(SCRAPERS_DIR, "factory.js"), "utf8");
   const binding = new RegExp(`CompanyTypes\\.${company}:\\s*return new (\\w+)\\.default`).exec(
     factory,
   )?.[1];
   const file = binding
-    ? new RegExp(`var ${binding} = _interopRequireDefault\\(require\\("\\./([\\w-]+)"\\)\\)`).exec(
+    ? new RegExp(`var ${binding} = _interopRequireDefault\\(require\\("\\./([\\w/-]+)"\\)\\)`).exec(
         factory,
       )?.[1]
     : undefined;
   if (!file) throw new Error(`no scraper file found for ${company}`);
-  return file;
+  return path.join(SCRAPERS_DIR, file);
 }
 
-/** Follows the scraper's local requires, since a shared base class may be what asks. */
+/** Follows the scraper's requires that stay inside the scrapers directory, since a shared base class may be what asks. */
 function scraperConsumesOtpRetriever(company: CompanyTypes): boolean {
   const queue = [scraperFileOf(company)];
   const seen = new Set<string>();
@@ -82,9 +85,12 @@ function scraperConsumesOtpRetriever(company: CompanyTypes): boolean {
     const file = queue.shift()!;
     if (seen.has(file)) continue;
     seen.add(file);
-    const source = readFileSync(path.join(SCRAPERS_DIR, `${file}.js`), "utf8");
+    const source = readFileSync(`${file}.js`, "utf8");
     if (/\botpCodeRetriever\b/.test(source)) return true;
-    for (const match of source.matchAll(/require\("\.\/([\w-]+)"\)/g)) queue.push(match[1]);
+    for (const match of source.matchAll(/require\("(\.{1,2}\/[\w/.-]+)"\)/g)) {
+      const required = path.resolve(path.dirname(file), match[1]);
+      if (required.startsWith(SCRAPERS_DIR + path.sep)) queue.push(required);
+    }
   }
   return false;
 }
