@@ -14,24 +14,41 @@ type Row = ReconciliationTransaction & {
 export type WorldRow = Pick<
   ReconciliationTransaction,
   "id" | "bankAccountId" | "bankType" | "date" | "chargedAmount" | "description"
->;
+> &
+  Partial<
+    Pick<
+      ReconciliationTransaction,
+      "status" | "installmentNumber" | "installmentTotal" | "categoryId"
+    >
+  >;
+
+function stored(r: WorldRow): Row {
+  return {
+    status: "completed",
+    installmentNumber: null,
+    installmentTotal: null,
+    categoryId: null,
+    ...r,
+    reconciliationGroupId: null,
+    role: null,
+    confidence: null,
+    confirmedAt: null,
+  };
+}
 
 /**
  * An in-memory database shared by the reconciliation and inbox stores, so a
  * test can drive the real sequence: detect, reject in the inbox, detect again.
  */
 export function createWorld(seed: WorldRow[], options: { transferCategory?: boolean } = {}) {
-  const rows: Row[] = seed.map((r) => ({
-    ...r,
-    categoryId: null,
-    reconciliationGroupId: null,
-    role: null,
-    confidence: null,
-    confirmedAt: null,
-  }));
+  const rows: Row[] = seed.map(stored);
   const rejections: RejectedPair[] = [];
 
   const byId = (id: string) => rows.find((r) => r.id === id)!;
+
+  async function transferCategoryId(name: string): Promise<string | null> {
+    return options.transferCategory && name === "העברה פנימית" ? "cat-transfer" : null;
+  }
 
   function assign(groupId: string, ids: string[], role: (id: string) => Role, confidence: number) {
     for (const id of ids) {
@@ -57,14 +74,16 @@ export function createWorld(seed: WorldRow[], options: { transferCategory?: bool
         description: r.description,
         categoryId: r.categoryId,
         reconciliationGroupId: r.reconciliationGroupId,
+        reconciliationRole: r.role,
+        status: r.status,
+        installmentNumber: r.installmentNumber,
+        installmentTotal: r.installmentTotal,
       }));
     },
     async getRejectedPairs() {
       return toRejectedPairs(rejections);
     },
-    async getCategoryIdByName() {
-      return options.transferCategory ? "cat-transfer" : null;
-    },
+    getCategoryIdByName: transferCategoryId,
     async applyAutoReconciliation() {
       throw new Error("auto-apply of settlements is not modelled in this world");
     },
@@ -91,6 +110,16 @@ export function createWorld(seed: WorldRow[], options: { transferCategory?: bool
     async queueInterAccount(a) {
       assign(a.groupId, [a.outgoingSideId, a.incomingSideId], () => "transfer_pair", a.confidence);
     },
+    async queueReissuedCardPair(a) {
+      const free = a.txnIds.every((id) => {
+        const r = byId(id);
+        return r.reconciliationGroupId === null || r.role === "settlement_detail";
+      });
+      if (!free) return false;
+      assign(a.groupId, a.txnIds, () => "reissued_card_pair", a.confidence);
+      for (const id of a.txnIds) byId(id).confirmedAt = null;
+      return true;
+    },
   };
 
   const toInbox = (r: Row): InboxTransaction => ({
@@ -116,8 +145,18 @@ export function createWorld(seed: WorldRow[], options: { transferCategory?: bool
     async getGroupMembersByIds() {
       return new Map();
     },
-    async confirmGroup(groupId) {
+    async confirmGroup(groupId, _now, flips, release) {
       confirm(groupId);
+      for (const flip of flips) byId(flip.txnId).categoryId = flip.categoryId;
+      if (!release) return;
+      rejections.push(...release.rejections);
+      for (const id of release.txnIds) {
+        const r = byId(id);
+        r.reconciliationGroupId = null;
+        r.role = null;
+        r.confidence = null;
+        r.confirmedAt = null;
+      }
     },
     async clearGroup(groupIds, recordRejections = []) {
       rejections.push(...recordRejections);
@@ -142,24 +181,37 @@ export function createWorld(seed: WorldRow[], options: { transferCategory?: bool
       }
     },
     async setCategory() {},
-    async getCategoryIdByName() {
-      return null;
-    },
+    getCategoryIdByName: transferCategoryId,
     async getRulesOrderedByPriority() {
       return [];
+    },
+    async getCategoryType(categoryId) {
+      return categoryId === "cat-transfer" ? "transfer" : "expense";
+    },
+    async getReissuedCardSides(txnIds) {
+      return txnIds.map((id) => {
+        const r = byId(id);
+        const account = rows.filter((o) => o.bankAccountId === r.bankAccountId);
+        return {
+          id,
+          bankAccountId: r.bankAccountId,
+          laterInstallment: account.some(
+            (o) =>
+              o.description === r.description &&
+              o.installmentTotal === r.installmentTotal &&
+              o.chargedAmount === r.chargedAmount &&
+              (o.installmentNumber ?? 0) > (r.installmentNumber ?? 0) &&
+              o.date > r.date,
+          ),
+          accountEarliest: account.map((o) => o.date).sort()[0],
+        };
+      });
     },
   };
 
   return {
     addRow(r: WorldRow) {
-      rows.push({
-        ...r,
-        categoryId: null,
-        reconciliationGroupId: null,
-        role: null,
-        confidence: null,
-        confirmedAt: null,
-      });
+      rows.push(stored(r));
     },
     queueSuspected(id: string) {
       assign(`suspect-${id}`, [id], () => "transfer_pair", 0.5);

@@ -100,6 +100,7 @@ docker compose --profile production up -d --build
 Notes:
 
 - The container does not run migrations. Apply them with `npm run db:migrate` from a checkout, against the compose database (the default `DATABASE_URL` in `.env.example` reaches it on `localhost:5432`), before the first start and after any update that adds a file under `drizzle/`.
+- Once, after applying migration `0012` and before the next sync, queue the re-issued card pairs already in your history (one installment listed on an old and a new card number) for the Reconciliation inbox: `npx tsx scripts/reissued-card-history-pass.ts` prints the database name and how many pairs it would queue, and `--apply` queues them. It never confirms, re-categorizes or deletes anything, and a second run queues nothing new. Don't run it while a sync is running.
 - Compose overrides `DATABASE_URL` and `CHROMIUM_PATH` for the container itself. Everything else comes from `.env`.
 - Compose publishes ports 3000 and 5432 on all host interfaces, and the database ships with development credentials. Run it on a machine you control behind a firewall, or restrict the published ports in your own compose override. Do not expose it to the internet.
 - Database data lives in the named volume `yitra_pgdata`. The Compose project is pinned to `yitra`, so the checkout directory's name never matters.

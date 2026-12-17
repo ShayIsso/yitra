@@ -4,6 +4,10 @@ export { detectP2Mirror } from "./detect-p2";
 export { applyP2Mirror } from "./apply-p2";
 export { detectP3InterAccount } from "./detect-p3";
 export { applyP3InterAccount } from "./apply-p3";
+export { detectReissuedCardPair } from "./detect-reissued-card";
+export { applyReissuedCardPair } from "./apply-reissued-card";
+export { proposeReissuedCardPairs, reissuedCardHistoryPass } from "./history-pass";
+export type { HistoryPassResult } from "./history-pass";
 export type { RejectedPairs } from "./rejected-pairs";
 export { drizzleReconciliationStore } from "./store";
 export type { ReconciliationStore } from "./store";
@@ -14,5 +18,6 @@ export type {
   ReconciliationCandidate,
   P2MirrorCandidate,
   P3InterAccountCandidate,
+  ReissuedCardCandidate,
   ApplyResult,
 } from "./types";

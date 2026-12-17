@@ -1,0 +1,1 @@
+ALTER TYPE "public"."reconciliation_role" ADD VALUE 'reissued_card_pair';

@@ -1,9 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
+  approveRefusalText,
+  bulkExclusionText,
   confidenceText,
   directionText,
   isBulkApprovable,
   reconciliationGroupView,
+  reissuedCardConsequence,
   suspectedTransferConsequence,
   type PendingMember,
 } from "@/components/reconciliation-group-view";
@@ -16,6 +19,7 @@ function member(
   return {
     id,
     bankType: "synthetic-bank",
+    accountNumber: "1111",
     credentialDisplayName: "Synthetic account",
     date: "2026-03-10",
     description: "Synthetic row",
@@ -23,6 +27,7 @@ function member(
     categoryName: null,
     categorySource: null,
     reconciliationRole: role,
+    reissuedCardKept: null,
   };
 }
 
@@ -140,19 +145,78 @@ describe("what approving a suspected transfer will do, in words", () => {
 
 describe("which groups bulk approve may sweep in", () => {
   it("leaves out a suspected transfer that is incoming", () => {
-    expect(isBulkApprovable(reconciliationGroupView([member("transfer_pair", 12000)]))).toBe(false);
+    expect(isBulkApprovable([member("transfer_pair", 12000)])).toBe(false);
   });
 
   it("includes a zero-amount suspected transfer, which is not a credit", () => {
-    expect(isBulkApprovable(reconciliationGroupView([member("transfer_pair", 0)]))).toBe(true);
+    expect(isBulkApprovable([member("transfer_pair", 0)])).toBe(true);
   });
 
   it("includes an outgoing suspected transfer and every two-sided match", () => {
-    expect(isBulkApprovable(reconciliationGroupView([member("transfer_pair", -800)]))).toBe(true);
-    expect(
-      isBulkApprovable(
-        reconciliationGroupView([member("transfer_pair", -800), member("transfer_pair", 800)]),
-      ),
-    ).toBe(true);
+    expect(isBulkApprovable([member("transfer_pair", -800)])).toBe(true);
+    expect(isBulkApprovable([member("transfer_pair", -800), member("transfer_pair", 800)])).toBe(
+      true,
+    );
+  });
+});
+
+describe("a re-issued card pair, as the inbox presents it", () => {
+  const card = (id: string, accountNumber: string, kept: boolean): PendingMember => ({
+    ...member("reissued_card_pair", -88, id),
+    bankType: "max",
+    accountNumber,
+    reissuedCardKept: kept,
+  });
+  const oldCard = card("old", "0001", false);
+  const newCard = card("new", "0002", true);
+
+  it("names the row approving keeps and the duplicate, in either order", () => {
+    const expected = {
+      kind: "reissued-card",
+      title: "תשלום שנרשם בשני כרטיסים",
+      kept: newCard,
+      duplicate: oldCard,
+    };
+    expect(reconciliationGroupView([oldCard, newCard])).toEqual(expected);
+    expect(reconciliationGroupView([newCard, oldCard])).toEqual(expected);
+  });
+
+  it("says which card keeps the charge and which copy leaves the totals", () => {
+    expect(reissuedCardConsequence({ kept: newCard, duplicate: oldCard })).toBe(
+      "אותו תשלום נרשם פעמיים, בכרטיס 0001 ובכרטיס 0002. אישור ישאיר אותו בכרטיס 0002, והרישום בכרטיס 0001 יסומן כהעברה פנימית ולא ייספר בסיכומים.",
+    );
+  });
+
+  it("is a plain group when the kept row could not be told", () => {
+    const unknown = { ...oldCard, reissuedCardKept: null };
+    expect(reconciliationGroupView([unknown, newCard]).kind).toBe("group");
+  });
+
+  it("is approved one by one, never swept into a bulk approval", () => {
+    expect(isBulkApprovable([oldCard, newCard])).toBe(false);
+    expect(bulkExclusionText([oldCard, newCard])).toBe(
+      "תשלום שנרשם בשני כרטיסים מאשרים בנפרד, לא בבחירה מרובה.",
+    );
+  });
+
+  it("is kept out of a bulk approval even when the kept row could not be told", () => {
+    expect(isBulkApprovable([{ ...oldCard, reissuedCardKept: null }, newCard])).toBe(false);
+  });
+});
+
+describe("the words a refused approval shows on its card", () => {
+  it.each([
+    ["a refusal", { error: "סירוב לדוגמה", refused: true as const }],
+    ["a kept row that changed", { error: "שינוי לדוגמה", keptChanged: true as const }],
+  ])("are the server's own for %s", (_, result) => {
+    expect(approveRefusalText(result)).toBe(result.error);
+  });
+
+  it("are left to the card's generic line for any other failure", () => {
+    expect(approveRefusalText({ error: "קבוצת ההתאמה לא נמצאה" })).toBeUndefined();
+  });
+
+  it("leave a pair with one row left out of a bulk approval, as the server does", () => {
+    expect(isBulkApprovable([member("reissued_card_pair", -88)])).toBe(false);
   });
 });
