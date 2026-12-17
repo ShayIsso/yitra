@@ -191,7 +191,6 @@ Single-context layout: `CONTEXT.md` + `docs/adr/` at repo root. See `docs/agents
 - **Session HMAC key must be hex-decoded.** `createSession` and `validateSessionEdge` both decode `ENCRYPTION_KEY` from hex to raw bytes before using it as the HMAC key. If one uses the raw string and the other decodes it, tokens will never validate.
 - **Middleware file must be `src/middleware.ts` exporting `middleware`.** Next.js 16 shows a deprecation warning suggesting `proxy.ts`, but `proxy.ts` does not reliably intercept requests — routes will be unprotected. Ignore the warning and keep `middleware.ts`.
 - **`puppeteer-core` version mismatch.** The scraper library bundles its own puppeteer-core. We use `as unknown as ScraperBrowser` to bridge types. Pin versions when possible.
-- **Discount scraper is patched locally.** `israeli-bank-scrapers-core@6.7.4` doesn't recognize Discount's `apollo/retail3/` post-login URL — we add it via `patches/israeli-bank-scrapers-core+6.7.4.patch` (auto-applied by the `postinstall` hook). See `patches/README.md` for the drop condition.
 - **Never run `npm run db:push` or `npm run db:migrate` as a worker.** Applying schema changes is owner-only — the Migration Workflow section has the full rules. CI's drift check fails the PR if `src/db/schema.ts` and `drizzle/` disagree, so always run `db:generate` after touching the schema and commit the result.
 
 ## Testing Priorities
