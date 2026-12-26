@@ -978,7 +978,8 @@ function PaymentDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="md:max-w-md">
+      {/* The whole list can outgrow the screen, and auto rows would then squeeze the header under it. */}
+      <DialogContent className="md:max-w-md" bodyClassName="auto-rows-max">
         {/* Keyed by row so each opening starts from its own suggestion. */}
         {target && (
           <PaymentForm key={target.id} target={target} candidates={candidates} onDone={onClose} />

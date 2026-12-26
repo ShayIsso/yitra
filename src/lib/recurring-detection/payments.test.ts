@@ -119,6 +119,10 @@ describe("paymentOffer", () => {
     expect(offered([bounced, back, lump])).toEqual([]);
   });
 
+  it("offers no money-out row categorized as income: spent never counts it", () => {
+    expect(offered([{ ...transfer, categoryType: "income" }])).toEqual([]);
+  });
+
   it("shows a row by the name the user gave it", () => {
     const named = { ...transfer, customDescription: "June fee" };
     const offer = offerOn(NOW, [...history, named]);
@@ -154,6 +158,14 @@ describe("paymentOffer: whether a series is missing a charge", () => {
     const february = [row("invented club", "2026-02-10", 700, HOME)];
     expect(on("2026-03-11", february)).toEqual([]);
     expect(on("2026-03-10", february)).toBeNull();
+  });
+
+  it("offers from the month a charge bounced in, since home calls it late there", () => {
+    const own = row("invented club", "2026-05-31", 700, HOME);
+    const bounced = row("invented club", "2026-06-05", 700, HOME);
+    const back = { ...bounced, id: "back", date: "2026-06-06", chargedAmount: 700 };
+    expect(on("2026-06-07", [own, bounced, back])).toEqual([]);
+    expect(on("2026-06-07", [own])).toBeNull();
   });
 
   it("offers for a missing charge although the bank already lists the one after it", () => {

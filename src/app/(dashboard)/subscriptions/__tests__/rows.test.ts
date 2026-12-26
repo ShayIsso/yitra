@@ -497,6 +497,14 @@ describe("paid another way (#444)", () => {
     expect(names("2026-08-17")).toEqual([]);
   });
 
+  it("keeps naming an old one while it is the series' last charge", () => {
+    const old = { ...transfer, date: "2026-05-20" };
+    const names = (txns: DetectionTransaction[]) =>
+      rowOn(new Date("2026-09-19T09:00:00Z"), txns).paidAnotherWay.map((p) => p.transactionId);
+    expect(names([...own, old])).toEqual(["transfer"]);
+    expect(names([...own, old, charge("2026-06-10")])).toEqual([]);
+  });
+
   it("names a link whose transaction was reversed", () => {
     const back = { ...transfer, id: "back", chargedAmount: 700, date: "2026-06-18" };
     const txns = [...own, transfer, { ...back, paysSeriesId: undefined }].map((t) => ({

@@ -1,10 +1,5 @@
 import { byDateThenId } from "@/lib/analytics/reversed-posting";
-import {
-  dayAtUtcMidnight,
-  israelCalendarDay,
-  israelDayAtUtcMidnight,
-  type SyncDay,
-} from "@/lib/calendar";
+import { dayAtUtcMidnight, israelDayAtUtcMidnight, type SyncDay } from "@/lib/calendar";
 import { evidenceAsOf } from "./evidence-window";
 import {
   cadenceIntervalDays,
@@ -51,7 +46,8 @@ const agorot = (amount: number) => Math.round(Math.abs(amount) * 100);
  * old, or it has none. Read from that charge, not from the projected one, which
  * the bank may list ahead past a missing one (#416); a day short of the
  * interval, since home's calendar rule calls a charge late 29 days after a 10
- * February one.
+ * February one. A charge that bounced in a later month than the last standing
+ * one is missing at once: home reads that month's charge as due again.
  *
  * The rows are those that could have paid it, likeliest first: `evidence`'s
  * money-out rows since that charge, through the home calendar day `view` was
@@ -66,16 +62,20 @@ export function paymentOffer(
 ): PaymentCandidate[] | null {
   if (series.status !== "active") return null;
   const today = view.today.toISOString().slice(0, 10);
-  const { charges } = view.postings(series);
+  const { charges, withReversed } = view.postings(series);
   const past = charges.filter((t) => t.date <= today);
   const last = past.at(-1);
-  if (
+  const bounced = withReversed.some(
+    (t) =>
+      view.reversed.has(t.id) &&
+      t.date <= today &&
+      t.date.slice(0, 7) > (last?.date ?? "").slice(0, 7),
+  );
+  const missing =
     last === undefined
-      ? charges.length > 0
-      : daysBetween(last.date, today) < cadenceIntervalDays(series.cadence) - 1
-  ) {
-    return null;
-  }
+      ? charges.length === 0
+      : daysBetween(last.date, today) >= cadenceIntervalDays(series.cadence) - 1;
+  if (!missing && !bounced) return null;
   const since = last?.date ?? "";
   const taken = new Set(patterns.flatMap((p) => view.postings(p).charges.map((t) => t.id)));
   const own = pricedCharges(past).at(-1);
@@ -96,6 +96,7 @@ export function paymentOffer(
         t.date > since &&
         t.date <= today &&
         !isLinkedPayment(t) &&
+        (t.categoryType == null || t.categoryType === "expense") &&
         t.reconciliationRole !== "settlement_lump" &&
         !taken.has(t.id) &&
         !view.reversed.has(t.id),

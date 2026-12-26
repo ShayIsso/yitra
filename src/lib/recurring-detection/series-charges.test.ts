@@ -305,4 +305,21 @@ describe("a charge paid another way (#444)", () => {
     expect(projections[0].evidence?.observedAmount).toBe(40);
     expect(alerts.priceChanges).toEqual([]);
   });
+
+  it("lets the series' own row, linked past a price jump, move the reference like any posting", () => {
+    const jump = (month: number, linked: boolean): DetectionTransaction => ({
+      ...base[0],
+      id: `jump-${month}`,
+      date: `2026-0${month}-06`,
+      chargedAmount: -150,
+      paysSeriesId: linked ? SERIES : undefined,
+    });
+    // ₪150 is beyond 2.5 × ₪40 until two of the last three postings are at it.
+    expect(charged([...base, jump(5, false), jump(6, false), jump(7, false)])).toEqual([
+      40, 40, 40, 40, 150,
+    ]);
+    expect(charged([...base, jump(5, true), jump(6, true), jump(7, false)])).toEqual([
+      40, 40, 40, 40, 150, 150, 150,
+    ]);
+  });
 });

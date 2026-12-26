@@ -143,30 +143,29 @@ export type SeriesPostings = {
  * postings are read in id order, so the result never depends on the read's.
  *
  * A charge the user linked to the series (CONTEXT.md "paid another way") is a
- * charge by their word: neither merchant nor band is asked, and it never enters
- * the reference, so one odd payment can't lock out the series' own (#444).
+ * charge by their word: neither merchant nor band is asked. Another merchant's
+ * never enters the reference, so one odd payment can't lock out the series'
+ * own; the series' own does, or linking through a price jump would keep the
+ * reference at the old price for good (#444).
  */
 export function seriesCharges(
   series: SeriesKey,
   index: ChargeIndex,
   reversed: ReadonlySet<string>,
 ): SeriesPostings {
+  const isOwnMerchant = (key: string) => sameMerchant(key, series.merchant);
   const postings: DetectionTransaction[] = [...(index.bySeries.get(series.id) ?? [])];
   for (const [candidateKey, charges] of index.byMerchant) {
-    if (sameMerchant(candidateKey, series.merchant)) postings.push(...charges);
+    if (isOwnMerchant(candidateKey)) postings.push(...charges);
   }
   postings.sort(byDateThenId);
 
   const previous: number[] = [];
   const result: SeriesPostings = { charges: [], withReversed: [] };
   for (const posting of postings) {
-    if (isLinkedPayment(posting)) {
-      if (!reversed.has(posting.id)) result.charges.push(posting);
-      result.withReversed.push(posting);
-      continue;
-    }
     const agorot = Math.round(-posting.chargedAmount * 100);
-    const inBand = previous.length === 0 || withinBand(agorot, median(previous));
+    const linked = isLinkedPayment(posting);
+    const inBand = linked || previous.length === 0 || withinBand(agorot, median(previous));
     if (reversed.has(posting.id)) {
       if (inBand) result.withReversed.push(posting);
       continue;
@@ -175,6 +174,7 @@ export function seriesCharges(
       result.charges.push(posting);
       result.withReversed.push(posting);
     }
+    if (linked && !isOwnMerchant(merchantKey(posting.description))) continue;
     previous.push(agorot);
     if (previous.length > REFERENCE_POSTINGS) previous.shift();
   }
@@ -263,8 +263,9 @@ export type SeriesProjection = {
   evidence: ChargeEvidence | null;
   /**
    * The transactions the user linked to the series (CONTEXT.md "paid another
-   * way") in the last two cadences, newest first: how long a link can be
-   * undone, enough to see the usual charge arrive after all.
+   * way") that can still be undone, newest first: those of the last two
+   * cadences, enough to see the usual charge arrive after all, and any one no
+   * standing charge has followed.
    */
   paidAnotherWay: DetectionTransaction[];
 };
@@ -361,7 +362,10 @@ export function projectSeriesFrom(
     const undoableFrom = isoDay(new Date(today.getTime() - 2 * interval * MS_PER_DAY));
     // Reversed ones too: the link is still there to undo.
     const paidAnotherWay = withReversed
-      .filter((t) => isLinkedPayment(t) && t.date >= undoableFrom)
+      .filter(
+        (t) =>
+          isLinkedPayment(t) && (t.date >= undoableFrom || t.date >= (charges.at(-1)?.date ?? "")),
+      )
       .reverse();
     const observed = through === undefined ? charges : charges.filter((t) => t.date <= through);
 
