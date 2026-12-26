@@ -209,18 +209,12 @@ export async function insertSeriesPayment(
   return written.length > 0;
 }
 
-export const drizzleSeriesPaymentStore: SeriesPaymentStore = {
-  getPersistedPatterns: drizzleRecurringStore.getPersistedPatterns,
-  getTransactionsForDetection: drizzleRecurringStore.getTransactionsForDetection,
-  linkPayment: (payment) => insertSeriesPayment(db, payment),
-};
-
 /** Undoes a link. Both ids are asked for, so a stale page can't undo a link made since. */
-export async function unlinkSeriesPayment({
-  seriesId,
-  transactionId,
-}: SeriesPayment): Promise<void> {
-  await db
+export async function deleteSeriesPayment(
+  database: PostgresJsDatabase<typeof schema>,
+  { seriesId, transactionId }: SeriesPayment,
+): Promise<void> {
+  await database
     .delete(recurringPayments)
     .where(
       and(
@@ -229,3 +223,28 @@ export async function unlinkSeriesPayment({
       ),
     );
 }
+
+/**
+ * The user's cancel. The series' links go with it: nothing reads a canceled
+ * series, so its payments would stay out of detection and every other offer
+ * with no way to free them (#444).
+ */
+export async function cancelSeries(
+  id: string,
+  database: PostgresJsDatabase<typeof schema> = db,
+): Promise<void> {
+  await database.transaction(async (tx) => {
+    await tx
+      .update(recurringExpenses)
+      .set({ status: "canceled", updatedAt: new Date() })
+      .where(eq(recurringExpenses.id, id));
+    await tx.delete(recurringPayments).where(eq(recurringPayments.recurringExpenseId, id));
+  });
+}
+
+export const drizzleSeriesPaymentStore = {
+  getPersistedPatterns: drizzleRecurringStore.getPersistedPatterns,
+  getTransactionsForDetection: drizzleRecurringStore.getTransactionsForDetection,
+  linkPayment: (payment: SeriesPayment) => insertSeriesPayment(db, payment),
+  unlinkPayment: (payment: SeriesPayment) => deleteSeriesPayment(db, payment),
+} satisfies SeriesPaymentStore & Record<string, unknown>;

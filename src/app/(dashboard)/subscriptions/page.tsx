@@ -5,19 +5,14 @@ import {
   assessSeries,
   drizzleRecurringStore,
   evidenceAsOf,
-  paymentCandidates,
+  paymentOffer,
   type PaymentCandidate,
 } from "@/lib/recurring-detection";
 import { getAssignableCategories } from "@/lib/categories";
 import type { Category } from "@/lib/categories";
 import { SubscriptionsHeader } from "./header";
 import { SubscriptionsLoadError } from "./load-error";
-import {
-  offersPaidAnotherWay,
-  toSubscriptionRows,
-  type AnomalyAlerts,
-  type SubscriptionRow,
-} from "./rows";
+import { toSubscriptionRows, type AnomalyAlerts, type SubscriptionRow } from "./rows";
 import { SubscriptionsView } from "./subscriptions-view";
 
 async function loadSubscriptions(): Promise<{
@@ -42,15 +37,17 @@ async function loadSubscriptions(): Promise<{
   // The attention anomaly count folds this same assessment, so its number is
   // this page's alert list.
   const assessment = assessSeries(patterns, recentTxns, now, syncDay);
-  const subscriptions = toSubscriptionRows(patterns, assessment);
   const candidates = Object.fromEntries(
-    subscriptions.flatMap((row, i) =>
-      offersPaidAnotherWay(row)
-        ? [[row.id, paymentCandidates(patterns[i], patterns, recentTxns, now)]]
-        : [],
-    ),
+    patterns.flatMap((pattern) => {
+      const offer = paymentOffer(pattern, patterns, recentTxns, now);
+      return offer === null ? [] : [[pattern.id, offer]];
+    }),
   );
-  return { subscriptions, alerts: assessment.alerts, candidates };
+  return {
+    subscriptions: toSubscriptionRows(patterns, assessment),
+    alerts: assessment.alerts,
+    candidates,
+  };
 }
 
 export default async function SubscriptionsPage() {

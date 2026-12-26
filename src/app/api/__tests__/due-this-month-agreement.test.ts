@@ -296,7 +296,7 @@ describe("recurring still due this month, across the home surfaces", () => {
       expect(await subscriptionsPage(paidAnotherWay)).toMatchObject({
         alertCount: 0,
         candidates: {},
-        rows: [{ paidAnotherWay: { description: "Invented Transfer", amount: 700 } }],
+        rows: [{ paidAnotherWay: [{ description: "Invented Transfer", amount: 700 }] }],
       });
     });
 

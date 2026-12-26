@@ -8,9 +8,9 @@ import { eq } from "drizzle-orm";
 import { formatZodError } from "@/lib/api-utils";
 import { getOldestSuccessfulSyncDay } from "@/lib/budgets";
 import {
+  cancelSeries,
   drizzleSeriesPaymentStore,
   linkSeriesPayment,
-  unlinkSeriesPayment,
 } from "@/lib/recurring-detection";
 
 // ── Schemas ───────────────────────────────────────────────────────────────────
@@ -48,10 +48,7 @@ export async function cancelRecurringAction(data: unknown): Promise<{ error?: st
   const parsed = cancelSchema.safeParse(data);
   if (!parsed.success) return { error: formatZodError(parsed.error) };
 
-  await db
-    .update(recurringExpenses)
-    .set({ status: "canceled", updatedAt: new Date() })
-    .where(eq(recurringExpenses.id, parsed.data.id));
+  await cancelSeries(parsed.data.id);
 
   revalidatePath("/subscriptions");
   return {};
@@ -180,7 +177,7 @@ export async function undoPaidAnotherWayAction(data: unknown): Promise<{ error?:
   const parsed = seriesPaymentSchema.safeParse(data);
   if (!parsed.success) return { error: formatZodError(parsed.error) };
 
-  await unlinkSeriesPayment(parsed.data);
+  await drizzleSeriesPaymentStore.unlinkPayment(parsed.data);
 
   revalidatePath("/subscriptions");
   return {};

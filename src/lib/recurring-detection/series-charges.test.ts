@@ -300,11 +300,9 @@ describe("a charge paid another way (#444)", () => {
     expect(charged([...base, own])).toEqual([40, 40, 40, 40]);
   });
 
-  it("is named on the series it pays, until the series charges again", () => {
-    const paid = [...base, transfer()];
-    expect(assess(paid).projections[0].evidence?.paidAnotherWay).toMatchObject({ id: "transfer" });
-    const june = { ...base[0], id: "stream@2026-06-06", date: "2026-06-06" };
-    const after = assess([...paid, june], new Date("2026-06-08T09:00:00Z"));
-    expect(after.projections[0].evidence?.paidAnotherWay).toBeNull();
+  it("prices nothing even alone in the window: the stored expected amount stands", () => {
+    const { projections, alerts } = assess([transfer({ chargedAmount: -90 })]);
+    expect(projections[0].evidence?.observedAmount).toBe(40);
+    expect(alerts.priceChanges).toEqual([]);
   });
 });

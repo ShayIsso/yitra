@@ -46,6 +46,7 @@ import {
   visibleFilters,
   type AnomalyAlerts,
   type FilterKey,
+  type LinkedPayment,
   type SortDir,
   type SortKey,
   type SubscriptionLiveness,
@@ -396,13 +397,13 @@ function SubscriptionItem({
   /** Absent when the row doesn't offer "paid another way". */
   onRequestPayment?: () => void;
   likelyPayment?: PaymentCandidate;
-  onUndoPayment: (payment: NonNullable<SubscriptionRow["paidAnotherWay"]>) => void;
+  onUndoPayment: (payment: LinkedPayment) => void;
 }) {
   const label = row.displayName ?? row.merchant;
-  const paid = row.paidAnotherWay;
   const paymentButton = onRequestPayment && (
     <Button
       variant="outline"
+      aria-label={`שולם בדרך אחרת: ${label}`}
       className="h-11 gap-1.5 md:h-8"
       disabled={locked}
       onClick={onRequestPayment}
@@ -411,6 +412,16 @@ function SubscriptionItem({
       שולם בדרך אחרת
     </Button>
   );
+  // One button per row, in the panel that says the charge is missing when there is one.
+  const paymentSpot = rowAlerts.missed
+    ? "missed"
+    : rowAlerts.dormant
+      ? "dormant"
+      : likelyPayment
+        ? "likely"
+        : rowAlerts.price
+          ? "price"
+          : "actions";
   const hasAlert = Boolean(
     rowAlerts.price || rowAlerts.missed || rowAlerts.fresh || rowAlerts.dormant,
   );
@@ -446,7 +457,7 @@ function SubscriptionItem({
         <StatusBadge status={row.status} />
         <AlertBadge rowAlerts={rowAlerts} />
       </div>
-      {(hasAlert || error || paid || likelyPayment) && (
+      {(hasAlert || error || row.paidAnotherWay.length > 0 || likelyPayment) && (
         <div className="space-y-2 [grid-area:alert] lg:pt-1">
           {rowAlerts.price && (
             <AlertPanel
@@ -468,7 +479,7 @@ function SubscriptionItem({
               >
                 {busy ? "שומר…" : "אישור המחיר החדש"}
               </Button>
-              {!(rowAlerts.missed || rowAlerts.dormant || likelyPayment) && paymentButton}
+              {paymentSpot === "price" && paymentButton}
               <CancelButton disabled={locked} onClick={onRequestCancel} />
             </AlertPanel>
           )}
@@ -532,7 +543,7 @@ function SubscriptionItem({
               </Button>
             </AlertPanel>
           )}
-          {likelyPayment && !(rowAlerts.missed || rowAlerts.dormant) && (
+          {paymentSpot === "likely" && (
             <AlertPanel
               icon={<ClockIcon className="text-muted-foreground size-5" />}
               text={
@@ -545,12 +556,13 @@ function SubscriptionItem({
               {paymentButton}
             </AlertPanel>
           )}
-          {paid && (
+          {row.paidAnotherWay.map((payment) => (
             <AlertPanel
+              key={payment.transactionId}
               icon={<CheckIcon className="text-pos size-5" />}
               text={
                 <>
-                  החיוב האחרון שולם בדרך אחרת: <PaymentText payment={paid} />
+                  סומן כשולם בדרך אחרת: <PaymentText payment={payment} />
                 </>
               }
             >
@@ -558,12 +570,12 @@ function SubscriptionItem({
                 variant="ghost"
                 className="h-11 md:h-8"
                 disabled={locked}
-                onClick={() => onUndoPayment(paid)}
+                onClick={() => onUndoPayment(payment)}
               >
                 {busy ? "מבטל…" : "ביטול הסימון"}
               </Button>
             </AlertPanel>
-          )}
+          ))}
           {error && (
             <p role="alert" className="text-body text-destructive flex items-center gap-1.5">
               <WarningCircleIcon weight="fill" className="size-4 shrink-0" />
@@ -575,7 +587,7 @@ function SubscriptionItem({
       {/* The price, missed and dormant panels already offer the cancel action. */}
       {!(rowAlerts.price || rowAlerts.missed || rowAlerts.dormant) && (
         <div className="flex flex-wrap justify-end gap-2 [grid-area:actions]">
-          {!likelyPayment && paymentButton}
+          {paymentSpot === "actions" && paymentButton}
           <CancelButton disabled={locked} onClick={onRequestCancel} quiet />
         </div>
       )}
@@ -1024,7 +1036,7 @@ function PaymentForm({
         <fieldset className="min-w-0">
           <legend className="sr-only">עסקאות מאז החיוב האחרון</legend>
           <div className="divide-y overflow-hidden rounded-xl border">
-            {shown.map((candidate) => (
+            {shown.map((candidate, i) => (
               <label
                 key={candidate.id}
                 className="has-checked:bg-muted flex min-h-14 cursor-pointer items-center gap-3 px-3 py-2"
@@ -1035,6 +1047,8 @@ function PaymentForm({
                   value={candidate.id}
                   checked={picked === candidate.id}
                   onChange={() => setPicked(candidate.id)}
+                  // "Show all" unmounts itself: focus goes on to the first row it added.
+                  autoFocus={showAll && i === CANDIDATES_SHOWN}
                   className="accent-primary size-4 shrink-0"
                 />
                 <span className="min-w-0 flex-1">
@@ -1044,6 +1058,7 @@ function PaymentForm({
                   <span className="text-caption text-muted-foreground block">
                     {formatDayMonth(candidate.date)}
                     {candidate.likely && " · אותו סכום ואותה קטגוריה"}
+                    {candidate.uncategorized && " · ללא קטגוריה: תיספר רק אחרי סיווג"}
                   </span>
                 </span>
                 <Amount

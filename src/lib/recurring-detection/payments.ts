@@ -1,7 +1,12 @@
 import { byDateThenId } from "@/lib/analytics/reversed-posting";
-import { israelCalendarDay, israelDayAtUtcMidnight, type SyncDay } from "@/lib/calendar";
+import {
+  dayAtUtcMidnight,
+  israelCalendarDay,
+  israelDayAtUtcMidnight,
+  type SyncDay,
+} from "@/lib/calendar";
 import { evidenceAsOf } from "./evidence-window";
-import { pricedCharges, seriesView } from "./project";
+import { cadenceIntervalDays, isLinkedPayment, pricedCharges, seriesView } from "./project";
 import type { RecurringStore } from "./store";
 import type { DetectionTransaction, PersistedRecurringPattern } from "./types";
 
@@ -13,6 +18,8 @@ export type PaymentCandidate = {
   date: string;
   /** Positive shekels. */
   amount: number;
+  /** No category yet, so spent doesn't count it: linked, its charge awaits one like any other. */
+  uncategorized: boolean;
   /** Same category and amount as the series' last charge. Only ever a suggestion (#444). */
   likely: boolean;
 };
@@ -27,31 +34,53 @@ export type SeriesPaymentStore = Pick<
   linkPayment(payment: SeriesPayment): Promise<boolean>;
 };
 
+const MS_PER_DAY = 86_400_000;
+const daysBetween = (from: string, to: string) =>
+  (dayAtUtcMidnight(to).getTime() - dayAtUtcMidnight(from).getTime()) / MS_PER_DAY;
 const agorot = (amount: number) => Math.round(Math.abs(amount) * 100);
 
 /**
- * The rows that could have paid the series' missing charge, likeliest first:
- * money-out evidence rows since its last charge, through the home calendar day,
+ * What an active series offers for "paid another way", or null while it is
+ * missing no charge: its last charge through the home calendar day is a cadence
+ * old, or it has none. Read from that charge, not from the projected one, which
+ * the bank may list ahead past a missing one (#416); a day short of the
+ * interval, since home's calendar rule calls a charge late 29 days after a 10
+ * February one.
+ *
+ * The rows are those that could have paid it, likeliest first: money-out evidence rows since its last charge, through the home calendar day,
  * that no series has as its charge. A reversed row paid nothing, and a flagged
  * settlement lump is a card bill whose rows are here one by one.
  */
-export function paymentCandidates(
+export function paymentOffer(
   series: PersistedRecurringPattern,
   patterns: readonly PersistedRecurringPattern[],
   evidence: readonly DetectionTransaction[],
   now: Date,
-): PaymentCandidate[] {
+): PaymentCandidate[] | null {
+  if (series.status !== "active") return null;
   const today = israelCalendarDay(now);
   const view = seriesView(evidence, israelDayAtUtcMidnight(now));
   const taken = new Set(patterns.flatMap((p) => view.postings(p).charges.map((t) => t.id)));
-  const past = view.postings(series).charges.filter((t) => t.date <= today);
-  const since = past.at(-1)?.date ?? "";
-  const model = pricedCharges(past).at(-1);
+  const { charges } = view.postings(series);
+  const past = charges.filter((t) => t.date <= today);
+  const last = past.at(-1);
+  if (
+    last === undefined
+      ? charges.length > 0
+      : daysBetween(last.date, today) < cadenceIntervalDays(series.cadence) - 1
+  ) {
+    return null;
+  }
+  const since = last?.date ?? "";
+  const own = pricedCharges(past).at(-1);
+  const model = {
+    categoryId: (own ?? last)?.categoryId ?? null,
+    agorot: agorot(own?.chargedAmount ?? series.expectedAmount),
+  };
 
   const sameCategory = (t: DetectionTransaction) =>
-    model?.categoryId != null && t.categoryId === model.categoryId;
-  const amountGap = (t: DetectionTransaction) =>
-    Math.abs(agorot(t.chargedAmount) - agorot(model?.chargedAmount ?? series.expectedAmount));
+    model.categoryId !== null && t.categoryId === model.categoryId;
+  const amountGap = (t: DetectionTransaction) => Math.abs(agorot(t.chargedAmount) - model.agorot);
   const likely = (t: DetectionTransaction) => sameCategory(t) && amountGap(t) === 0;
 
   return evidence
@@ -60,7 +89,7 @@ export function paymentCandidates(
         t.chargedAmount < 0 &&
         t.date > since &&
         t.date <= today &&
-        t.paysSeriesId === undefined &&
+        !isLinkedPayment(t) &&
         t.reconciliationRole !== "settlement_lump" &&
         !taken.has(t.id) &&
         !view.reversed.has(t.id),
@@ -76,13 +105,14 @@ export function paymentCandidates(
       description: t.customDescription ?? t.description,
       date: t.date,
       amount: Math.abs(t.chargedAmount),
+      uncategorized: t.categoryType == null,
       likely: likely(t),
     }));
 }
 
 /**
- * Links a transaction to the series charge it paid, only when it is one the
- * series would be offered: the client's id is not trusted to be spend, or free.
+ * Links a transaction to the series charge it paid, only when the series is
+ * missing one and offers that transaction: the client's ids are not trusted.
  */
 export async function linkSeriesPayment(
   store: SeriesPaymentStore,
@@ -97,7 +127,7 @@ export async function linkSeriesPayment(
   const series = patterns.find((p) => p.id === payment.seriesId);
   const offered =
     series !== undefined &&
-    paymentCandidates(series, patterns, evidence, now).some((c) => c.id === payment.transactionId);
+    paymentOffer(series, patterns, evidence, now)?.some((c) => c.id === payment.transactionId);
   if (!offered) return "not-a-candidate";
   return (await store.linkPayment(payment)) ? "linked" : "already-linked";
 }

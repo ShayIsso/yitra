@@ -3,7 +3,12 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { eq, inArray, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
-import { insertSeriesPayment, readDetectionEvidence } from "../store";
+import {
+  cancelSeries,
+  deleteSeriesPayment,
+  insertSeriesPayment,
+  readDetectionEvidence,
+} from "../store";
 
 /**
  * The recurring evidence read against a real Postgres (#381): money-out rows
@@ -187,6 +192,29 @@ describe.skipIf(!isThrowaway)("readDetectionEvidence on Postgres", () => {
       await insertSeriesPayment(db, { seriesId: club, transactionId });
       expect(await insertSeriesPayment(db, { seriesId: gym, transactionId })).toBe(false);
       expect(await links()).toMatchObject([{ transactionId, recurringExpenseId: club }]);
+    });
+
+    it("is undone only for the series it names", async () => {
+      const { club, gym, transactionId } = await setup();
+      await insertSeriesPayment(db, { seriesId: club, transactionId });
+      await deleteSeriesPayment(db, { seriesId: gym, transactionId });
+      expect(await links()).toHaveLength(1);
+      await deleteSeriesPayment(db, { seriesId: club, transactionId });
+      expect(await links()).toEqual([]);
+    });
+
+    it("is freed when its series is canceled, leaving other series' links", async () => {
+      const { club, gym, transactionId } = await setup();
+      const second = (await readDetectionEvidence(db, "2026-02-01"))[1].id;
+      await insertSeriesPayment(db, { seriesId: club, transactionId });
+      await insertSeriesPayment(db, { seriesId: gym, transactionId: second });
+      await cancelSeries(club, db);
+      expect(await links()).toMatchObject([{ transactionId: second, recurringExpenseId: gym }]);
+      const [row] = await db
+        .select({ status: schema.recurringExpenses.status })
+        .from(schema.recurringExpenses)
+        .where(eq(schema.recurringExpenses.id, club));
+      expect(row.status).toBe("canceled");
     });
 
     it("goes with its transaction, and with its series", async () => {

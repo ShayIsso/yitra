@@ -160,7 +160,7 @@ export function seriesCharges(
   const previous: number[] = [];
   const result: SeriesPostings = { charges: [], withReversed: [] };
   for (const posting of postings) {
-    if (posting.paysSeriesId !== undefined) {
+    if (isLinkedPayment(posting)) {
       if (!reversed.has(posting.id)) result.charges.push(posting);
       result.withReversed.push(posting);
       continue;
@@ -181,14 +181,16 @@ export function seriesCharges(
   return result;
 }
 
+/** Whether the user linked the row to the series it paid (CONTEXT.md "paid another way"). */
+export const isLinkedPayment = (txn: DetectionTransaction): boolean =>
+  txn.paysSeriesId !== undefined;
+
 /**
- * The charges that say what the series costs: its own, unless every one in the
- * window was paid another way. A linked payment settles a charge, it doesn't
- * price it (#444).
+ * The charges that say what the series costs: its own only. A linked payment
+ * settles a charge, it doesn't price it (#444).
  */
 export function pricedCharges(charges: readonly DetectionTransaction[]): DetectionTransaction[] {
-  const own = charges.filter((t) => t.paysSeriesId === undefined);
-  return own.length > 0 ? own : [...charges];
+  return charges.filter((t) => !isLinkedPayment(t));
 }
 
 const isoDay = (date: Date): string => date.toISOString().slice(0, 10);
@@ -241,10 +243,12 @@ export type ChargeEvidence = {
    * cadence interval. May be in the past.
    */
   projectedDate: Date;
-  /** Mean of the last ≤3 {@link pricedCharges} (absolute): the observed amount, CONTEXT.md `series charge`. */
+  /**
+   * Mean of the last ≤3 {@link pricedCharges} (absolute): the observed amount,
+   * CONTEXT.md `series charge`. The stored expected amount when the window
+   * holds none.
+   */
   observedAmount: number;
-  /** The last charge through today when the user linked it (CONTEXT.md "paid another way"), else null. */
-  paidAnotherWay: DetectionTransaction | null;
 };
 
 /** Derived lifecycle verdict for one series. Never persisted (ADR-0012). */
@@ -257,6 +261,12 @@ export type SeriesProjection = {
   isLive: boolean;
   /** null when the window holds no matching charge. */
   evidence: ChargeEvidence | null;
+  /**
+   * The transactions the user linked to the series (CONTEXT.md "paid another
+   * way") in the last two cadences, newest first: how long a link can be
+   * undone, enough to see the usual charge arrive after all.
+   */
+  paidAnotherWay: DetectionTransaction[];
 };
 
 /** A forecast entry for a live series — CONTEXT.md "projected charge". */
@@ -346,11 +356,17 @@ export function projectSeriesFrom(
   const todayDay = isoDay(today);
 
   return patterns.map((pattern) => {
-    const { charges } = view.postings(pattern);
+    const { charges, withReversed } = view.postings(pattern);
+    const interval = cadenceIntervalDays(pattern.cadence);
+    const undoableFrom = isoDay(new Date(today.getTime() - 2 * interval * MS_PER_DAY));
+    // Reversed ones too: the link is still there to undo.
+    const paidAnotherWay = withReversed
+      .filter((t) => isLinkedPayment(t) && t.date >= undoableFrom)
+      .reverse();
     const observed = through === undefined ? charges : charges.filter((t) => t.date <= through);
 
     if (observed.length === 0) {
-      return { patternId: pattern.id, isLive: false, evidence: null };
+      return { patternId: pattern.id, isLive: false, evidence: null, paidAnotherWay };
     }
 
     const lastObservedChargeDate = dayAtUtcMidnight(observed[observed.length - 1].date);
@@ -368,7 +384,7 @@ export function projectSeriesFrom(
       projectedDate = dayAtUtcMidnight(listedAhead.date);
     } else {
       projectedDate = new Date(lastObservedChargeDate.getTime());
-      projectedDate.setUTCDate(projectedDate.getUTCDate() + cadenceIntervalDays(pattern.cadence));
+      projectedDate.setUTCDate(projectedDate.getUTCDate() + interval);
     }
 
     const last3 = pricedCharges(observed)
@@ -383,9 +399,12 @@ export function projectSeriesFrom(
         lastChargeThroughToday,
         silenceDays,
         projectedDate,
-        observedAmount: last3.reduce((sum, amount) => sum + amount, 0) / last3.length,
-        paidAnotherWay: lastPast?.paysSeriesId !== undefined ? lastPast : null,
+        observedAmount:
+          last3.length === 0
+            ? pattern.expectedAmount
+            : last3.reduce((sum, amount) => sum + amount, 0) / last3.length,
       },
+      paidAnotherWay,
     };
   });
 }

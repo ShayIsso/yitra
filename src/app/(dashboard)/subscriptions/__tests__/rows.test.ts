@@ -14,7 +14,6 @@ import {
   visibleFilters,
   type AnomalyAlerts,
   type SubscriptionRow,
-  offersPaidAnotherWay,
 } from "../rows";
 
 const TODAY = new Date("2026-03-15T10:30:00.000Z");
@@ -51,8 +50,8 @@ function projection(
       projectedDate: new Date(`${projected}T00:00:00.000Z`),
       silenceDays,
       observedAmount: 39.9,
-      paidAnotherWay: null,
     },
+    paidAnotherWay: [],
   };
 }
 
@@ -159,7 +158,7 @@ describe("toSubscriptionRow liveness", () => {
   it("says so when the window holds no matching charge at all", () => {
     const row = toSubscriptionRow(
       pattern(),
-      { patternId: "p1", isLive: false, evidence: null },
+      { patternId: "p1", isLive: false, evidence: null, paidAnotherWay: [] },
       TODAY,
       syncDayOf(TODAY),
     );
@@ -374,7 +373,7 @@ function row(id: string, overrides: Partial<SubscriptionRow> = {}): Subscription
     liveness: { kind: "no-evidence" },
     status: "active",
     confirmedAt: null,
-    paidAnotherWay: null,
+    paidAnotherWay: [],
     ...overrides,
   };
 }
@@ -483,32 +482,30 @@ describe("paid another way (#444)", () => {
   });
 
   it("names the linked payment on the row, by the name the user gave it", () => {
-    expect(rowOn(NOW, own).paidAnotherWay).toBeNull();
-    expect(rowOn(NOW, [...own, transfer]).paidAnotherWay).toEqual({
-      transactionId: "transfer",
-      description: "June fee",
-      date: "2026-06-17",
-      amount: 700,
-    });
+    expect(rowOn(NOW, own).paidAnotherWay).toEqual([]);
+    expect(rowOn(NOW, [...own, transfer]).paidAnotherWay).toEqual([
+      { transactionId: "transfer", description: "June fee", date: "2026-06-17", amount: 700 },
+    ]);
   });
 
-  it("is offered once a charge has passed, and for a series gone quiet", () => {
-    expect(offersPaidAnotherWay(rowOn(NOW, own))).toBe(true);
-    expect(offersPaidAnotherWay(rowOn(new Date("2026-08-19T09:00:00Z"), own))).toBe(true);
-    expect(offersPaidAnotherWay(rowOn(NOW, []))).toBe(true);
+  it("keeps naming it after the usual charge arrives, so the link can still be undone", () => {
+    const late = [...own, transfer, charge("2026-06-20")];
+    const names = (day: string, txns = late) =>
+      rowOn(new Date(`${day}T09:00:00Z`), txns).paidAnotherWay.map((p) => p.transactionId);
+    expect(names("2026-06-21")).toEqual(["transfer"]);
+    expect(names("2026-08-16")).toEqual(["transfer"]);
+    expect(names("2026-08-17")).toEqual([]);
   });
 
-  it("is not offered while the next charge is ahead, nor on a paused series", () => {
-    expect(offersPaidAnotherWay(rowOn(NOW, [...own, transfer]))).toBe(false);
-    expect(offersPaidAnotherWay(rowOn(NOW, own, { status: "paused" }))).toBe(false);
-  });
-
-  it("is offered the day home first calls a charge late, though the day count still says tomorrow", () => {
-    // Due 10 March by the calendar, 12 March at 30 days from 10 February.
-    const february = [charge("2026-01-10"), charge("2026-02-10")];
-    const row = rowOn(new Date("2026-03-11T09:00:00Z"), february);
-    expect(row.liveness).toMatchObject({ kind: "upcoming", daysUntil: 1 });
-    expect(offersPaidAnotherWay(row)).toBe(true);
-    expect(offersPaidAnotherWay(rowOn(new Date("2026-03-10T09:00:00Z"), february))).toBe(false);
+  it("names a link whose transaction was reversed", () => {
+    const back = { ...transfer, id: "back", chargedAmount: 700, date: "2026-06-18" };
+    const txns = [...own, transfer, { ...back, paysSeriesId: undefined }].map((t) => ({
+      ...t,
+      categoryId: "cat-club",
+      categoryType: "expense" as const,
+    }));
+    const row = rowOn(NOW, txns);
+    expect(row.liveness).toMatchObject({ kind: "passed", lastChargeDate: "2026-05-10" });
+    expect(row.paidAnotherWay).toMatchObject([{ transactionId: "transfer" }]);
   });
 });

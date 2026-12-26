@@ -47,13 +47,15 @@ export type SubscriptionRow = {
   liveness: SubscriptionLiveness;
   status: "active" | "paused" | "canceled";
   confirmedAt: Date | null;
-  /** The transaction the user linked as the last charge (CONTEXT.md "paid another way"), else null. */
-  paidAnotherWay: {
-    transactionId: string;
-    description: string;
-    date: string;
-    amount: number;
-  } | null;
+  /** The user's links that can still be undone (CONTEXT.md "paid another way"), newest first. */
+  paidAnotherWay: LinkedPayment[];
+};
+
+export type LinkedPayment = {
+  transactionId: string;
+  description: string;
+  date: string;
+  amount: number;
 };
 
 export type AnomalyAlerts = {
@@ -109,7 +111,6 @@ export function toSubscriptionRow(
     }
   }
 
-  const linked = evidence?.paidAnotherWay ?? null;
   return {
     id: pattern.id,
     merchant: pattern.merchant,
@@ -120,24 +121,13 @@ export function toSubscriptionRow(
     liveness,
     status: pattern.status,
     confirmedAt: pattern.confirmedAt,
-    paidAnotherWay: linked && {
-      transactionId: linked.id,
-      description: linked.customDescription ?? linked.description,
-      date: linked.date,
-      amount: Math.abs(linked.chargedAmount),
-    },
+    paidAnotherWay: projection.paidAnotherWay.map((t) => ({
+      transactionId: t.id,
+      description: t.customDescription ?? t.description,
+      date: t.date,
+      amount: Math.abs(t.chargedAmount),
+    })),
   };
-}
-
-/**
- * Whether the row offers "שולם בדרך אחרת": an active series whose charge has
- * passed, or that went quiet. Home's calendar rule can call a charge late a
- * day before this page's day count passes it (28 February days against a
- * 30-day cadence), so a charge due by tomorrow is offered too.
- */
-export function offersPaidAnotherWay({ status, liveness }: SubscriptionRow): boolean {
-  if (status !== "active") return false;
-  return liveness.kind !== "upcoming" || liveness.daysUntil <= 1;
 }
 
 /**

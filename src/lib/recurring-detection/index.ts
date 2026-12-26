@@ -4,7 +4,7 @@
 export { detectPatterns } from "./detect";
 export { computeNextExpectedDate } from "./next-date";
 export { persistDetectedPatterns, runDetection, countPendingAnomalies } from "./scan";
-export { drizzleRecurringStore, drizzleSeriesPaymentStore, unlinkSeriesPayment } from "./store";
+export { cancelSeries, drizzleRecurringStore, drizzleSeriesPaymentStore } from "./store";
 export { evidenceAsOf, evidenceSince } from "./evidence-window";
 export type { RecurringStore } from "./store";
 export type {
@@ -25,7 +25,7 @@ export {
   countAnomalyAlerts,
 } from "./anomalies";
 export type { AnomalyAlertLists } from "./anomalies";
-export { linkSeriesPayment, paymentCandidates } from "./payments";
+export { linkSeriesPayment, paymentOffer } from "./payments";
 export type { PaymentCandidate, SeriesPayment, SeriesPaymentStore } from "./payments";
 export { assessSeries } from "./assess";
 export type { SeriesAssessment } from "./assess";
@@ -35,6 +35,7 @@ export {
   projectUpcomingCharges,
   DEFAULT_HORIZON_DAYS,
   indexCharges,
+  isLinkedPayment,
   reversalCreditsAsOf,
   reversedAsOf,
   seriesCharges,

@@ -7,7 +7,7 @@ import { describe, it, expect, vi } from "vitest";
 import { syncDayOf } from "@/lib/calendar";
 import {
   linkSeriesPayment,
-  paymentCandidates,
+  paymentOffer,
   type DetectionTransaction,
   type PersistedRecurringPattern,
   type SeriesPaymentStore,
@@ -60,21 +60,29 @@ const history = [
 const transfer = row("transfer to a person", "2026-06-17", 700, HOME);
 
 const offered = (txns: DetectionTransaction[]) =>
-  paymentCandidates(club, [club, gym], [...history, ...txns], NOW).map((c) => c.id);
+  paymentOffer(club, [club, gym], [...history, ...txns], NOW)?.map((c) => c.id);
 
-describe("paymentCandidates", () => {
+describe("paymentOffer", () => {
   it("marks the one with the last charge's category and amount as likely, and leads with it", () => {
     const shop = row("invented shop", "2026-06-18", 700);
-    const candidates = paymentCandidates(club, [club, gym], [...history, shop, transfer], NOW);
+    const candidates = paymentOffer(club, [club, gym], [...history, shop, transfer], NOW);
     expect(candidates).toEqual([
       {
         id: transfer.id,
         description: "transfer to a person",
         date: "2026-06-17",
         amount: 700,
+        uncategorized: false,
         likely: true,
       },
-      { id: shop.id, description: "invented shop", date: "2026-06-18", amount: 700, likely: false },
+      {
+        id: shop.id,
+        description: "invented shop",
+        date: "2026-06-18",
+        amount: 700,
+        uncategorized: false,
+        likely: false,
+      },
     ]);
   });
 
@@ -110,13 +118,45 @@ describe("paymentCandidates", () => {
 
   it("shows a row by the name the user gave it", () => {
     const named = { ...transfer, customDescription: "June fee" };
-    const [first] = paymentCandidates(club, [club, gym], [...history, named], NOW);
-    expect(first.description).toBe("June fee");
+    const offer = paymentOffer(club, [club, gym], [...history, named], NOW);
+    expect(offer?.[0].description).toBe("June fee");
   });
 
-  it("offers an uncategorized row: the category can come later", () => {
+  it("offers an uncategorized row and says so: its charge then awaits a category", () => {
     const bare = row("bare", "2026-06-16", 700, { categoryId: null, categoryType: null });
-    expect(offered([bare])).toEqual([bare.id]);
+    const offer = paymentOffer(club, [club, gym], [...history, bare], NOW);
+    expect(offer).toMatchObject([{ id: bare.id, uncategorized: true, likely: false }]);
+  });
+});
+
+describe("paymentOffer: whether a series is missing a charge", () => {
+  const on = (day: string, txns: DetectionTransaction[], over = {}) => {
+    const series = { ...club, ...over };
+    return paymentOffer(series, [series, gym], txns, new Date(`${day}T09:00:00Z`));
+  };
+
+  it("offers from the cadence on, for a quiet series and for one with no charge at all", () => {
+    expect(on("2026-06-07", history)).toBeNull();
+    expect(on("2026-06-19", history)).toEqual([]);
+    expect(on("2026-09-19", history)).toEqual([]);
+    expect(on("2026-06-19", [])).toEqual([]);
+  });
+
+  it("offers nothing once a payment is linked, nor on a paused series", () => {
+    expect(on("2026-06-19", [...history, { ...transfer, paysSeriesId: club.id }])).toBeNull();
+    expect(on("2026-06-19", history, { status: "paused" })).toBeNull();
+  });
+
+  it("offers on the day home first calls a charge late: 11 March, after one of 10 February", () => {
+    const february = [row("invented club", "2026-02-10", 700, HOME)];
+    expect(on("2026-03-11", february)).toEqual([]);
+    expect(on("2026-03-10", february)).toBeNull();
+  });
+
+  it("offers for a missing charge although the bank already lists the one after it", () => {
+    const ahead = row("invented club", "2026-07-10", 700, HOME);
+    expect(on("2026-06-19", [...history, ahead])).toEqual([]);
+    expect(on("2026-06-19", [ahead])).toBeNull();
   });
 });
 
@@ -142,6 +182,14 @@ describe("linkSeriesPayment", () => {
     const s = store();
     expect(await link(s, history[3].id)).toBe("not-a-candidate");
     expect(await link(s, transfer.id, "series-gone")).toBe("not-a-candidate");
+    expect(s.linkPayment).not.toHaveBeenCalled();
+  });
+
+  it("refuses a second payment for a charge already paid another way", async () => {
+    const paid = { ...transfer, paysSeriesId: club.id };
+    const later = row("later", "2026-06-18", 55);
+    const s = store({ getTransactionsForDetection: async () => [...history, paid, later] });
+    expect(await link(s, later.id)).toBe("not-a-candidate");
     expect(s.linkPayment).not.toHaveBeenCalled();
   });
 
