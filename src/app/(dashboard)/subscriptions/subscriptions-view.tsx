@@ -562,7 +562,10 @@ function SubscriptionItem({
               icon={<CheckIcon className="text-pos size-5" />}
               text={
                 <>
-                  סומן כשולם בדרך אחרת: <PaymentText payment={payment} />
+                  {payment.settlesOn
+                    ? `החיוב של ${formatDayMonth(payment.settlesOn)} סומן כשולם בדרך אחרת: `
+                    : "סומן כשולם בדרך אחרת: "}
+                  <PaymentText payment={payment} />
                 </>
               }
             >

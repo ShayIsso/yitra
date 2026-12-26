@@ -74,6 +74,7 @@ describe("paymentOffer", () => {
         id: transfer.id,
         description: "transfer to a person",
         date: "2026-06-17",
+        settlesOn: "2026-06-10",
         amount: 700,
         uncategorized: false,
         likely: true,
@@ -82,6 +83,7 @@ describe("paymentOffer", () => {
         id: shop.id,
         description: "invented shop",
         date: "2026-06-18",
+        settlesOn: "2026-06-10",
         amount: 700,
         uncategorized: false,
         likely: false,
@@ -175,6 +177,55 @@ describe("paymentOffer: whether a series is missing a charge", () => {
   });
 });
 
+describe("paymentOffer: the charge a payment would settle (#446)", () => {
+  const settled = (
+    lastCharge: string,
+    paid: string,
+    today: string,
+    cadence: PersistedRecurringPattern["cadence"] = "monthly",
+  ) => {
+    const of = { ...club, cadence };
+    const txns = [row("invented club", lastCharge, 700, HOME), { ...transfer, date: paid }];
+    return offerOn(new Date(`${today}T09:00:00Z`), txns, of)?.map((c) => c.settlesOn);
+  };
+
+  it("is the due day it was paid after, or the first missing one when paid ahead of it", () => {
+    expect(settled("2026-05-10", "2026-06-17", "2026-06-19")).toEqual(["2026-06-10"]);
+    expect(settled("2026-05-01", "2026-05-31", "2026-06-02")).toEqual(["2026-06-01"]);
+    expect(settled("2026-04-28", "2026-06-02", "2026-06-03")).toEqual(["2026-05-28"]);
+  });
+
+  it("is the latest due day by then for a series long quiet", () => {
+    expect(settled("2026-02-10", "2026-06-17", "2026-06-19")).toEqual(["2026-06-10"]);
+  });
+
+  it("follows the calendar, months' ends included, at every cadence", () => {
+    expect(settled("2026-01-31", "2026-03-03", "2026-03-04")).toEqual(["2026-02-28"]);
+    expect(settled("2026-02-15", "2026-05-20", "2026-05-21", "quarterly")).toEqual(["2026-05-15"]);
+    expect(settled("2025-05-15", "2026-05-20", "2026-05-21", "annual")).toEqual(["2026-05-15"]);
+  });
+
+  it("is a bounced charge's own day, off the schedule or not", () => {
+    const quarterly = { ...club, cadence: "quarterly" as const };
+    const bounced = row("invented club", "2026-06-12", 700, HOME);
+    const back = { ...bounced, id: "back", date: "2026-06-15", chargedAmount: 700 };
+    const offer = offerOn(NOW, [...history, bounced, back, transfer], quarterly);
+    expect(offer).toMatchObject([{ id: transfer.id, settlesOn: "2026-06-12" }]);
+  });
+
+  it("counts from the day the last link settled, not the day it was paid", () => {
+    const first = { ...transfer, paysSeriesId: club.id, settlesOn: "2026-06-10" };
+    const second = row("second transfer", "2026-07-12", 700, HOME);
+    const offer = offerOn(new Date("2026-07-13T09:00:00Z"), [...history, first, second]);
+    expect(offer).toMatchObject([{ id: second.id, settlesOn: "2026-07-10" }]);
+  });
+
+  it("is the payment's own day for a series with no charge to count from", () => {
+    const offer = offerOn(NOW, [transfer]);
+    expect(offer).toMatchObject([{ settlesOn: "2026-06-17" }]);
+  });
+});
+
 describe("linkSeriesPayment", () => {
   function store(over: Partial<SeriesPaymentStore> = {}) {
     return {
@@ -190,7 +241,11 @@ describe("linkSeriesPayment", () => {
   it("links an offered row", async () => {
     const s = store();
     expect(await link(s, transfer.id)).toBe("linked");
-    expect(s.linkPayment).toHaveBeenCalledWith({ seriesId: club.id, transactionId: transfer.id });
+    expect(s.linkPayment).toHaveBeenCalledWith({
+      seriesId: club.id,
+      transactionId: transfer.id,
+      settlesOn: "2026-06-10",
+    });
   });
 
   it("refuses a row it wouldn't offer, and an unknown series, writing nothing", async () => {

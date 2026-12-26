@@ -117,7 +117,7 @@ const withinBand = (agorot: number, reference: number) =>
   agorot * SERIES_AMOUNT_BAND >= reference && agorot <= reference * SERIES_AMOUNT_BAND;
 
 /**
- * A series' postings as the matcher reads them, oldest first: `charges` are
+ * A series' postings as the matcher reads them, by {@link chargeDay}: `charges` are
  * its series charges; `withReversed` adds, in order, the postings `reversed`
  * names that would have been charges at their place (no reference yet, or in
  * band of it).
@@ -158,7 +158,7 @@ export function seriesCharges(
   for (const [candidateKey, charges] of index.byMerchant) {
     if (isOwnMerchant(candidateKey)) postings.push(...charges);
   }
-  postings.sort(byDateThenId);
+  postings.sort((a, b) => chargeDay(a).localeCompare(chargeDay(b)) || byDateThenId(a, b));
 
   const previous: number[] = [];
   const result: SeriesPostings = { charges: [], withReversed: [] };
@@ -184,6 +184,13 @@ export function seriesCharges(
 /** Whether the user linked the row to the series it paid (CONTEXT.md "paid another way"). */
 export const isLinkedPayment = (txn: DetectionTransaction): boolean =>
   txn.paysSeriesId !== undefined;
+
+/**
+ * The day a posting counts on in its series' schedule: the due day a linked one
+ * settles (CONTEXT.md "paid another way"), otherwise its own date. Spend,
+ * reversals and "last charged" read `date`, the day the money moved.
+ */
+export const chargeDay = (txn: DetectionTransaction): string => txn.settlesOn ?? txn.date;
 
 /**
  * The charges that say what the series costs: its own only. A linked payment
@@ -227,13 +234,15 @@ export type ChargeEvidence = {
    * a charge already in the data keeps its series live (ADR-0012, #416).
    */
   lastObservedChargeDate: Date;
+  /** The latest {@link chargeDay}: what silence and the next charge count from. */
+  lastChargeDay: Date;
   /**
    * The latest matching charge dated on or before today: the last charge that
    * has happened. Null when the bank lists every one ahead.
    */
   lastChargeThroughToday: Date | null;
   /**
-   * Days from `lastObservedChargeDate` to the sync day (never past today):
+   * Days from `lastChargeDay` to the sync day (never past today):
    * CONTEXT.md "silence". Null with no successful sync: no day has been read.
    */
   silenceDays: number | null;
@@ -367,27 +376,30 @@ export function projectSeriesFrom(
           isLinkedPayment(t) && (t.date >= undoableFrom || t.date >= (charges.at(-1)?.date ?? "")),
       )
       .reverse();
-    const observed = through === undefined ? charges : charges.filter((t) => t.date <= through);
+    const observed =
+      through === undefined ? charges : charges.filter((t) => chargeDay(t) <= through);
 
     if (observed.length === 0) {
       return { patternId: pattern.id, isLive: false, evidence: null, paidAnotherWay };
     }
 
-    const lastObservedChargeDate = dayAtUtcMidnight(observed[observed.length - 1].date);
+    const lastChargeDay = dayAtUtcMidnight(chargeDay(observed[observed.length - 1]));
+    // By the day the money moved: a link can settle an earlier cycle than a
+    // charge dated before it (#446).
+    const paidDays = observed.map((t) => t.date).sort();
+    const lastObservedChargeDate = dayAtUtcMidnight(paidDays[paidDays.length - 1]);
     const silenceDays =
-      end === null
-        ? null
-        : Math.floor((end.getTime() - lastObservedChargeDate.getTime()) / MS_PER_DAY);
+      end === null ? null : Math.floor((end.getTime() - lastChargeDay.getTime()) / MS_PER_DAY);
 
-    const lastPast = observed.findLast((t) => t.date <= todayDay);
+    const lastPast = paidDays.findLast((day) => day <= todayDay);
     const listedAhead = observed.find((t) => t.date > todayDay);
-    const lastChargeThroughToday = lastPast ? dayAtUtcMidnight(lastPast.date) : null;
+    const lastChargeThroughToday = lastPast ? dayAtUtcMidnight(lastPast) : null;
 
     let projectedDate: Date;
     if (listedAhead) {
       projectedDate = dayAtUtcMidnight(listedAhead.date);
     } else {
-      projectedDate = new Date(lastObservedChargeDate.getTime());
+      projectedDate = new Date(lastChargeDay.getTime());
       projectedDate.setUTCDate(projectedDate.getUTCDate() + interval);
     }
 
@@ -400,6 +412,7 @@ export function projectSeriesFrom(
       isLive: silenceDays === null || silenceDays < dormancyThreshold(pattern.cadence),
       evidence: {
         lastObservedChargeDate,
+        lastChargeDay,
         lastChargeThroughToday,
         silenceDays,
         projectedDate,

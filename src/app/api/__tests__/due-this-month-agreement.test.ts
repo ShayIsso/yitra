@@ -25,7 +25,9 @@ import {
   octoberOneBankSinceAugust,
   octoberStaleSinceAugust,
   octoberSyncedWithoutSeptember,
+  paidAfterTheMonth,
   paidAnotherWay,
+  paidBeforeTheMonth,
   refundAcrossMonthBoundary,
   refundBesideSeriesCharge,
   refundChainPastTheMonthBefore,
@@ -300,14 +302,51 @@ describe("recurring still due this month, across the home surfaces", () => {
       });
     });
 
-    it("expects next month's charge as usual, a calendar month after the payment", async () => {
+    it("expects next month's charge on its usual day, not a month after the payment (#446)", async () => {
       const { outlook, anomalies } = await surfaces(monthAfterPaidAnotherWay);
       expect(outlook).toEqual({ ids: [club], count: 1, total: 700, late: [] });
       expect(anomalies).toBe(0);
 
-      const now = new Date("2026-07-18T09:00:00Z");
-      const passed = { ...monthAfterPaidAnotherWay, today: "2026-07-18", now };
-      expect((await surfaces(passed)).outlook.late).toEqual([club]);
+      const on = (today: string) => ({
+        ...monthAfterPaidAnotherWay,
+        today,
+        now: new Date(`${today}T09:00:00Z`),
+      });
+      expect((await surfaces(on("2026-07-10"))).outlook.late).toEqual([]);
+      expect((await surfaces(on("2026-07-11"))).outlook.late).toEqual([club]);
+    });
+
+    it("reads a charge paid before its month as arrived in it, on every surface (#446)", async () => {
+      const { outlook, insight, thisMonth, later, anomalies } = await surfaces(paidBeforeTheMonth);
+      for (const figure of [outlook, insight, thisMonth]) expect(figure).toEqual(nothing);
+      expect(later).toEqual([club]);
+      expect(anomalies).toBe(0);
+    });
+
+    it("still expects this month's charge when the last one was paid in it (#446)", async () => {
+      const { outlook, insight, thisMonth } = await surfaces(paidAfterTheMonth);
+      for (const figure of [outlook, insight, thisMonth]) {
+        expect(figure).toEqual({ ids: [club], count: 1, total: 700, late: [] });
+      }
+    });
+
+    it("doesn't date the next charge on the one just paid ahead (#446)", async () => {
+      const onLastOfMay = {
+        ...paidBeforeTheMonth,
+        month: { year: 2026, month: 5 },
+        today: "2026-05-31",
+        now: new Date("2026-05-31T09:00:00Z"),
+      };
+      const { outlook, later } = await surfaces(onLastOfMay);
+      expect(outlook).toEqual(nothing);
+      expect(later).toEqual([club]);
+      const [row] = (await subscriptionsPage(onLastOfMay)).rows;
+      expect(row.liveness).toEqual({
+        kind: "upcoming",
+        projectedDate: "2026-07-01",
+        lastChargeDate: "2026-05-31",
+        daysUntil: 31,
+      });
     });
   });
 

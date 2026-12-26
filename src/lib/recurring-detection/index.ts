@@ -27,6 +27,7 @@ export {
 export type { AnomalyAlertLists } from "./anomalies";
 export { linkSeriesPayment, paymentOffer } from "./payments";
 export type { PaymentCandidate, SeriesPayment, SeriesPaymentStore } from "./payments";
+export { calendarDueDate } from "./due-days";
 export { assessSeries } from "./assess";
 export type { SeriesAssessment } from "./assess";
 export {
@@ -34,6 +35,7 @@ export {
   projectSeriesFrom,
   projectUpcomingCharges,
   DEFAULT_HORIZON_DAYS,
+  chargeDay,
   indexCharges,
   isLinkedPayment,
   reversalCreditsAsOf,

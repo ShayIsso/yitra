@@ -192,3 +192,17 @@ undoing the link (offered for at least two cadences) restores exactly what the e
   a bill that really is unpaid.
 - **A table, not a column on `transactions`.** `recurring_expenses` already references
   `transactions`, so a column would make the two tables reference each other.
+
+## Note 2026-12-26: a payment made another way settles a due day (#446)
+
+The link above first counted on the transaction's own date. That moved the series' schedule to the
+day of a one-time payment, and put a payment made across a month's end in the wrong month: a
+charge due on 1 June and paid on 31 May stayed due in June.
+
+The link now stores the due day it settles, and silence, the projected date and the due rule read
+that day. Spend and reversals still read the transaction's date.
+
+- **Stored, not derived.** Which cycle a payment settles depends on the charges known when the
+  user linked it. Derived on each read, a usual charge syncing in late would push the link one
+  cycle on, and the next month's bill would read as paid.
+- **Links made before this have no due day** and keep reading on their own date.

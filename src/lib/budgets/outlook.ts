@@ -412,8 +412,14 @@ function project(args: {
     for (const c of chargesAsOfDataDay) {
       const seen = c.postingIds ?? [];
       if (!c.arrived || seen.length === 0 || !seen.every((id) => reversedBy.has(id))) continue;
-      const postings = seen.map((id) => ({ row: rowById.get(id)!, reversal: reversedBy.get(id)! }));
-      const standIn = standInPosting(postings, c.amount, dataDate);
+      const postings = seen.map((id) => ({ row: rowById.get(id), reversal: reversedBy.get(id)! }));
+      const inMonth = postings.flatMap(({ row, reversal }) => (row ? [{ row, reversal }] : []));
+      // A posting paid in another month (#446) was never in the base, but its
+      // credit would lower it all the same: one stands in as an in-month
+      // posting does, with nothing kept for it.
+      const standIn =
+        standInPosting(inMonth, c.amount, dataDate) ??
+        postings.find(({ row, reversal }) => !row && reversal.date > dataDate);
       if (standIn) standInReversals.add(standIn.reversal.id);
     }
   }

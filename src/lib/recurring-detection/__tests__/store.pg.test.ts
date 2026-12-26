@@ -182,21 +182,34 @@ describe.skipIf(!isThrowaway)("readDetectionEvidence on Postgres", () => {
 
     it("comes with the evidence, once, naming its series", async () => {
       const { club, transactionId } = await setup();
-      expect(await insertSeriesPayment(db, { seriesId: club, transactionId })).toBe(true);
+      expect(
+        await insertSeriesPayment(db, { seriesId: club, transactionId, settlesOn: "2026-05-01" }),
+      ).toBe(true);
       const rows = await readDetectionEvidence(db, "2026-02-01");
       expect(rows.map((r) => r.paysSeriesId)).toEqual([club, undefined, undefined]);
+      expect(rows.map((r) => r.settlesOn)).toEqual(["2026-05-01", undefined, undefined]);
+    });
+
+    it("comes without a due day when stored before links had one (#446)", async () => {
+      const { club, transactionId } = await setup();
+      await db.insert(schema.recurringPayments).values({ transactionId, recurringExpenseId: club });
+      const [first] = await readDetectionEvidence(db, "2026-02-01");
+      expect(first).toMatchObject({ paysSeriesId: club });
+      expect(first.settlesOn).toBeUndefined();
     });
 
     it("pays one series at most: a second link writes nothing and says so", async () => {
       const { club, gym, transactionId } = await setup();
-      await insertSeriesPayment(db, { seriesId: club, transactionId });
-      expect(await insertSeriesPayment(db, { seriesId: gym, transactionId })).toBe(false);
+      await insertSeriesPayment(db, { seriesId: club, transactionId, settlesOn: "2026-05-01" });
+      expect(
+        await insertSeriesPayment(db, { seriesId: gym, transactionId, settlesOn: "2026-05-01" }),
+      ).toBe(false);
       expect(await links()).toMatchObject([{ transactionId, recurringExpenseId: club }]);
     });
 
     it("is undone only for the series it names", async () => {
       const { club, gym, transactionId } = await setup();
-      await insertSeriesPayment(db, { seriesId: club, transactionId });
+      await insertSeriesPayment(db, { seriesId: club, transactionId, settlesOn: "2026-05-01" });
       await deleteSeriesPayment(db, { seriesId: gym, transactionId });
       expect(await links()).toHaveLength(1);
       await deleteSeriesPayment(db, { seriesId: club, transactionId });
@@ -206,8 +219,12 @@ describe.skipIf(!isThrowaway)("readDetectionEvidence on Postgres", () => {
     it("is freed when its series is canceled, leaving other series' links", async () => {
       const { club, gym, transactionId } = await setup();
       const second = (await readDetectionEvidence(db, "2026-02-01"))[1].id;
-      await insertSeriesPayment(db, { seriesId: club, transactionId });
-      await insertSeriesPayment(db, { seriesId: gym, transactionId: second });
+      await insertSeriesPayment(db, { seriesId: club, transactionId, settlesOn: "2026-05-01" });
+      await insertSeriesPayment(db, {
+        seriesId: gym,
+        transactionId: second,
+        settlesOn: "2026-05-01",
+      });
       await cancelSeries(club, db);
       expect(await links()).toMatchObject([{ transactionId: second, recurringExpenseId: gym }]);
       const [row] = await db
@@ -219,12 +236,16 @@ describe.skipIf(!isThrowaway)("readDetectionEvidence on Postgres", () => {
 
     it("goes with its transaction, and with its series", async () => {
       const { club, transactionId } = await setup();
-      await insertSeriesPayment(db, { seriesId: club, transactionId });
+      await insertSeriesPayment(db, { seriesId: club, transactionId, settlesOn: "2026-05-01" });
       await db.delete(schema.transactions).where(eq(schema.transactions.id, transactionId));
       expect(await links()).toEqual([]);
 
       const [next] = await readDetectionEvidence(db, "2026-02-01");
-      await insertSeriesPayment(db, { seriesId: club, transactionId: next.id });
+      await insertSeriesPayment(db, {
+        seriesId: club,
+        transactionId: next.id,
+        settlesOn: "2026-05-01",
+      });
       await db.delete(schema.recurringExpenses).where(eq(schema.recurringExpenses.id, club));
       expect(await links()).toEqual([]);
     });

@@ -47,6 +47,8 @@ export type DetectionTransaction = {
   customDescription?: string;
   /** The series the user said this row paid (CONTEXT.md "paid another way"), if any. */
   paysSeriesId?: string;
+  /** The due day of the charge a linked row settles (#446). `date` stays the day the money moved. */
+  settlesOn?: string;
 };
 
 /**
@@ -113,7 +115,7 @@ export type DormantAlert = {
   merchant: string;
   /** Last observed matching charge; null when the window holds no evidence at all. */
   lastObservedChargeDate: Date | null;
-  /** Days from that charge to the sync day (CONTEXT.md "silence"); null without evidence. */
+  /** CONTEXT.md "silence", up to the sync day; null without evidence. */
   silenceDays: number | null;
   /** The series' cadence — drives the death threshold. */
   cadence: Cadence;

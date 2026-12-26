@@ -144,7 +144,10 @@ export function createDbPendingSweepStore(
 
         for (const { deletedId, completedId } of plan.twins) {
           const [link] = await tx
-            .select({ recurringExpenseId: recurringPayments.recurringExpenseId })
+            .select({
+              recurringExpenseId: recurringPayments.recurringExpenseId,
+              settlesOn: recurringPayments.settlesOn,
+            })
             .from(recurringPayments)
             .where(eq(recurringPayments.transactionId, deletedId));
           if (!link) continue;

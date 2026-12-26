@@ -46,6 +46,7 @@ function projection(
     isLive,
     evidence: {
       lastObservedChargeDate: new Date(`${lastCharge}T00:00:00.000Z`),
+      lastChargeDay: new Date(`${lastCharge}T00:00:00.000Z`),
       lastChargeThroughToday: new Date(`${lastCharge}T00:00:00.000Z`),
       projectedDate: new Date(`${projected}T00:00:00.000Z`),
       silenceDays,
@@ -484,8 +485,21 @@ describe("paid another way (#444)", () => {
   it("names the linked payment on the row, by the name the user gave it", () => {
     expect(rowOn(NOW, own).paidAnotherWay).toEqual([]);
     expect(rowOn(NOW, [...own, transfer]).paidAnotherWay).toEqual([
-      { transactionId: "transfer", description: "June fee", date: "2026-06-17", amount: 700 },
+      {
+        transactionId: "transfer",
+        description: "June fee",
+        date: "2026-06-17",
+        settlesOn: null,
+        amount: 700,
+      },
     ]);
+  });
+
+  it("says which charge it settled, when that was due on another day (#446)", () => {
+    const settles = (settlesOn: string) =>
+      rowOn(NOW, [...own, { ...transfer, settlesOn }]).paidAnotherWay[0].settlesOn;
+    expect(settles("2026-06-10")).toBe("2026-06-10");
+    expect(settles("2026-06-17")).toBeNull();
   });
 
   it("keeps naming it after the usual charge arrives, so the link can still be undone", () => {
