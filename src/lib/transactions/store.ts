@@ -1,5 +1,5 @@
 import { db } from "@/db";
-import { transactions, recurringExpenses } from "@/db/schema";
+import { transactions, recurringExpenses, recurringPayments } from "@/db/schema";
 import { eq, and, isNull, gte, lte, inArray, notInArray } from "drizzle-orm";
 import type { TransactionStore, StoredTransaction, NewTransaction } from "./import";
 import { supersedeOpenSuggestions } from "@/lib/ai-categorization";
@@ -140,6 +140,18 @@ export function createDbPendingSweepStore(
           }
           if (c.customDescription) changes.customDescription = c.customDescription;
           await tx.update(transactions).set(changes).where(eq(transactions.id, c.completedId));
+        }
+
+        for (const { deletedId, completedId } of plan.twins) {
+          const [link] = await tx
+            .select({ recurringExpenseId: recurringPayments.recurringExpenseId })
+            .from(recurringPayments)
+            .where(eq(recurringPayments.transactionId, deletedId));
+          if (!link) continue;
+          await tx
+            .insert(recurringPayments)
+            .values({ transactionId: completedId, ...link })
+            .onConflictDoNothing();
         }
 
         await supersede(plan.supersedeSuggestionIds, tx);

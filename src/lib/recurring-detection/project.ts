@@ -37,19 +37,39 @@ const SERIES_AMOUNT_BAND = 2.5;
 /** A posting's reference is the median of up to this many previous unreversed postings. */
 const REFERENCE_POSTINGS = 3;
 
-/** Money-out charges grouped by `merchantKey` — one bucket per merchant identity. */
-export type MerchantChargeIndex = Map<string, DetectionTransaction[]>;
+/**
+ * Money-out charges, each filed once: under the series the user linked it to,
+ * otherwise under its `merchantKey`, one bucket per merchant identity. A linked
+ * charge is therefore never another series' charge, whatever its merchant.
+ */
+export type ChargeIndex = {
+  byMerchant: Map<string, DetectionTransaction[]>;
+  bySeries: Map<string, DetectionTransaction[]>;
+};
+
+/** What the matcher needs of a series: its id for linked charges, its immutable match key for the rest. */
+export type SeriesKey = Pick<PersistedRecurringPattern, "id" | "merchant">;
 
 /** Credits are never charges: the evidence read carries them only to mark reversed postings. */
-export function indexChargesByMerchant(txns: readonly DetectionTransaction[]): MerchantChargeIndex {
-  const index: MerchantChargeIndex = new Map();
+export function indexCharges(txns: readonly DetectionTransaction[]): ChargeIndex {
+  const index: ChargeIndex = { byMerchant: new Map(), bySeries: new Map() };
+  const file = (
+    buckets: Map<string, DetectionTransaction[]>,
+    key: string,
+    txn: DetectionTransaction,
+  ) => {
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(txn);
+    else buckets.set(key, [txn]);
+  };
   for (const txn of txns) {
     if (txn.chargedAmount >= 0) continue;
+    if (txn.paysSeriesId !== undefined) {
+      file(index.bySeries, txn.paysSeriesId, txn);
+      continue;
+    }
     const key = merchantKey(txn.description);
-    if (!key) continue;
-    const bucket = index.get(key);
-    if (bucket) bucket.push(txn);
-    else index.set(key, [txn]);
+    if (key) file(index.byMerchant, key, txn);
   }
   return index;
 }
@@ -121,15 +141,22 @@ export type SeriesPostings = {
  * and can lock a series out after one outlier); following the out-of-band ones
  * too is what lets it catch up with a price change beyond the band. Same-day
  * postings are read in id order, so the result never depends on the read's.
+ *
+ * A charge the user linked to the series (CONTEXT.md "paid another way") is a
+ * charge by their word: neither merchant nor band is asked. Another merchant's
+ * never enters the reference, so one odd payment can't lock out the series'
+ * own; the series' own does, or linking through a price jump would keep the
+ * reference at the old price for good (#444).
  */
 export function seriesCharges(
-  merchant: string,
-  index: MerchantChargeIndex,
+  series: SeriesKey,
+  index: ChargeIndex,
   reversed: ReadonlySet<string>,
 ): SeriesPostings {
-  const postings: DetectionTransaction[] = [];
-  for (const [candidateKey, charges] of index) {
-    if (sameMerchant(candidateKey, merchant)) postings.push(...charges);
+  const isOwnMerchant = (key: string) => sameMerchant(key, series.merchant);
+  const postings: DetectionTransaction[] = [...(index.bySeries.get(series.id) ?? [])];
+  for (const [candidateKey, charges] of index.byMerchant) {
+    if (isOwnMerchant(candidateKey)) postings.push(...charges);
   }
   postings.sort(byDateThenId);
 
@@ -137,7 +164,8 @@ export function seriesCharges(
   const result: SeriesPostings = { charges: [], withReversed: [] };
   for (const posting of postings) {
     const agorot = Math.round(-posting.chargedAmount * 100);
-    const inBand = previous.length === 0 || withinBand(agorot, median(previous));
+    const linked = isLinkedPayment(posting);
+    const inBand = linked || previous.length === 0 || withinBand(agorot, median(previous));
     if (reversed.has(posting.id)) {
       if (inBand) result.withReversed.push(posting);
       continue;
@@ -146,10 +174,23 @@ export function seriesCharges(
       result.charges.push(posting);
       result.withReversed.push(posting);
     }
+    if (linked && !isOwnMerchant(merchantKey(posting.description))) continue;
     previous.push(agorot);
     if (previous.length > REFERENCE_POSTINGS) previous.shift();
   }
   return result;
+}
+
+/** Whether the user linked the row to the series it paid (CONTEXT.md "paid another way"). */
+export const isLinkedPayment = (txn: DetectionTransaction): boolean =>
+  txn.paysSeriesId !== undefined;
+
+/**
+ * The charges that say what the series costs: its own only. A linked payment
+ * settles a charge, it doesn't price it (#444).
+ */
+export function pricedCharges(charges: readonly DetectionTransaction[]): DetectionTransaction[] {
+  return charges.filter((t) => !isLinkedPayment(t));
 }
 
 const isoDay = (date: Date): string => date.toISOString().slice(0, 10);
@@ -163,8 +204,10 @@ const isoDay = (date: Date): string => date.toISOString().slice(0, 10);
 export type SeriesView = {
   /** The day judged on: the reversals are those of credits dated by it. */
   readonly today: Date;
-  /** The series' postings for `merchant` ({@link seriesCharges}). */
-  postings(merchant: string): SeriesPostings;
+  /** Ids of the postings reversed as of that day. */
+  readonly reversed: ReadonlySet<string>;
+  /** The series' postings ({@link seriesCharges}). */
+  postings(series: SeriesKey): SeriesPostings;
 };
 
 /**
@@ -172,9 +215,9 @@ export type SeriesView = {
  * midnight (see {@link projectSeries}).
  */
 export function seriesView(txns: readonly DetectionTransaction[], today: Date): SeriesView {
-  const index = indexChargesByMerchant(txns);
+  const index = indexCharges(txns);
   const reversed = reversedAsOf(txns, isoDay(today));
-  return { today, postings: (merchant) => seriesCharges(merchant, index, reversed) };
+  return { today, reversed, postings: (series) => seriesCharges(series, index, reversed) };
 }
 
 /** What the window's matching charges say about one series. All-or-nothing. */
@@ -200,7 +243,11 @@ export type ChargeEvidence = {
    * cadence interval. May be in the past.
    */
   projectedDate: Date;
-  /** Mean of the last ≤3 series charges (absolute): the observed amount, CONTEXT.md `series charge`. */
+  /**
+   * Mean of the last ≤3 {@link pricedCharges} (absolute): the observed amount,
+   * CONTEXT.md `series charge`. The stored expected amount when the window
+   * holds none.
+   */
   observedAmount: number;
 };
 
@@ -214,6 +261,13 @@ export type SeriesProjection = {
   isLive: boolean;
   /** null when the window holds no matching charge. */
   evidence: ChargeEvidence | null;
+  /**
+   * The transactions the user linked to the series (CONTEXT.md "paid another
+   * way") that can still be undone, newest first: those of the last two
+   * cadences, enough to see the usual charge arrive after all, and any one no
+   * standing charge has followed.
+   */
+  paidAnotherWay: DetectionTransaction[];
 };
 
 /** A forecast entry for a live series — CONTEXT.md "projected charge". */
@@ -303,11 +357,20 @@ export function projectSeriesFrom(
   const todayDay = isoDay(today);
 
   return patterns.map((pattern) => {
-    const { charges } = view.postings(pattern.merchant);
+    const { charges, withReversed } = view.postings(pattern);
+    const interval = cadenceIntervalDays(pattern.cadence);
+    const undoableFrom = isoDay(new Date(today.getTime() - 2 * interval * MS_PER_DAY));
+    // Reversed ones too: the link is still there to undo.
+    const paidAnotherWay = withReversed
+      .filter(
+        (t) =>
+          isLinkedPayment(t) && (t.date >= undoableFrom || t.date >= (charges.at(-1)?.date ?? "")),
+      )
+      .reverse();
     const observed = through === undefined ? charges : charges.filter((t) => t.date <= through);
 
     if (observed.length === 0) {
-      return { patternId: pattern.id, isLive: false, evidence: null };
+      return { patternId: pattern.id, isLive: false, evidence: null, paidAnotherWay };
     }
 
     const lastObservedChargeDate = dayAtUtcMidnight(observed[observed.length - 1].date);
@@ -325,10 +388,12 @@ export function projectSeriesFrom(
       projectedDate = dayAtUtcMidnight(listedAhead.date);
     } else {
       projectedDate = new Date(lastObservedChargeDate.getTime());
-      projectedDate.setUTCDate(projectedDate.getUTCDate() + cadenceIntervalDays(pattern.cadence));
+      projectedDate.setUTCDate(projectedDate.getUTCDate() + interval);
     }
 
-    const last3 = observed.slice(-3).map((txn) => Math.abs(txn.chargedAmount));
+    const last3 = pricedCharges(observed)
+      .slice(-3)
+      .map((txn) => Math.abs(txn.chargedAmount));
 
     return {
       patternId: pattern.id,
@@ -338,8 +403,12 @@ export function projectSeriesFrom(
         lastChargeThroughToday,
         silenceDays,
         projectedDate,
-        observedAmount: last3.reduce((sum, amount) => sum + amount, 0) / last3.length,
+        observedAmount:
+          last3.length === 0
+            ? pattern.expectedAmount
+            : last3.reduce((sum, amount) => sum + amount, 0) / last3.length,
       },
+      paidAnotherWay,
     };
   });
 }

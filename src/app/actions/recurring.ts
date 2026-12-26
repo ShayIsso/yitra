@@ -6,6 +6,12 @@ import { db } from "@/db";
 import { recurringExpenses, transactions } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { formatZodError } from "@/lib/api-utils";
+import { getOldestSuccessfulSyncDay } from "@/lib/budgets";
+import {
+  cancelSeries,
+  drizzleSeriesPaymentStore,
+  linkSeriesPayment,
+} from "@/lib/recurring-detection";
 
 // ── Schemas ───────────────────────────────────────────────────────────────────
 
@@ -31,16 +37,18 @@ const dismissNewlyDetectedSchema = z.object({
   id: z.string().uuid({ message: "מזהה מנוי לא תקין" }),
 });
 
+const seriesPaymentSchema = z.object({
+  seriesId: z.string().uuid({ message: "מזהה מנוי לא תקין" }),
+  transactionId: z.string().uuid({ message: "מזהה עסקה לא תקין" }),
+});
+
 // ── Actions ───────────────────────────────────────────────────────────────────
 
 export async function cancelRecurringAction(data: unknown): Promise<{ error?: string }> {
   const parsed = cancelSchema.safeParse(data);
   if (!parsed.success) return { error: formatZodError(parsed.error) };
 
-  await db
-    .update(recurringExpenses)
-    .set({ status: "canceled", updatedAt: new Date() })
-    .where(eq(recurringExpenses.id, parsed.data.id));
+  await cancelSeries(parsed.data.id);
 
   revalidatePath("/subscriptions");
   return {};
@@ -140,6 +148,36 @@ export async function dismissNewlyDetectedAction(data: unknown): Promise<{ error
   if (!parsed.success) return { error: formatZodError(parsed.error) };
 
   await db.delete(recurringExpenses).where(eq(recurringExpenses.id, parsed.data.id));
+
+  revalidatePath("/subscriptions");
+  return {};
+}
+
+/** Marks a series' charge as paid by a transaction the user picked (CONTEXT.md "paid another way"). */
+export async function markPaidAnotherWayAction(data: unknown): Promise<{ error?: string }> {
+  const parsed = seriesPaymentSchema.safeParse(data);
+  if (!parsed.success) return { error: formatZodError(parsed.error) };
+
+  const result = await linkSeriesPayment(
+    drizzleSeriesPaymentStore,
+    parsed.data,
+    new Date(),
+    await getOldestSuccessfulSyncDay(),
+  );
+  if (result === "not-a-candidate") {
+    return { error: "אי אפשר לסמן את העסקה הזו כתשלום של החיוב. רעננו את הדף ונסו שוב" };
+  }
+  if (result === "already-linked") return { error: "העסקה כבר מסומנת כתשלום של חיוב אחר" };
+
+  revalidatePath("/subscriptions");
+  return {};
+}
+
+export async function undoPaidAnotherWayAction(data: unknown): Promise<{ error?: string }> {
+  const parsed = seriesPaymentSchema.safeParse(data);
+  if (!parsed.success) return { error: formatZodError(parsed.error) };
+
+  await drizzleSeriesPaymentStore.unlinkPayment(parsed.data);
 
   revalidatePath("/subscriptions");
   return {};

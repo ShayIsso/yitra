@@ -6,6 +6,7 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   ArrowsDownUpIcon,
+  CheckIcon,
   ClockIcon,
   MoonIcon,
   PauseIcon,
@@ -27,12 +28,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import type { PaymentCandidate } from "@/lib/recurring-detection";
 import {
   acceptPriceChangeAction,
   cancelRecurringAction,
   confirmNewlyDetectedAction,
   dismissNewlyDetectedAction,
+  markPaidAnotherWayAction,
   pauseRecurringAction,
+  undoPaidAnotherWayAction,
 } from "@/app/actions/recurring";
 import type { Category } from "@/lib/categories";
 import { cn } from "@/lib/utils";
@@ -42,6 +46,7 @@ import {
   visibleFilters,
   type AnomalyAlerts,
   type FilterKey,
+  type LinkedPayment,
   type SortDir,
   type SortKey,
   type SubscriptionLiveness,
@@ -128,10 +133,13 @@ type ActionResult = Promise<{ error?: string }>;
 export function SubscriptionsView({
   subscriptions,
   alerts,
+  candidates,
   categories,
 }: {
   subscriptions: SubscriptionRow[];
   alerts: AnomalyAlerts;
+  /** The transactions that could have paid each row's missing charge; no entry, no offer. */
+  candidates: Record<string, PaymentCandidate[]>;
   categories: Category[];
 }) {
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({
@@ -143,6 +151,7 @@ export function SubscriptionsView({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [cancelTarget, setCancelTarget] = useState<SubscriptionRow | null>(null);
   const [namingTarget, setNamingTarget] = useState<SubscriptionRow | null>(null);
+  const [paymentTarget, setPaymentTarget] = useState<SubscriptionRow | null>(null);
   const [isPending, startTransition] = useTransition();
 
   function run(id: string, action: (input: { id: string }) => ActionResult) {
@@ -289,6 +298,11 @@ export function SubscriptionsView({
                 onDismiss={() => run(row.id, dismissNewlyDetectedAction)}
                 onRequestCancel={() => setCancelTarget(row)}
                 onRequestName={() => setNamingTarget(row)}
+                onRequestPayment={row.id in candidates ? () => setPaymentTarget(row) : undefined}
+                likelyPayment={candidates[row.id]?.find((c) => c.likely)}
+                onUndoPayment={({ transactionId }) =>
+                  run(row.id, ({ id }) => undoPaidAnotherWayAction({ seriesId: id, transactionId }))
+                }
               />
             ))}
           </ul>
@@ -307,6 +321,11 @@ export function SubscriptionsView({
         target={namingTarget}
         categories={categories}
         onClose={() => setNamingTarget(null)}
+      />
+      <PaymentDialog
+        target={paymentTarget}
+        candidates={paymentTarget ? (candidates[paymentTarget.id] ?? []) : []}
+        onClose={() => setPaymentTarget(null)}
       />
     </div>
   );
@@ -361,6 +380,9 @@ function SubscriptionItem({
   onDismiss,
   onRequestCancel,
   onRequestName,
+  onRequestPayment,
+  likelyPayment,
+  onUndoPayment,
 }: {
   row: SubscriptionRow;
   rowAlerts: RowAlerts;
@@ -372,14 +394,45 @@ function SubscriptionItem({
   onDismiss: () => void;
   onRequestCancel: () => void;
   onRequestName: () => void;
+  /** Absent when the row doesn't offer "paid another way". */
+  onRequestPayment?: () => void;
+  likelyPayment?: PaymentCandidate;
+  onUndoPayment: (payment: LinkedPayment) => void;
 }) {
   const label = row.displayName ?? row.merchant;
+  const paymentButton = onRequestPayment && (
+    <Button
+      variant="outline"
+      aria-label={`שולם בדרך אחרת: ${label}`}
+      className="h-11 gap-1.5 md:h-8"
+      disabled={locked}
+      onClick={onRequestPayment}
+    >
+      <CheckIcon className="size-3.5" />
+      שולם בדרך אחרת
+    </Button>
+  );
+  // One button per row, in the panel that says the charge is missing when there is one.
+  const paymentSpot = rowAlerts.missed
+    ? "missed"
+    : rowAlerts.dormant
+      ? "dormant"
+      : likelyPayment
+        ? "likely"
+        : rowAlerts.price
+          ? "price"
+          : "actions";
   const hasAlert = Boolean(
     rowAlerts.price || rowAlerts.missed || rowAlerts.fresh || rowAlerts.dormant,
   );
   return (
     <li
-      className={cn(ROW_GRID, "gap-y-2 px-4 py-3.5 lg:items-center", busy && "opacity-60")}
+      id={`charge-${row.id}`}
+      className={cn(
+        ROW_GRID,
+        "scroll-mt-20 gap-y-2 px-4 py-3.5 lg:items-center",
+        busy && "opacity-60",
+      )}
       aria-busy={busy}
     >
       <div className="min-w-0 [grid-area:name]">
@@ -404,7 +457,7 @@ function SubscriptionItem({
         <StatusBadge status={row.status} />
         <AlertBadge rowAlerts={rowAlerts} />
       </div>
-      {(hasAlert || error) && (
+      {(hasAlert || error || row.paidAnotherWay.length > 0 || likelyPayment) && (
         <div className="space-y-2 [grid-area:alert] lg:pt-1">
           {rowAlerts.price && (
             <AlertPanel
@@ -426,6 +479,7 @@ function SubscriptionItem({
               >
                 {busy ? "שומר…" : "אישור המחיר החדש"}
               </Button>
+              {paymentSpot === "price" && paymentButton}
               <CancelButton disabled={locked} onClick={onRequestCancel} />
             </AlertPanel>
           )}
@@ -436,9 +490,11 @@ function SubscriptionItem({
                 <>
                   חיוב של <Amount amount={row.expectedAmount} colorize={false} /> היה צפוי ב-
                   {formatDate(rowAlerts.missed.projectedDate)} ולא הגיע.
+                  <LikelyPayment payment={likelyPayment} />
                 </>
               }
             >
+              {paymentButton}
               <Button
                 variant="outline"
                 className="h-11 gap-1.5 md:h-8"
@@ -455,12 +511,16 @@ function SubscriptionItem({
             <AlertPanel
               icon={<MoonIcon className="text-muted-foreground size-5" />}
               text={
-                rowAlerts.dormant.lastObservedChargeDate === null
-                  ? "לא נמצא אף חיוב תואם בהיסטוריה. ייתכן שהמנוי הסתיים."
-                  : // No day count: silence runs to the sync day, so it would undercount the gap to today (#401).
-                    `לא זוהה חיוב מאז ${formatDate(rowAlerts.dormant.lastObservedChargeDate)}. ייתכן שהמנוי הסתיים.`
+                <>
+                  {rowAlerts.dormant.lastObservedChargeDate === null
+                    ? "לא נמצא אף חיוב תואם בהיסטוריה. ייתכן שהמנוי הסתיים."
+                    : // No day count: silence runs to the sync day, so it would undercount the gap to today (#401).
+                      `לא זוהה חיוב מאז ${formatDate(rowAlerts.dormant.lastObservedChargeDate)}. ייתכן שהמנוי הסתיים.`}
+                  <LikelyPayment payment={likelyPayment} />
+                </>
               }
             >
+              {paymentButton}
               <CancelButton disabled={locked} onClick={onRequestCancel} />
             </AlertPanel>
           )}
@@ -483,6 +543,39 @@ function SubscriptionItem({
               </Button>
             </AlertPanel>
           )}
+          {paymentSpot === "likely" && (
+            <AlertPanel
+              icon={<ClockIcon className="text-muted-foreground size-5" />}
+              text={
+                <>
+                  החיוב עוד לא הגיע.
+                  <LikelyPayment payment={likelyPayment} />
+                </>
+              }
+            >
+              {paymentButton}
+            </AlertPanel>
+          )}
+          {row.paidAnotherWay.map((payment) => (
+            <AlertPanel
+              key={payment.transactionId}
+              icon={<CheckIcon className="text-pos size-5" />}
+              text={
+                <>
+                  סומן כשולם בדרך אחרת: <PaymentText payment={payment} />
+                </>
+              }
+            >
+              <Button
+                variant="ghost"
+                className="h-11 md:h-8"
+                disabled={locked}
+                onClick={() => onUndoPayment(payment)}
+              >
+                {busy ? "מבטל…" : "ביטול הסימון"}
+              </Button>
+            </AlertPanel>
+          ))}
           {error && (
             <p role="alert" className="text-body text-destructive flex items-center gap-1.5">
               <WarningCircleIcon weight="fill" className="size-4 shrink-0" />
@@ -493,11 +586,38 @@ function SubscriptionItem({
       )}
       {/* The price, missed and dormant panels already offer the cancel action. */}
       {!(rowAlerts.price || rowAlerts.missed || rowAlerts.dormant) && (
-        <div className="flex justify-end [grid-area:actions]">
+        <div className="flex flex-wrap justify-end gap-2 [grid-area:actions]">
+          {paymentSpot === "actions" && paymentButton}
           <CancelButton disabled={locked} onClick={onRequestCancel} quiet />
         </div>
       )}
     </li>
+  );
+}
+
+/** A transaction as the page names one: whose, how much, when. */
+function PaymentText({
+  payment,
+}: {
+  payment: Pick<PaymentCandidate, "description" | "amount" | "date">;
+}) {
+  return (
+    <>
+      <bdi>{payment.description}</bdi>
+      {" · "}
+      <Amount amount={payment.amount} colorize={false} />
+      {" · "}
+      {formatDayMonth(payment.date)}
+    </>
+  );
+}
+
+function LikelyPayment({ payment }: { payment?: PaymentCandidate }) {
+  if (!payment) return null;
+  return (
+    <span className="block">
+      אולי זה התשלום: <PaymentText payment={payment} />
+    </span>
   );
 }
 
@@ -837,6 +957,145 @@ function NamingForm({
         <Button type="submit" disabled={pending}>
           {pending ? "שומר…" : "אישור"}
         </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+function PaymentDialog({
+  target,
+  candidates,
+  onClose,
+}: {
+  target: SubscriptionRow | null;
+  candidates: PaymentCandidate[];
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      {/* The whole list can outgrow the screen, and auto rows would then squeeze the header under it. */}
+      <DialogContent className="md:max-w-md" bodyClassName="auto-rows-max">
+        {/* Keyed by row so each opening starts from its own suggestion. */}
+        {target && (
+          <PaymentForm key={target.id} target={target} candidates={candidates} onDone={onClose} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const CANDIDATES_SHOWN = 6;
+
+function PaymentForm({
+  target,
+  candidates,
+  onDone,
+}: {
+  target: SubscriptionRow;
+  candidates: PaymentCandidate[];
+  onDone: () => void;
+}) {
+  const [picked, setPicked] = useState(candidates.find((c) => c.likely)?.id ?? null);
+  const [showAll, setShowAll] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const shown = showAll ? candidates : candidates.slice(0, CANDIDATES_SHOWN);
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (picked === null) return;
+    setError(null);
+    startTransition(async () => {
+      const result = await markPaidAnotherWayAction({
+        seriesId: target.id,
+        transactionId: picked,
+      });
+      if (result.error) setError(result.error);
+      else onDone();
+    });
+  }
+
+  return (
+    <form onSubmit={submit} className="contents">
+      <DialogHeader>
+        <DialogTitle>איזו עסקה שילמה את {target.displayName ?? target.merchant}?</DialogTitle>
+        <DialogDescription>
+          החיוב הזה יסומן כשולם ולא ייספר שוב בתחזית. הסימון חד-פעמי: החיוב הבא עדיין צפוי כרגיל.
+        </DialogDescription>
+      </DialogHeader>
+      {candidates.length === 0 ? (
+        <p className="text-body text-muted-foreground">
+          אין עסקאות מאז החיוב האחרון שיכולות להתאים. אם שילמת לאחרונה, העסקה תופיע כאן אחרי הסנכרון
+          הבא.
+        </p>
+      ) : (
+        <fieldset className="min-w-0">
+          <legend className="sr-only">עסקאות מאז החיוב האחרון</legend>
+          <div className="divide-y overflow-hidden rounded-xl border">
+            {shown.map((candidate, i) => (
+              <label
+                key={candidate.id}
+                className="has-checked:bg-muted flex min-h-14 cursor-pointer items-center gap-3 px-3 py-2"
+              >
+                <input
+                  type="radio"
+                  name="payment"
+                  value={candidate.id}
+                  checked={picked === candidate.id}
+                  onChange={() => setPicked(candidate.id)}
+                  // "Show all" unmounts itself: focus goes on to the first row it added.
+                  autoFocus={showAll && i === CANDIDATES_SHOWN}
+                  className="accent-primary size-4 shrink-0"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="text-body block truncate font-medium">
+                    <bdi>{candidate.description}</bdi>
+                  </span>
+                  <span className="text-caption text-muted-foreground block">
+                    {formatDayMonth(candidate.date)}
+                    {candidate.likely && " · אותו סכום ואותה קטגוריה"}
+                    {candidate.uncategorized && " · ללא קטגוריה: תיספר רק אחרי סיווג"}
+                  </span>
+                </span>
+                <Amount
+                  amount={candidate.amount}
+                  colorize={false}
+                  className="text-body shrink-0 font-semibold"
+                />
+              </label>
+            ))}
+          </div>
+          {shown.length < candidates.length && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="mt-2 h-11 w-full md:h-9"
+              onClick={() => setShowAll(true)}
+            >
+              הצגת כל {candidates.length} העסקאות
+            </Button>
+          )}
+        </fieldset>
+      )}
+      {error && (
+        <p role="alert" className="text-body text-destructive">
+          {error}
+        </p>
+      )}
+      <DialogFooter>
+        <Button type="button" variant="outline" disabled={pending} onClick={onDone}>
+          חזרה
+        </Button>
+        {candidates.length > 0 && (
+          <Button type="submit" disabled={pending || picked === null}>
+            {pending ? "שומר…" : "סימון כשולם"}
+          </Button>
+        )}
       </DialogFooter>
     </form>
   );

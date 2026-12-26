@@ -21,9 +21,11 @@ import {
   listedAfterMonthEnd,
   listedAheadOnDecember14,
   monthRows,
+  monthAfterPaidAnotherWay,
   octoberOneBankSinceAugust,
   octoberStaleSinceAugust,
   octoberSyncedWithoutSeptember,
+  paidAnotherWay,
   refundAcrossMonthBoundary,
   refundBesideSeriesCharge,
   refundChainPastTheMonthBefore,
@@ -111,6 +113,7 @@ import { GET as getAttention } from "../attention-counts/route";
 import { GET as getInsights } from "../insights/route";
 import { GET as getUpcoming } from "../recurring-upcoming/route";
 import SubscriptionsPage from "@/app/(dashboard)/subscriptions/page";
+import type { PaymentCandidate } from "@/lib/recurring-detection";
 import type { AnomalyAlerts, SubscriptionRow } from "@/app/(dashboard)/subscriptions/rows";
 
 type Charge = { id: string; late: boolean };
@@ -182,10 +185,15 @@ async function subscriptionsPage(w: RecurringWorld) {
   vi.setSystemTime(w.now);
   const page = await SubscriptionsPage();
   const view = page.props.children[1] as {
-    props: { subscriptions: SubscriptionRow[]; alerts: AnomalyAlerts };
+    props: {
+      subscriptions: SubscriptionRow[];
+      alerts: AnomalyAlerts;
+      candidates: Record<string, PaymentCandidate[]>;
+    };
   };
-  const { alerts, subscriptions } = view.props;
+  const { alerts, subscriptions, candidates } = view.props;
   return {
+    candidates,
     rows: subscriptions,
     alertCount:
       alerts.priceChanges.length +
@@ -262,6 +270,44 @@ describe("recurring still due this month, across the home surfaces", () => {
       expect(thisMonth).toEqual({ ids: all, count: 4, total: 3310, late: [] });
       expect(insight).toEqual(thisMonth);
       expect(lateRecurring).toBe(0);
+    });
+  });
+
+  describe("a charge paid another way (#444)", () => {
+    const club = "series-Invented Club";
+    const nothing = { ids: [], count: 0, total: 0, late: [] };
+
+    it("is due, late and missed on every surface until it is linked, then on none", async () => {
+      const rows = paidAnotherWay.rows.map((r) => ({ ...r, paysSeriesId: undefined }));
+      const unlinked = { ...paidAnotherWay, rows };
+      const before = await surfaces(unlinked);
+      expect(before.outlook).toEqual({ ids: [club], count: 1, total: 700, late: [club] });
+      expect(before).toMatchObject({ lateRecurring: 1, anomalies: 1 });
+      expect(await subscriptionsPage(unlinked)).toMatchObject({
+        missed: [club],
+        candidates: { [club]: [{ description: "Invented Transfer", amount: 700 }] },
+      });
+
+      const after = await surfaces(paidAnotherWay);
+      for (const figure of [after.outlook, after.insight, after.thisMonth]) {
+        expect(figure).toEqual(nothing);
+      }
+      expect(after).toMatchObject({ later: [club], lateRecurring: 0, anomalies: 0 });
+      expect(await subscriptionsPage(paidAnotherWay)).toMatchObject({
+        alertCount: 0,
+        candidates: {},
+        rows: [{ paidAnotherWay: [{ description: "Invented Transfer", amount: 700 }] }],
+      });
+    });
+
+    it("expects next month's charge as usual, a calendar month after the payment", async () => {
+      const { outlook, anomalies } = await surfaces(monthAfterPaidAnotherWay);
+      expect(outlook).toEqual({ ids: [club], count: 1, total: 700, late: [] });
+      expect(anomalies).toBe(0);
+
+      const now = new Date("2026-07-18T09:00:00Z");
+      const passed = { ...monthAfterPaidAnotherWay, today: "2026-07-18", now };
+      expect((await surfaces(passed)).outlook.late).toEqual([club]);
     });
   });
 

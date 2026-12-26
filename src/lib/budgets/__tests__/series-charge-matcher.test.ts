@@ -10,7 +10,7 @@ import { describe, it, expect } from "vitest";
 import { syncDayOf } from "@/lib/calendar";
 import { recurringDueThisMonth, type OutlookRow } from "@/lib/budgets";
 import {
-  indexChargesByMerchant,
+  indexCharges,
   projectSeries,
   reversedAsOf,
   seriesCharges,
@@ -148,7 +148,7 @@ describe("one series-charge matcher (#381)", () => {
       const from = `${world.today.slice(0, 8)}01`;
       const reversedToday = reversedAsOf(evidence, world.today);
       const spend = new Set(monthRows(world).map((r) => r.id));
-      const index = indexChargesByMerchant(evidence);
+      const index = indexCharges(evidence);
 
       const { charges } = recurringDueThisMonth(inputOf(world));
       for (const charge of charges) {
@@ -161,7 +161,7 @@ describe("one series-charge matcher (#381)", () => {
           (t, i) =>
             t.date >= from && reversedToday.has(t.id) && inBandAt(postings, i, reversedToday),
         );
-        const liveness = seriesCharges(pattern.merchant, index, reversedToday).charges;
+        const liveness = seriesCharges(pattern, index, reversedToday).charges;
         const expected = [...liveness.filter((t) => t.date >= from), ...reversedInBand]
           .sort(byDateThenId)
           .filter((t) => t.date <= world.today && spend.has(t.id))

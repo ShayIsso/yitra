@@ -1,6 +1,7 @@
 import type { SyncDay } from "@/lib/calendar";
 import {
   cadenceIntervalDays,
+  pricedCharges,
   projectSeries,
   seriesView,
   type SeriesView,
@@ -59,7 +60,7 @@ export function priceChangesIn(
   for (const pattern of patterns) {
     if (pattern.status !== "active") continue;
 
-    const observed = view.postings(pattern.merchant).charges;
+    const observed = pricedCharges(view.postings(pattern).charges);
     if (observed.length === 0) continue;
 
     const latestAmount = Math.abs(observed[observed.length - 1].chargedAmount);

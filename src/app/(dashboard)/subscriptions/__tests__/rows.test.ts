@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { syncDayOf } from "@/lib/calendar";
 import {
   assessSeries,
+  type DetectionTransaction,
   type PersistedRecurringPattern,
   type SeriesProjection,
 } from "@/lib/recurring-detection";
@@ -50,6 +51,7 @@ function projection(
       silenceDays,
       observedAmount: 39.9,
     },
+    paidAnotherWay: [],
   };
 }
 
@@ -156,7 +158,7 @@ describe("toSubscriptionRow liveness", () => {
   it("says so when the window holds no matching charge at all", () => {
     const row = toSubscriptionRow(
       pattern(),
-      { patternId: "p1", isLive: false, evidence: null },
+      { patternId: "p1", isLive: false, evidence: null, paidAnotherWay: [] },
       TODAY,
       syncDayOf(TODAY),
     );
@@ -371,6 +373,7 @@ function row(id: string, overrides: Partial<SubscriptionRow> = {}): Subscription
     liveness: { kind: "no-evidence" },
     status: "active",
     confirmedAt: null,
+    paidAnotherWay: [],
     ...overrides,
   };
 }
@@ -450,5 +453,67 @@ describe("filterSubscriptionRows", () => {
   it("offers a filter per alert kind that has alerts, beside all and active", () => {
     expect(visibleFilters(alerts)).toEqual(["all", "price_change", "dormant", "active"]);
     expect(visibleFilters(NO_ALERTS)).toEqual([]);
+  });
+});
+
+describe("paid another way (#444)", () => {
+  const NOW = new Date("2026-06-19T09:00:00Z");
+  const charge = (
+    date: string,
+    over: Partial<DetectionTransaction> = {},
+  ): DetectionTransaction => ({
+    id: `club@${date}`,
+    description: "invented club",
+    chargedAmount: -700,
+    date,
+    ...over,
+  });
+  const club = pattern({ merchant: "invented club", expectedAmount: 700 });
+  const rowOn = (now: Date, txns: DetectionTransaction[], over = {}) => {
+    const p = { ...club, ...over };
+    return toSubscriptionRows([p], assessSeries([p], txns, now, syncDayOf(now)))[0];
+  };
+  const own = [charge("2026-04-10"), charge("2026-05-10")];
+  const transfer = charge("2026-06-17", {
+    id: "transfer",
+    description: "invented transfer",
+    customDescription: "June fee",
+    paysSeriesId: club.id,
+  });
+
+  it("names the linked payment on the row, by the name the user gave it", () => {
+    expect(rowOn(NOW, own).paidAnotherWay).toEqual([]);
+    expect(rowOn(NOW, [...own, transfer]).paidAnotherWay).toEqual([
+      { transactionId: "transfer", description: "June fee", date: "2026-06-17", amount: 700 },
+    ]);
+  });
+
+  it("keeps naming it after the usual charge arrives, so the link can still be undone", () => {
+    const late = [...own, transfer, charge("2026-06-20")];
+    const names = (day: string, txns = late) =>
+      rowOn(new Date(`${day}T09:00:00Z`), txns).paidAnotherWay.map((p) => p.transactionId);
+    expect(names("2026-06-21")).toEqual(["transfer"]);
+    expect(names("2026-08-16")).toEqual(["transfer"]);
+    expect(names("2026-08-17")).toEqual([]);
+  });
+
+  it("keeps naming an old one while it is the series' last charge", () => {
+    const old = { ...transfer, date: "2026-05-20" };
+    const names = (txns: DetectionTransaction[]) =>
+      rowOn(new Date("2026-09-19T09:00:00Z"), txns).paidAnotherWay.map((p) => p.transactionId);
+    expect(names([...own, old])).toEqual(["transfer"]);
+    expect(names([...own, old, charge("2026-06-10")])).toEqual([]);
+  });
+
+  it("names a link whose transaction was reversed", () => {
+    const back = { ...transfer, id: "back", chargedAmount: 700, date: "2026-06-18" };
+    const txns = [...own, transfer, { ...back, paysSeriesId: undefined }].map((t) => ({
+      ...t,
+      categoryId: "cat-club",
+      categoryType: "expense" as const,
+    }));
+    const row = rowOn(NOW, txns);
+    expect(row.liveness).toMatchObject({ kind: "passed", lastChargeDate: "2026-05-10" });
+    expect(row.paidAnotherWay).toMatchObject([{ transactionId: "transfer" }]);
   });
 });

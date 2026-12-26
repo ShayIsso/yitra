@@ -8,7 +8,7 @@ import { describe, it, expect } from "vitest";
 import { syncDayOf } from "@/lib/calendar";
 import {
   assessSeries,
-  indexChargesByMerchant,
+  indexCharges,
   projectSeriesFrom,
   reversalCreditsAsOf,
   reversedAsOf,
@@ -52,9 +52,7 @@ const monthly = (amounts: number[]): DetectionTransaction[] =>
   });
 
 const charged = (txns: DetectionTransaction[], reversed: ReadonlySet<string> = new Set()) =>
-  seriesCharges(STREAM, indexChargesByMerchant(txns), reversed).charges.map(
-    (t) => -t.chargedAmount,
-  );
+  seriesCharges(pattern(), indexCharges(txns), reversed).charges.map((t) => -t.chargedAmount);
 
 const AFTER_ALL = new Date("2026-12-31T00:00:00.000Z");
 
@@ -156,7 +154,7 @@ describe("seriesCharges", () => {
   it("yields beside the charges the reversed postings that would have been charges, kept out of the reference", () => {
     const txns = monthly([4000, 4000, 1500, 4000, 2000]);
     const reversed = new Set([txns[2].id, txns[4].id]);
-    const { charges, withReversed } = seriesCharges(STREAM, indexChargesByMerchant(txns), reversed);
+    const { charges, withReversed } = seriesCharges(pattern(), indexCharges(txns), reversed);
     expect(charges.map((t) => -t.chargedAmount)).toEqual([4000, 4000, 4000]);
     expect(withReversed.map((t) => -t.chargedAmount)).toEqual([4000, 4000, 4000, 2000]);
   });
@@ -219,7 +217,7 @@ describe("seriesView (#414)", () => {
 
   it("hands every reader the postings as of that day", () => {
     const view = seriesView([...txns, credit], day("2026-04-08"));
-    const { charges, withReversed } = view.postings(STREAM);
+    const { charges, withReversed } = view.postings(pattern());
     expect(charges.map((t) => t.date)).toEqual(["2026-01-06", "2026-02-06", "2026-03-06"]);
     expect(withReversed.map((t) => t.date)).toEqual([
       "2026-01-06",
@@ -242,5 +240,86 @@ describe("seriesView (#414)", () => {
     );
     expect(projection.evidence?.silenceDays).toBe(90);
     expect(projection.isLive).toBe(false);
+  });
+});
+
+describe("a charge paid another way (#444)", () => {
+  const SERIES = pattern().id;
+  const NOW = new Date("2026-05-16T09:00:00Z");
+  /** Charged on the 6th of January to April; May's was paid by a transfer the user linked. */
+  const transfer = (over: Partial<DetectionTransaction> = {}): DetectionTransaction => ({
+    id: "transfer",
+    description: "bank transfer to someone",
+    chargedAmount: -40,
+    date: "2026-05-12",
+    categoryId: "cat-stream",
+    categoryType: "expense",
+    paysSeriesId: SERIES,
+    ...over,
+  });
+  const base = monthly([40, 40, 40, 40]);
+  const assess = (txns: DetectionTransaction[], now = NOW) =>
+    assessSeries([pattern()], txns, now, syncDayOf(now));
+  const quiet = { priceChanges: [], missedPayments: [], dormant: [] };
+
+  it("is the series' charge although neither its merchant nor its amount matches", () => {
+    expect(charged([...base, transfer({ chargedAmount: -400 })])).toEqual([40, 40, 40, 40, 400]);
+  });
+
+  it("clears the missed payment and expects the next charge a cadence after it", () => {
+    expect(assess(base).alerts.missedPayments).toHaveLength(1);
+    const { projections, alerts } = assess([...base, transfer()]);
+    expect(alerts).toMatchObject(quiet);
+    expect(projections[0].evidence?.projectedDate.toISOString().slice(0, 10)).toBe("2026-06-11");
+  });
+
+  it("keeps the series alive past the silence its own charges would have died of", () => {
+    const late = new Date("2026-06-15T09:00:00Z");
+    expect(assess(base, late).projections[0].isLive).toBe(false);
+    expect(assess([...base, transfer()], late).projections[0].isLive).toBe(true);
+  });
+
+  it("teaches the series no price: neither the expected charge nor an alert reads its amount", () => {
+    const { projections, alerts } = assess([...base, transfer({ chargedAmount: -90 })]);
+    expect(projections[0].evidence?.observedAmount).toBe(40);
+    expect(alerts.priceChanges).toEqual([]);
+  });
+
+  it("leaves the reference to the series' own postings", () => {
+    const june = { ...base[0], id: "stream@2026-06-06", date: "2026-06-06" };
+    const paid = [transfer({ chargedAmount: -400 }), transfer({ id: "t2", chargedAmount: -400 })];
+    expect(charged([...base, ...paid, june])).toEqual([40, 40, 40, 40, 400, 400, 40]);
+  });
+
+  it("is no charge once reversed", () => {
+    expect(charged([...base, transfer()], new Set(["transfer"]))).toEqual([40, 40, 40, 40]);
+  });
+
+  it("belongs only to the series it pays, even under another series' own merchant", () => {
+    const own = { ...monthly([40, 40, 40, 40, 40])[4], paysSeriesId: "another-series" };
+    expect(charged([...base, own])).toEqual([40, 40, 40, 40]);
+  });
+
+  it("prices nothing even alone in the window: the stored expected amount stands", () => {
+    const { projections, alerts } = assess([transfer({ chargedAmount: -90 })]);
+    expect(projections[0].evidence?.observedAmount).toBe(40);
+    expect(alerts.priceChanges).toEqual([]);
+  });
+
+  it("lets the series' own row, linked past a price jump, move the reference like any posting", () => {
+    const jump = (month: number, linked: boolean): DetectionTransaction => ({
+      ...base[0],
+      id: `jump-${month}`,
+      date: `2026-0${month}-06`,
+      chargedAmount: -150,
+      paysSeriesId: linked ? SERIES : undefined,
+    });
+    // ₪150 is beyond 2.5 × ₪40 until two of the last three postings are at it.
+    expect(charged([...base, jump(5, false), jump(6, false), jump(7, false)])).toEqual([
+      40, 40, 40, 40, 150,
+    ]);
+    expect(charged([...base, jump(5, true), jump(6, true), jump(7, false)])).toEqual([
+      40, 40, 40, 40, 150, 150, 150,
+    ]);
   });
 });

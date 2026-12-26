@@ -1,7 +1,13 @@
 export const dynamic = "force-dynamic";
 
 import { getOldestSuccessfulSyncDay } from "@/lib/budgets";
-import { assessSeries, drizzleRecurringStore, evidenceAsOf } from "@/lib/recurring-detection";
+import {
+  assessSeries,
+  drizzleRecurringStore,
+  evidenceAsOf,
+  paymentOffer,
+  type PaymentCandidate,
+} from "@/lib/recurring-detection";
 import { getAssignableCategories } from "@/lib/categories";
 import type { Category } from "@/lib/categories";
 import { SubscriptionsHeader } from "./header";
@@ -12,6 +18,8 @@ import { SubscriptionsView } from "./subscriptions-view";
 async function loadSubscriptions(): Promise<{
   subscriptions: SubscriptionRow[];
   alerts: AnomalyAlerts;
+  /** By series id, for the rows that offer "paid another way" only. */
+  candidates: Record<string, PaymentCandidate[]>;
 }> {
   // One transaction read feeds every detector and the projection: the same
   // liveness evidence, and the same sync day, the upcoming forecast uses, so
@@ -29,9 +37,16 @@ async function loadSubscriptions(): Promise<{
   // The attention anomaly count folds this same assessment, so its number is
   // this page's alert list.
   const assessment = assessSeries(patterns, recentTxns, now, syncDay);
+  const candidates = Object.fromEntries(
+    patterns.flatMap((pattern) => {
+      const offer = paymentOffer(pattern, patterns, recentTxns, assessment.view);
+      return offer === null ? [] : [[pattern.id, offer]];
+    }),
+  );
   return {
     subscriptions: toSubscriptionRows(patterns, assessment),
     alerts: assessment.alerts,
+    candidates,
   };
 }
 
@@ -60,6 +75,7 @@ export default async function SubscriptionsPage() {
       <SubscriptionsView
         subscriptions={data.subscriptions}
         alerts={data.alerts}
+        candidates={data.candidates}
         categories={categories}
       />
     </div>

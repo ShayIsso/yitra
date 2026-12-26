@@ -173,3 +173,22 @@ Liveness is untouched: silence still runs from the most recent series charge, li
 so a charge the bank already lists keeps its series live, and nothing reads as missed or dormant
 because of it. The forecast's 31-day horizon now measures to the listed day, so a series whose
 listed charge is further out than that is left out of the forecast until the day comes within it.
+
+## Note 2026-12-26: a charge the user says was paid another way (#444)
+
+Evidence recognises a charge by its merchant, so one paid by another method (a transfer instead of
+a standing order) never arrived: the series read as late, then missed, then dormant, and the only
+answers were to pause or cancel a series that is still running.
+
+The user can now link the transaction that paid it (`recurring_payments`). This doesn't bring back
+a stored verdict: the link adds a charge to the evidence, and the lifecycle is still derived from
+that evidence. `seriesCharges` stays the one owner, so every reader sees the charge at once, and
+undoing the link (offered for at least two cadences) restores exactly what the evidence said before.
+
+- **One-time.** The link names a transaction, not a payment method. Remembering the method was
+  rejected: a transfer's descriptor often names a person, and later transfers to them may be
+  something else.
+- **Never automatic.** Category and amount only order the offer. A wrong automatic link would hide
+  a bill that really is unpaid.
+- **A table, not a column on `transactions`.** `recurring_expenses` already references
+  `transactions`, so a column would make the two tables reference each other.

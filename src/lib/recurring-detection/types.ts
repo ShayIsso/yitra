@@ -43,6 +43,10 @@ export type DetectionTransaction = {
   categoryType?: string | null;
   /** Detection never reads it (CONTEXT.md "reversed posting"). */
   reconciliationRole?: ReconciliationRole;
+  /** The user's own name for the row: shown, never matched on. */
+  customDescription?: string;
+  /** The series the user said this row paid (CONTEXT.md "paid another way"), if any. */
+  paysSeriesId?: string;
 };
 
 /**

@@ -403,6 +403,36 @@ describe("monthOutlook — projection", () => {
     expect(basisOn(20)).toBe("this-month-pace");
   });
 
+  it("spreads no part of a charge paid another way into the pace, whatever it cost (#444)", () => {
+    const projected = (paid: number) => {
+      const outlook = monthOutlook(
+        input({
+          today: "2026-06-19",
+          history: flatHistory(3000),
+          rows: [spend("2026-06-05", 1900), spend("2026-06-17", paid, { id: "transfer" })],
+          recurring: [
+            {
+              id: "series-club",
+              name: "Invented Club",
+              amount: 700,
+              expectedDate: "2026-06-17",
+              arrived: true,
+              postingIds: ["transfer"],
+              linkedPostingIds: ["transfer"],
+              awaitingCategory: false,
+              cadence: "monthly",
+            },
+          ],
+        }),
+      );
+      if (outlook.state !== "active" || !outlook.projection) throw new Error("no projection");
+      return outlook.projection.projected.at(-1);
+    };
+    // 1900 over 19 days is 100 a day, 11 days still to come, and the payment once.
+    expect(projected(700)).toBeCloseTo(1900 + 700 + 1100, 2);
+    expect(projected(5000)).toBeCloseTo(1900 + 5000 + 1100, 2);
+  });
+
   it("does not let one large first-day purchase drive the projection", () => {
     // Day 1: a 1500 purchase is not a 1500/day pace. The usual month (100/day) dominates.
     const outlook = monthOutlook(

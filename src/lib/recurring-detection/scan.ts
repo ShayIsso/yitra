@@ -1,3 +1,4 @@
+import { isLinkedPayment } from "./project";
 import { detectPatterns } from "./detect";
 import { countAnomalyAlerts } from "./anomalies";
 import { assessSeries } from "./assess";
@@ -96,7 +97,9 @@ export async function persistDetectedPatterns(
 export async function runDetection(store: RecurringStore): Promise<void> {
   // Runs right after a sync, so the data reaches today.
   const txns = await store.getTransactionsForDetection(new Date());
-  const patterns = detectPatterns(txns);
+  // A row that paid a series another way is that series' charge, never the
+  // start of a second series for the same bill (#444).
+  const patterns = detectPatterns(txns.filter((t) => !isLinkedPayment(t)));
   await persistDetectedPatterns(patterns, store);
 }
 

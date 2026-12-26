@@ -47,6 +47,15 @@ export type SubscriptionRow = {
   liveness: SubscriptionLiveness;
   status: "active" | "paused" | "canceled";
   confirmedAt: Date | null;
+  /** The user's links that can still be undone (CONTEXT.md "paid another way"), newest first. */
+  paidAnotherWay: LinkedPayment[];
+};
+
+export type LinkedPayment = {
+  transactionId: string;
+  description: string;
+  date: string;
+  amount: number;
 };
 
 export type AnomalyAlerts = {
@@ -112,6 +121,12 @@ export function toSubscriptionRow(
     liveness,
     status: pattern.status,
     confirmedAt: pattern.confirmedAt,
+    paidAnotherWay: projection.paidAnotherWay.map((t) => ({
+      transactionId: t.id,
+      description: t.customDescription ?? t.description,
+      date: t.date,
+      amount: Math.abs(t.chargedAmount),
+    })),
   };
 }
 

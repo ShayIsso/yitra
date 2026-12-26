@@ -14,6 +14,9 @@ import type {
 } from "@/lib/recurring-detection";
 import { extractMerchant } from "@/lib/transaction-matching";
 
+/** A stored row, with the series the user linked it to, if any (#444). */
+export type WorldRow = OutlookRow & { paysSeriesId?: string };
+
 export type RecurringWorld = {
   month: YearMonth;
   /** YYYY-MM-DD, the home calendar day. */
@@ -22,7 +25,7 @@ export type RecurringWorld = {
   now: Date;
   patterns: PersistedRecurringPattern[];
   /** Every stored row, any month. */
-  rows: OutlookRow[];
+  rows: WorldRow[];
   /**
    * Each connected institution's latest successful sync. Absent: one bank,
    * synced at `now`. Empty: one bank connected that has never succeeded.
@@ -84,8 +87,8 @@ export function debit(
   description: string,
   date: string,
   amount: number,
-  over: Partial<OutlookRow> = {},
-): OutlookRow {
+  over: Partial<WorldRow> = {},
+): WorldRow {
   return {
     id: `${description}@${date}`,
     date,
@@ -110,7 +113,7 @@ export function outlookInput(
  * The evidence as the recurring store reads it (`readDetectionEvidence`): debits
  * that aren't internal flows, uncategorized kept, and expense-typed credits.
  */
-export function evidenceOf(rows: readonly OutlookRow[]): DetectionTransaction[] {
+export function evidenceOf(rows: readonly WorldRow[]): DetectionTransaction[] {
   const internal = ["transfer", "ignore", "investment"];
   return rows
     .filter((r) =>
@@ -118,17 +121,16 @@ export function evidenceOf(rows: readonly OutlookRow[]): DetectionTransaction[] 
         ? !internal.includes(r.categoryType ?? "")
         : r.chargedAmount > 0 && r.categoryType === "expense",
     )
-    .map(
-      ({ id, description, date, chargedAmount, categoryId, categoryType, reconciliationRole }) => ({
-        id,
-        description,
-        date,
-        chargedAmount,
-        categoryId,
-        categoryType,
-        reconciliationRole: reconciliationRole ?? undefined,
-      }),
-    );
+    .map((r) => ({
+      id: r.id,
+      description: r.description,
+      date: r.date,
+      chargedAmount: r.chargedAmount,
+      categoryId: r.categoryId,
+      categoryType: r.categoryType,
+      reconciliationRole: r.reconciliationRole ?? undefined,
+      paysSeriesId: r.paysSeriesId,
+    }));
 }
 
 const monthPrefix = ({ year, month }: YearMonth) => `${year}-${String(month).padStart(2, "0")}-`;
@@ -155,7 +157,7 @@ export function inputOf(world: RecurringWorld): RecurringDueInput {
 }
 
 const JUNE = { year: 2026, month: 6 };
-const june = (today: string, patterns: PersistedRecurringPattern[], rows: OutlookRow[]) => ({
+const june = (today: string, patterns: PersistedRecurringPattern[], rows: WorldRow[]) => ({
   month: JUNE,
   today,
   now: new Date(`${today}T09:00:00Z`),
@@ -537,6 +539,24 @@ export const octoberOneBankSinceAugust: RecurringWorld = {
   ],
 };
 
+const clubFee = series("Invented Club", "monthly", { expectedAmount: 700 });
+const paidByTransfer = [
+  debit("Invented Club", "2026-04-10", 700),
+  debit("Invented Club", "2026-05-10", 700),
+  debit("Invented Transfer", "2026-06-17", 700, { paysSeriesId: clubFee.id }),
+];
+
+/** #444: June's fee, due on the 10th, was paid by a transfer on the 17th that the user linked. */
+export const paidAnotherWay: RecurringWorld = june("2026-06-19", [clubFee], paidByTransfer);
+
+/** #444: the month after, with nothing charged in it yet. */
+export const monthAfterPaidAnotherWay: RecurringWorld = {
+  ...paidAnotherWay,
+  month: { year: 2026, month: 7 },
+  today: "2026-07-05",
+  now: new Date("2026-07-05T09:00:00Z"),
+};
+
 /** #400: worlds that move the oldest successful sync against today, each with one success at least. */
 export const SYNC_DAY_WORLDS = {
   decemberUnsynced,
@@ -564,4 +584,6 @@ export const WORLDS = {
   refundBesideSeriesCharge,
   refundAcrossMonthBoundary,
   settlementLumpBesideAnotherCharge,
+  paidAnotherWay,
+  monthAfterPaidAnotherWay,
 };
