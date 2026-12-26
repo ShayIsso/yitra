@@ -23,7 +23,7 @@ import { tokenize } from "./tokenize";
  */
 const ALIAS_TABLE: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["netflix", ["netflix", "נטפליקס"]],
-  ["spotify", ["spotify", "ספוטיפיי"]],
+  ["spotify", ["spotify", "spotifyil", "ספוטיפיי"]],
   ["google", ["google", "גוגל"]],
   ["apple", ["apple", "אפל"]],
   ["youtube", ["youtube", "יוטיוב"]],
