@@ -6,6 +6,7 @@ import { CaretLeftIcon, ClockIcon, RepeatIcon } from "@/components/icons";
 import { Amount } from "@/components/ui/amount";
 import { CADENCE_LABELS } from "@/components/cadence-labels";
 import { toLocalDate } from "@/components/transactions/days";
+import { cn } from "@/lib/utils";
 import type { YearMonth } from "@/components/reports/format";
 import type { SectionLoad } from "./load";
 import { Bone, ListCard, ListSkeletonRows, ROW, Section, SectionBody, SectionEmpty } from "./parts";
@@ -111,9 +112,34 @@ function GroupHead({ group }: { group: UpcomingGroupView }) {
   );
 }
 
+/** A late charge opens its row in Subscriptions, where it can be settled (#444). */
 function ChargeRow({ row }: { row: UpcomingRow }) {
+  if (row.when.kind !== "late") {
+    return (
+      <li className={ROW}>
+        <ChargeCells row={row} />
+      </li>
+    );
+  }
   return (
-    <li className={ROW}>
+    <li>
+      <Link
+        href={`/subscriptions#charge-${row.id}`}
+        className={cn(
+          ROW,
+          "press hover:bg-muted focus-visible:ring-ring/50 outline-none focus-visible:ring-3 focus-visible:ring-inset",
+        )}
+      >
+        <ChargeCells row={row} />
+        <CaretLeftIcon className="text-muted-foreground size-4 shrink-0" />
+      </Link>
+    </li>
+  );
+}
+
+function ChargeCells({ row }: { row: UpcomingRow }) {
+  return (
+    <>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="text-body truncate font-medium">{row.displayName ?? row.merchant}</span>
         <span className="text-caption text-muted-foreground mt-0.5 truncate">
@@ -126,7 +152,7 @@ function ChargeRow({ row }: { row: UpcomingRow }) {
         fractionDigits={0}
         className="text-body shrink-0 font-semibold whitespace-nowrap"
       />
-    </li>
+    </>
   );
 }
 

@@ -479,6 +479,14 @@ describe("planPendingSweep", () => {
     ]);
   });
 
+  it("names the row each removed one posted as, with nothing else to carry too (#444)", () => {
+    const bare = pendingRow({ categoryId: null, categorySource: null, customDescription: null });
+    const plan = planPendingSweep({ ...base, pending: [bare], completed: [completed()] });
+    expect(plan.twins).toEqual([{ deletedId: "p1", completedId: "c" }]);
+    expect(plan.carryovers).toEqual([]);
+    expect(planPendingSweep({ ...base, pending: [bare], completed: [] }).twins).toEqual([]);
+  });
+
   it("overwrites an ai-sourced twin category", () => {
     const plan = planPendingSweep({
       ...base,

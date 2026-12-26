@@ -1,17 +1,30 @@
 export const dynamic = "force-dynamic";
 
 import { getOldestSuccessfulSyncDay } from "@/lib/budgets";
-import { assessSeries, drizzleRecurringStore, evidenceAsOf } from "@/lib/recurring-detection";
+import {
+  assessSeries,
+  drizzleRecurringStore,
+  evidenceAsOf,
+  paymentCandidates,
+  type PaymentCandidate,
+} from "@/lib/recurring-detection";
 import { getAssignableCategories } from "@/lib/categories";
 import type { Category } from "@/lib/categories";
 import { SubscriptionsHeader } from "./header";
 import { SubscriptionsLoadError } from "./load-error";
-import { toSubscriptionRows, type AnomalyAlerts, type SubscriptionRow } from "./rows";
+import {
+  offersPaidAnotherWay,
+  toSubscriptionRows,
+  type AnomalyAlerts,
+  type SubscriptionRow,
+} from "./rows";
 import { SubscriptionsView } from "./subscriptions-view";
 
 async function loadSubscriptions(): Promise<{
   subscriptions: SubscriptionRow[];
   alerts: AnomalyAlerts;
+  /** By series id, for the rows that offer "paid another way" only. */
+  candidates: Record<string, PaymentCandidate[]>;
 }> {
   // One transaction read feeds every detector and the projection: the same
   // liveness evidence, and the same sync day, the upcoming forecast uses, so
@@ -29,10 +42,15 @@ async function loadSubscriptions(): Promise<{
   // The attention anomaly count folds this same assessment, so its number is
   // this page's alert list.
   const assessment = assessSeries(patterns, recentTxns, now, syncDay);
-  return {
-    subscriptions: toSubscriptionRows(patterns, assessment),
-    alerts: assessment.alerts,
-  };
+  const subscriptions = toSubscriptionRows(patterns, assessment);
+  const candidates = Object.fromEntries(
+    subscriptions.flatMap((row, i) =>
+      offersPaidAnotherWay(row)
+        ? [[row.id, paymentCandidates(patterns[i], patterns, recentTxns, now)]]
+        : [],
+    ),
+  );
+  return { subscriptions, alerts: assessment.alerts, candidates };
 }
 
 export default async function SubscriptionsPage() {
@@ -60,6 +78,7 @@ export default async function SubscriptionsPage() {
       <SubscriptionsView
         subscriptions={data.subscriptions}
         alerts={data.alerts}
+        candidates={data.candidates}
         categories={categories}
       />
     </div>

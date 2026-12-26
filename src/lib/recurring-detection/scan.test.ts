@@ -7,7 +7,12 @@
 
 import { describe, it, expect } from "vitest";
 import { syncDayOf } from "@/lib/calendar";
-import { countPendingAnomalies, persistDetectedPatterns, alignToPersistedSeries } from "./scan";
+import {
+  alignToPersistedSeries,
+  countPendingAnomalies,
+  persistDetectedPatterns,
+  runDetection,
+} from "./scan";
 import type { RecurringStore } from "./store";
 import type {
   DetectionTransaction,
@@ -300,5 +305,26 @@ describe("alignToPersistedSeries — write path shares read-path identity (#237)
 
     expect(upserted).toHaveLength(1);
     expect(upserted[0].merchant).toBe("orbitsndil northport se");
+  });
+});
+
+describe("runDetection", () => {
+  it("never makes a series of payments the user linked to another one (#444)", async () => {
+    const transfers = ["2026-04-10", "2026-05-10", "2026-06-10"].map((date) =>
+      makeTxn("transfer to a person", date),
+    );
+    const detected = async (txns: DetectionTransaction[]) => {
+      const upserted: RecurringPattern[] = [];
+      const store = {
+        ...makeFakeStore([], txns),
+        upsertPattern: async (pattern: RecurringPattern) => {
+          upserted.push(pattern);
+        },
+      };
+      await runDetection(store);
+      return upserted.map((p) => p.merchant);
+    };
+    expect(await detected(transfers)).toEqual(["transfer to a person"]);
+    expect(await detected(transfers.map((t) => ({ ...t, paysSeriesId: "p1" })))).toEqual([]);
   });
 });

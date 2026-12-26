@@ -1,9 +1,10 @@
 import { db } from "@/db";
 import type * as schema from "@/db/schema";
 import { evidenceSince } from "./evidence-window";
-import { transactions, recurringExpenses, categories } from "@/db/schema";
+import { transactions, recurringExpenses, recurringPayments, categories } from "@/db/schema";
 import { and, or, eq, gt, gte, lt, ne, isNull, notInArray } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import type { SeriesPayment, SeriesPaymentStore } from "./payments";
 import type {
   DetectionTransaction,
   RecurringPattern,
@@ -76,9 +77,12 @@ export async function readDetectionEvidence(
       categoryId: transactions.categoryId,
       categoryType: categories.type,
       reconciliationRole: transactions.reconciliationRole,
+      customDescription: transactions.customDescription,
+      paysSeriesId: recurringPayments.recurringExpenseId,
     })
     .from(transactions)
     .leftJoin(categories, eq(transactions.categoryId, categories.id))
+    .leftJoin(recurringPayments, eq(recurringPayments.transactionId, transactions.id))
     .where(
       and(
         gte(transactions.date, since),
@@ -107,6 +111,8 @@ export async function readDetectionEvidence(
     categoryId: row.categoryId,
     categoryType: row.categoryType,
     reconciliationRole: row.reconciliationRole ?? undefined,
+    customDescription: row.customDescription ?? undefined,
+    paysSeriesId: row.paysSeriesId ?? undefined,
   }));
 }
 
@@ -189,3 +195,37 @@ export const drizzleRecurringStore: RecurringStore = {
     }));
   },
 };
+
+/** Links a transaction to a series; false, writing nothing, when it already pays one. */
+export async function insertSeriesPayment(
+  database: PostgresJsDatabase<typeof schema>,
+  { seriesId, transactionId }: SeriesPayment,
+): Promise<boolean> {
+  const written = await database
+    .insert(recurringPayments)
+    .values({ transactionId, recurringExpenseId: seriesId })
+    .onConflictDoNothing()
+    .returning({ transactionId: recurringPayments.transactionId });
+  return written.length > 0;
+}
+
+export const drizzleSeriesPaymentStore: SeriesPaymentStore = {
+  getPersistedPatterns: drizzleRecurringStore.getPersistedPatterns,
+  getTransactionsForDetection: drizzleRecurringStore.getTransactionsForDetection,
+  linkPayment: (payment) => insertSeriesPayment(db, payment),
+};
+
+/** Undoes a link. Both ids are asked for, so a stale page can't undo a link made since. */
+export async function unlinkSeriesPayment({
+  seriesId,
+  transactionId,
+}: SeriesPayment): Promise<void> {
+  await db
+    .delete(recurringPayments)
+    .where(
+      and(
+        eq(recurringPayments.transactionId, transactionId),
+        eq(recurringPayments.recurringExpenseId, seriesId),
+      ),
+    );
+}

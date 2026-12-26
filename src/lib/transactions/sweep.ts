@@ -18,6 +18,8 @@ export type SweepCarryover = {
 export type SweepPlan = {
   deleteIds: string[];
   carryovers: SweepCarryover[];
+  /** Each removed row that posted, with the row it posted as: a series payment linked to it moves there. */
+  twins: { deletedId: string; completedId: string }[];
   /** Groups that lost a member; the executor clears them on the survivors. */
   releaseGroupIds: string[];
   /** Twins that received a carried category: their open AI suggestions are now moot. */
@@ -87,6 +89,7 @@ export function planPendingSweep(args: {
   const completed = [...args.completed].sort(byDateThenId);
   const deleteIds: string[] = [];
   const carryovers: SweepCarryover[] = [];
+  const twins: SweepPlan["twins"] = [];
   const releaseGroups = new Set<string>();
   const taken = new Set<string>();
 
@@ -101,6 +104,7 @@ export function planPendingSweep(args: {
 
     if (twin) {
       taken.add(twin.id);
+      twins.push({ deletedId: row.id, completedId: twin.id });
       const category = carriesCategory(row) && canOverwrite(twin.categorySource ?? null);
       const custom =
         row.customDescription && !twin.customDescription ? row.customDescription : null;
@@ -118,6 +122,7 @@ export function planPendingSweep(args: {
   return {
     deleteIds,
     carryovers,
+    twins,
     releaseGroupIds: [...releaseGroups],
     supersedeSuggestionIds: carryovers.filter((c) => c.categoryId).map((c) => c.completedId),
   };

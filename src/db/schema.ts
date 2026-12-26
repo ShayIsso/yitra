@@ -250,6 +250,26 @@ export const recurringExpenses = pgTable(
 );
 
 /**
+ * The transactions the user said paid a series' charge another way (#444,
+ * CONTEXT.md "paid another way"). Keyed on the transaction: it pays one series
+ * at most. Both sides cascade, since a link without either says nothing, and
+ * the pending sweep deletes transactions.
+ */
+export const recurringPayments = pgTable(
+  "recurring_payments",
+  {
+    transactionId: uuid("transaction_id")
+      .primaryKey()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    recurringExpenseId: uuid("recurring_expense_id")
+      .references(() => recurringExpenses.id, { onDelete: "cascade" })
+      .notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("idx_recurring_payments_series").on(table.recurringExpenseId)],
+);
+
+/**
  * Singleton configuration table for the background scheduler.
  * Always upsert id=1 — never insert additional rows.
  */

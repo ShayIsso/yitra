@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { syncDayOf } from "@/lib/calendar";
 import {
   assessSeries,
+  type DetectionTransaction,
   type PersistedRecurringPattern,
   type SeriesProjection,
 } from "@/lib/recurring-detection";
@@ -13,6 +14,7 @@ import {
   visibleFilters,
   type AnomalyAlerts,
   type SubscriptionRow,
+  offersPaidAnotherWay,
 } from "../rows";
 
 const TODAY = new Date("2026-03-15T10:30:00.000Z");
@@ -49,6 +51,7 @@ function projection(
       projectedDate: new Date(`${projected}T00:00:00.000Z`),
       silenceDays,
       observedAmount: 39.9,
+      paidAnotherWay: null,
     },
   };
 }
@@ -371,6 +374,7 @@ function row(id: string, overrides: Partial<SubscriptionRow> = {}): Subscription
     liveness: { kind: "no-evidence" },
     status: "active",
     confirmedAt: null,
+    paidAnotherWay: null,
     ...overrides,
   };
 }
@@ -450,5 +454,61 @@ describe("filterSubscriptionRows", () => {
   it("offers a filter per alert kind that has alerts, beside all and active", () => {
     expect(visibleFilters(alerts)).toEqual(["all", "price_change", "dormant", "active"]);
     expect(visibleFilters(NO_ALERTS)).toEqual([]);
+  });
+});
+
+describe("paid another way (#444)", () => {
+  const NOW = new Date("2026-06-19T09:00:00Z");
+  const charge = (
+    date: string,
+    over: Partial<DetectionTransaction> = {},
+  ): DetectionTransaction => ({
+    id: `club@${date}`,
+    description: "invented club",
+    chargedAmount: -700,
+    date,
+    ...over,
+  });
+  const club = pattern({ merchant: "invented club", expectedAmount: 700 });
+  const rowOn = (now: Date, txns: DetectionTransaction[], over = {}) => {
+    const p = { ...club, ...over };
+    return toSubscriptionRows([p], assessSeries([p], txns, now, syncDayOf(now)))[0];
+  };
+  const own = [charge("2026-04-10"), charge("2026-05-10")];
+  const transfer = charge("2026-06-17", {
+    id: "transfer",
+    description: "invented transfer",
+    customDescription: "June fee",
+    paysSeriesId: club.id,
+  });
+
+  it("names the linked payment on the row, by the name the user gave it", () => {
+    expect(rowOn(NOW, own).paidAnotherWay).toBeNull();
+    expect(rowOn(NOW, [...own, transfer]).paidAnotherWay).toEqual({
+      transactionId: "transfer",
+      description: "June fee",
+      date: "2026-06-17",
+      amount: 700,
+    });
+  });
+
+  it("is offered once a charge has passed, and for a series gone quiet", () => {
+    expect(offersPaidAnotherWay(rowOn(NOW, own))).toBe(true);
+    expect(offersPaidAnotherWay(rowOn(new Date("2026-08-19T09:00:00Z"), own))).toBe(true);
+    expect(offersPaidAnotherWay(rowOn(NOW, []))).toBe(true);
+  });
+
+  it("is not offered while the next charge is ahead, nor on a paused series", () => {
+    expect(offersPaidAnotherWay(rowOn(NOW, [...own, transfer]))).toBe(false);
+    expect(offersPaidAnotherWay(rowOn(NOW, own, { status: "paused" }))).toBe(false);
+  });
+
+  it("is offered the day home first calls a charge late, though the day count still says tomorrow", () => {
+    // Due 10 March by the calendar, 12 March at 30 days from 10 February.
+    const february = [charge("2026-01-10"), charge("2026-02-10")];
+    const row = rowOn(new Date("2026-03-11T09:00:00Z"), february);
+    expect(row.liveness).toMatchObject({ kind: "upcoming", daysUntil: 1 });
+    expect(offersPaidAnotherWay(row)).toBe(true);
+    expect(offersPaidAnotherWay(rowOn(new Date("2026-03-10T09:00:00Z"), february))).toBe(false);
   });
 });

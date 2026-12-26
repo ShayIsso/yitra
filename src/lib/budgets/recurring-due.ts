@@ -238,7 +238,7 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
     // `judgeRecurring` judges reversal as of the day its caller gives, and the
     // outlook's projection must still see one reversed after its data day as
     // an arrival (#373).
-    const postings = view.postings(pattern.merchant);
+    const postings = view.postings(pattern);
     const inMonth = postings.withReversed.filter((t) => t.date >= from && t.date <= to);
     const latest = inMonth.at(-1);
     const listedAfterMonth = postings.charges.find((t) => t.date > to && t.date > today);
