@@ -51,6 +51,7 @@ function expense(date: string, chargedAmount: number, categoryId = "shopping"): 
 
 const rent = (expectedDate: string, amount: number): OutlookRecurringCharge => ({
   id: "series-rent",
+  name: "Invented Bill",
   amount,
   expectedDate,
   arrived: false,
@@ -146,6 +147,7 @@ describe("monthOutlook — a recurring posting reversed after the data day", () 
   const reversal = expense("2026-06-09", 300, "utilities");
   const utility = (postingIds?: string[]): OutlookRecurringCharge => ({
     id: "series-utility",
+    name: "Invented Bill",
     amount: 300,
     expectedDate: "2026-06-04",
     arrived: postingIds !== undefined,
@@ -179,6 +181,7 @@ describe("monthOutlook — a recurring charge corrected around a stale data day"
   const posted = expense("2026-06-03", -3000, "rent");
   const series = (expectedDate: string, postingIds: string[]): OutlookRecurringCharge => ({
     id: "series-rent",
+    name: "Invented Bill",
     amount: 3000,
     expectedDate,
     arrived: true,
@@ -253,6 +256,7 @@ describe("monthOutlook — two postings of different amounts, both reversed afte
           recurring: [
             {
               id: "series-rent",
+              name: "Invented Bill",
               amount: 3000,
               expectedDate: b.date,
               arrived: true,

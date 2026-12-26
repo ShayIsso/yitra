@@ -30,6 +30,7 @@ function active(over: Partial<ActiveOutlook> = {}): ActiveOutlook {
     daysLeft: 27,
     perDay: 125.93,
     overBy: null,
+    spentOverBy: null,
     dataDay: 4,
     anySyncedThisMonth: true,
     projection: {
@@ -544,6 +545,7 @@ describe("forecast words beside the hero on a stale data day (#373)", () => {
         recurring: [
           {
             id: "series-rent",
+            name: "Invented Bill",
             amount: 3000,
             expectedDate: "2026-06-25",
             arrived: false,

@@ -30,6 +30,8 @@ import type { YearMonth } from "./pace";
 /** One live recurring series' charge for the month (CONTEXT.md "projected charge"). */
 export type OutlookRecurringCharge = {
   id: string;
+  /** What to call it on screen: the user-set name, else the merchant. Never a match key. */
+  name: string;
   /** Expected charge, positive shekels. */
   amount: number;
   /** YYYY-MM-DD: the calendar due date, or the day the bank lists it this month. */
@@ -245,6 +247,7 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
     const projected = isoOf(seen.projectedDate);
     const base = {
       id: pattern.id,
+      name: pattern.displayName ?? pattern.merchant,
       amount: toAgorot(seen.observedAmount),
       cadence: pattern.cadence,
     };

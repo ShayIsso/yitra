@@ -164,8 +164,10 @@ export type MonthOutlook =
       daysLeft: number;
       /** max(remaining, 0) ÷ daysLeft. */
       perDay: number;
-      /** −remaining when over target, else null. */
+      /** −remaining when spent plus what's still due is over the target, else null. */
       overBy: number | null;
+      /** spent − target when spent alone is over it, else null: the overage that has happened. */
+      spentOverBy: number | null;
       /** Null when history is thin. */
       projection: Projection | null;
       /**
@@ -609,6 +611,7 @@ export function monthOutlook(input: MonthOutlookInput): MonthOutlook {
     daysLeft,
     perDay: toAgorot(Math.max(0, remaining) / daysLeft),
     overBy: remaining < 0 ? toAgorot(-remaining) : null,
+    spentOverBy: spent > target ? toAgorot(spent - target) : null,
     ...reach,
     projection: projected?.projection ?? null,
     crossingDate: projected

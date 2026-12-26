@@ -151,23 +151,73 @@ export function spentSoFar(
 }
 
 export type ActiveHeadline =
+  /** Spent alone is over the target: it has happened. */
   | { kind: "over"; overBy: number }
+  /** Only the charges still due take the month over: it hasn't happened yet. */
+  | { kind: "heading-over"; overBy: number }
   | { kind: "remaining"; amount: number }
   | { kind: "unsynced" };
 
 /**
  * No figure while the month is unsynced (CONTEXT.md "unsynced", #391) unless
  * it is over target: the overage is the news either way. The pace line under
- * it says why there is none.
+ * it says why there is none. An overage that has happened leaves out the
+ * charges still due, which aren't spent; `dueLine` names them (#442). Figures
+ * show whole shekels, so an overage shows at least ₪1, as in `targetDistance`.
  */
 export function activeHeadline(o: ActiveOutlook): ActiveHeadline {
-  if (o.overBy !== null) return { kind: "over", overBy: o.overBy };
+  if (o.spentOverBy !== null) return { kind: "over", overBy: Math.max(1, o.spentOverBy) };
+  if (o.overBy !== null) return { kind: "heading-over", overBy: Math.max(1, o.overBy) };
   if (isMonthUnsynced(o)) return { kind: "unsynced" };
   return { kind: "remaining", amount: o.remaining };
 }
 
+/** Charges the due line names before the rest fold into "and N more". */
+const DUE_LINE_NAMES = 2;
+
+export type DueLineCharge = {
+  id: string;
+  name: string;
+  amount: number;
+  status: "due" | "late" | "awaiting-category";
+};
+
+export type DueLine = {
+  /** Whether the overage above counts the charges, or leaves them out. */
+  included: boolean;
+  total: number;
+  /** Late ones first, then the largest; `more` counts the rest. */
+  charges: DueLineCharge[];
+  more: number;
+};
+
+/**
+ * The charges still due, named under an overage (#442): one paid under a
+ * descriptor its series doesn't recognise stays due, and only its name lets
+ * the user see that.
+ */
+export function dueLine(o: ActiveOutlook): DueLine | null {
+  const { kind } = activeHeadline(o);
+  if ((kind !== "over" && kind !== "heading-over") || o.dueCharges.length === 0) return null;
+  const ranked = [...o.dueCharges].sort(
+    (a, b) => Number(b.late) - Number(a.late) || b.amount - a.amount,
+  );
+  return {
+    included: kind === "heading-over",
+    total: o.dueRecurring,
+    charges: ranked.slice(0, DUE_LINE_NAMES).map((c) => ({
+      id: c.id,
+      name: c.name,
+      amount: c.amount,
+      status: c.awaitingCategory ? "awaiting-category" : c.late ? "late" : "due",
+    })),
+    more: Math.max(0, ranked.length - DUE_LINE_NAMES),
+  };
+}
+
 export type PaceLine =
   | { kind: "over" }
+  | { kind: "heading-over" }
   | { kind: "unsynced"; text: string }
   | { kind: "per-day"; perDay: number; daysLeft: number };
 
@@ -179,7 +229,7 @@ export type PaceLine =
  * news either way.
  */
 export function paceLine(o: ActiveOutlook, month: HomeMonth): PaceLine {
-  if (o.overBy !== null) return { kind: "over" };
+  if (o.overBy !== null) return { kind: o.spentOverBy !== null ? "over" : "heading-over" };
   if (o.dataDay === null) {
     const text = o.anySyncedThisMonth
       ? `חלק מהחשבונות עוד לא סונכרנו מ${monthName(month)}`
@@ -227,10 +277,19 @@ export type EquationTerm =
 
 /**
  * יעד − יצא − קבועים = נשאר, exactly as the outlook computed it. Spent and
- * remaining have no figure when the headline has none.
+ * remaining have no figure when the headline has none. Once spent is over the
+ * target it is יעד − יצא = נשאר, so it ends at the headline's overage (#442).
  */
 export function equationTerms(o: ActiveOutlook): EquationTerm[] {
-  const unsynced = activeHeadline(o).kind === "unsynced";
+  const headline = activeHeadline(o);
+  if (headline.kind === "over") {
+    return [
+      { term: "target", amount: o.target },
+      { term: "spent", amount: o.spent },
+      { term: "remaining", amount: -headline.overBy },
+    ];
+  }
+  const unsynced = headline.kind === "unsynced";
   return [
     { term: "target", amount: o.target },
     unsynced ? { term: "spent", unsynced: true } : { term: "spent", amount: o.spent },
@@ -240,7 +299,12 @@ export function equationTerms(o: ActiveOutlook): EquationTerm[] {
       count: o.dueCharges.length,
       late: o.dueCharges.filter((c) => c.late).length,
     },
-    unsynced ? { term: "remaining", unsynced: true } : { term: "remaining", amount: o.remaining },
+    unsynced
+      ? { term: "remaining", unsynced: true }
+      : {
+          term: "remaining",
+          amount: headline.kind === "heading-over" ? -headline.overBy : o.remaining,
+        },
   ];
 }
 

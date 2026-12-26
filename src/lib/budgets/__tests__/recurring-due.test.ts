@@ -81,6 +81,13 @@ describe("recurringDueThisMonth", () => {
     });
   });
 
+  it("names each charge as the user named its series, else by its merchant", () => {
+    const [phone, stream] = nextCycle.patterns;
+    const world = { ...nextCycle, patterns: [{ ...phone, displayName: "My line" }, stream] };
+    const names = (w: RecurringWorld) => ruleOf(w).charges.map((c) => c.name);
+    expect(names(world)).toEqual(["My line", stream.merchant]);
+  });
+
   it("makes a bill last charged on Jan 31 due at the end of February", () => {
     expect(listed(ruleOf(lastDayOfMonth).due)).toEqual([
       {

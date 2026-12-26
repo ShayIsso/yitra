@@ -347,6 +347,10 @@ describe("sameMerchant", () => {
     expect(sameMerchant("נטפליקס ישראל", "NETFLIX.COM")).toBe(true);
   });
 
+  it("matches Spotify's regional descriptor to its web-billing one", () => {
+    expect(sameMerchant("SPOTIFYIL NORTHPORT SE", "SPOTIFY*K7Q2M4X9 SPOTIFY.COM SE")).toBe(true);
+  });
+
   it("does NOT match unrelated merchants", () => {
     expect(sameMerchant("harbor fitness", "orbit sound")).toBe(false);
     expect(sameMerchant("נטפליקס", "SPOTIFY")).toBe(false);

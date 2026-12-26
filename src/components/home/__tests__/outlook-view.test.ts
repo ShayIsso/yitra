@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   activeHeadline,
   closedVerdict,
+  dueLine,
   equationTerms,
   isMonthUnsynced,
   notSyncedYetLine,
@@ -72,6 +73,7 @@ function active(over: Partial<ActiveOutlook> = {}): ActiveOutlook {
     dueCharges: [
       {
         id: "a",
+        name: "Invented Gym",
         amount: 600,
         expectedDate: "2026-11-20",
         arrived: false,
@@ -81,6 +83,7 @@ function active(over: Partial<ActiveOutlook> = {}): ActiveOutlook {
       },
       {
         id: "b",
+        name: "Invented Phone",
         amount: 300,
         expectedDate: "2026-11-02",
         arrived: false,
@@ -93,6 +96,7 @@ function active(over: Partial<ActiveOutlook> = {}): ActiveOutlook {
     daysLeft: 19,
     perDay: 210.53,
     overBy: null,
+    spentOverBy: null,
     dataDay: 12,
     anySyncedThisMonth: true,
     projection: null,
@@ -103,6 +107,11 @@ function active(over: Partial<ActiveOutlook> = {}): ActiveOutlook {
     ...over,
   };
 }
+
+// Over an 8000 target with 900 still due: 500 spent past it already.
+const OVERSPENT = { spent: 8500, remaining: -1400, overBy: 1400, spentOverBy: 500, perDay: 0 };
+// Under it so far, 400 over once the 900 lands.
+const HEADING_OVER = { spent: 7500, remaining: -400, overBy: 400, spentOverBy: null, perDay: 0 };
 
 describe("paceLine", () => {
   const NOV = { year: 2026, month: 11 };
@@ -134,9 +143,12 @@ describe("paceLine", () => {
   });
 
   it("keeps the over-target line when the month is over target, synced or not", () => {
-    const over = { spent: 8500, remaining: -1400, overBy: 1400, perDay: 0 };
-    expect(paceLine(active(over), NOV)).toEqual({ kind: "over" });
-    expect(paceLine(active({ ...over, dataDay: null }), NOV)).toEqual({ kind: "over" });
+    expect(paceLine(active(OVERSPENT), NOV)).toEqual({ kind: "over" });
+    expect(paceLine(active({ ...OVERSPENT, dataDay: null }), NOV)).toEqual({ kind: "over" });
+  });
+
+  it("speaks of an overage that hasn't happened yet as one to come", () => {
+    expect(paceLine(active(HEADING_OVER), NOV)).toEqual({ kind: "heading-over" });
   });
 });
 
@@ -150,9 +162,88 @@ describe("equationTerms", () => {
     ]);
   });
 
-  it("keeps an overspent month's negative remaining in the equation", () => {
-    const over = active({ spent: 8500, remaining: -1400, overBy: 1400, perDay: 0 });
-    expect(equationTerms(over).at(-1)).toEqual({ term: "remaining", amount: -1400 });
+  it("ends an overspent month at the headline's overage, the charges still due left out", () => {
+    expect(equationTerms(active(OVERSPENT))).toEqual([
+      { term: "target", amount: 8000 },
+      { term: "spent", amount: 8500 },
+      { term: "remaining", amount: -500 },
+    ]);
+  });
+
+  it("keeps the charges still due in the equation when only they take the month over", () => {
+    expect(equationTerms(active(HEADING_OVER))).toEqual([
+      { term: "target", amount: 8000 },
+      { term: "spent", amount: 7500 },
+      { term: "due", amount: 900, count: 2, late: 1 },
+      { term: "remaining", amount: -400 },
+    ]);
+  });
+});
+
+describe("the hero over target (#442)", () => {
+  const gym = { id: "a", name: "Invented Gym", amount: 600, status: "due" };
+  const phone = { id: "b", name: "Invented Phone", amount: 300, status: "late" };
+
+  it("states only what has already been spent past the target, synced or not", () => {
+    const unsynced = { dataDay: null, anySyncedThisMonth: false };
+    expect(activeHeadline(active(OVERSPENT))).toEqual({ kind: "over", overBy: 500 });
+    expect(activeHeadline(active({ ...OVERSPENT, ...unsynced }))).toEqual({
+      kind: "over",
+      overBy: 500,
+    });
+  });
+
+  it("never tells an overage of under a shekel as ₪0", () => {
+    const over = active({ ...OVERSPENT, spent: 8000.3, spentOverBy: 0.3 });
+    expect(activeHeadline(over)).toEqual({ kind: "over", overBy: 1 });
+    expect(equationTerms(over).at(-1)).toEqual({ term: "remaining", amount: -1 });
+    const heading = active({ ...HEADING_OVER, spent: 7100.3, remaining: -0.3, overBy: 0.3 });
+    expect(activeHeadline(heading)).toEqual({ kind: "heading-over", overBy: 1 });
+    expect(equationTerms(heading).at(-1)).toEqual({ term: "remaining", amount: -1 });
+  });
+
+  it("tells an overage that hasn't happened yet as one to come", () => {
+    expect(activeHeadline(active(HEADING_OVER))).toEqual({ kind: "heading-over", overBy: 400 });
+  });
+
+  it("names the charges its overage leaves out, with their total", () => {
+    expect(dueLine(active(OVERSPENT))).toEqual({
+      included: false,
+      total: 900,
+      charges: [phone, gym],
+      more: 0,
+    });
+  });
+
+  it("names the charges an overage to come is made of", () => {
+    expect(dueLine(active(HEADING_OVER))).toMatchObject({ included: true, charges: [phone, gym] });
+  });
+
+  it("names late charges first, then the largest, and folds the rest into a count", () => {
+    const [a] = active().dueCharges;
+    const rent = { ...a, id: "c", name: "Invented Rent", amount: 2000 };
+    const stream = { ...a, id: "d", name: "Invented Stream", amount: 40, late: true };
+    const o = active({ ...OVERSPENT, dueCharges: [a, rent, stream], dueRecurring: 2640 });
+    expect(dueLine(o)).toEqual({
+      included: false,
+      total: 2640,
+      charges: [
+        { id: "d", name: "Invented Stream", amount: 40, status: "late" },
+        { id: "c", name: "Invented Rent", amount: 2000, status: "due" },
+      ],
+      more: 1,
+    });
+  });
+
+  it("tells a charge that posted without a category from one still to come", () => {
+    const [a] = active().dueCharges;
+    const o = active({ ...OVERSPENT, dueCharges: [{ ...a, awaitingCategory: true }] });
+    expect(dueLine(o)?.charges).toEqual([{ ...gym, status: "awaiting-category" }]);
+  });
+
+  it("has no line under the target or with nothing still due", () => {
+    expect(dueLine(active())).toBeNull();
+    expect(dueLine(active({ ...OVERSPENT, dueCharges: [], dueRecurring: 0 }))).toBeNull();
   });
 });
 
@@ -282,6 +373,7 @@ describe("the active hero on an unsynced month (#391)", () => {
   const DEC = { year: 2026, month: 12 };
   const charge = {
     id: "c",
+    name: "Invented Bill",
     amount: 900,
     expectedDate: "2026-12-20",
     arrived: false,
@@ -343,10 +435,10 @@ describe("the active hero on an unsynced month (#391)", () => {
       expect(paceLine(o, DEC)).toEqual({ kind: "unsynced", text: notSyncedYetLine(DEC) });
     });
 
-    it("is the overage over target, synced or not", () => {
+    it("is the overage to come when the charges still due exceed the target, synced or not", () => {
       for (const reach of [synced, partly, unsynced]) {
         expect(activeHeadline(active({ ...over, ...reach }))).toEqual({
-          kind: "over",
+          kind: "heading-over",
           overBy: 650,
         });
       }
@@ -404,6 +496,7 @@ describe("projectedOverLine (#378)", () => {
     dueCharges: [
       {
         id: "c",
+        name: "Invented Bill",
         amount: 700,
         expectedDate: "2026-11-24",
         arrived: false,
