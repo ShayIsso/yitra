@@ -264,6 +264,8 @@ export const recurringPayments = pgTable(
     recurringExpenseId: uuid("recurring_expense_id")
       .references(() => recurringExpenses.id, { onDelete: "cascade" })
       .notNull(),
+    /** The due day of the charge it settles; null on links made before #446, read on their own date. */
+    settlesOn: date("settles_on"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [index("idx_recurring_payments_series").on(table.recurringExpenseId)],

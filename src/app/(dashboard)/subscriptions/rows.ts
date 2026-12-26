@@ -55,6 +55,8 @@ export type LinkedPayment = {
   transactionId: string;
   description: string;
   date: string;
+  /** The due day of the charge it settled, when that isn't the day it was paid. */
+  settlesOn: string | null;
   amount: number;
 };
 
@@ -125,6 +127,7 @@ export function toSubscriptionRow(
       transactionId: t.id,
       description: t.customDescription ?? t.description,
       date: t.date,
+      settlesOn: t.settlesOn && t.settlesOn !== t.date ? t.settlesOn : null,
       amount: Math.abs(t.chargedAmount),
     })),
   };

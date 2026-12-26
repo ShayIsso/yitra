@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { monthOutlook, type MonthOutlookInput, type OutlookRow } from "@/lib/budgets";
-import { outlookInput } from "./recurring-world";
+import { evidenceOf, outlookInput } from "./recurring-world";
 
 const NOW = new Date("2026-06-15T09:00:00Z");
 const TARGET = 5000;
@@ -431,6 +431,72 @@ describe("monthOutlook — projection", () => {
     // 1900 over 19 days is 100 a day, 11 days still to come, and the payment once.
     expect(projected(700)).toBeCloseTo(1900 + 700 + 1100, 2);
     expect(projected(5000)).toBeCloseTo(1900 + 5000 + 1100, 2);
+  });
+
+  it("keeps a payment that settled another month's charge out of the pace too (#446)", () => {
+    const projected = (paid: number, over: Partial<MonthOutlookInput> = {}) => {
+      const outlook = monthOutlook(
+        input({
+          today: "2026-06-19",
+          history: flatHistory(3000),
+          rows: [spend("2026-06-05", 1900), spend("2026-06-02", paid, { id: "transfer" })],
+          recurring: [
+            {
+              id: "series-club",
+              name: "Invented Club",
+              amount: 700,
+              expectedDate: "2026-06-28",
+              arrived: false,
+              postingIds: [],
+              otherCyclePostingIds: ["transfer"],
+              awaitingCategory: false,
+              cadence: "monthly",
+            },
+          ],
+          ...over,
+        }),
+      );
+      if (outlook.state !== "active" || !outlook.projection) throw new Error("no projection");
+      return outlook.projection.projected.at(-1);
+    };
+    // 1900 over 19 days is 100 a day, 11 days to come, this month's 700 still due.
+    expect(projected(700)).toBeCloseTo(1900 + 700 + 700 + 1100, 2);
+    expect(projected(5000)).toBeCloseTo(1900 + 5000 + 700 + 1100, 2);
+  });
+
+  it("stands when a charge paid before the month is reversed after a stale data day (#446)", () => {
+    const paid = spend("2026-05-31", 700, {
+      id: "transfer",
+      description: "Transfer",
+      categoryId: "c",
+    });
+    const back = spend("2026-06-04", -700, {
+      id: "back",
+      description: "Transfer",
+      categoryId: "c",
+    });
+    const synced = new Date("2026-06-02T06:00:00Z");
+    const outlook = monthOutlook(
+      input({
+        rows: [back],
+        reversalEvidence: evidenceOf([paid, back]),
+        lastSuccessfulSyncAt: synced,
+        recurring: [
+          {
+            id: "series-club",
+            name: "Invented Club",
+            amount: 700,
+            expectedDate: "2026-06-01",
+            arrived: true,
+            postingIds: ["transfer"],
+            linkedPostingIds: ["transfer"],
+            awaitingCategory: false,
+            cadence: "monthly",
+          },
+        ],
+      }),
+    );
+    expect(outlook).toMatchObject({ state: "active", dueRecurring: 700 });
   });
 
   it("does not let one large first-day purchase drive the projection", () => {

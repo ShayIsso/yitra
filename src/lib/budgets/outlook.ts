@@ -412,7 +412,11 @@ function project(args: {
     for (const c of chargesAsOfDataDay) {
       const seen = c.postingIds ?? [];
       if (!c.arrived || seen.length === 0 || !seen.every((id) => reversedBy.has(id))) continue;
-      const postings = seen.map((id) => ({ row: rowById.get(id)!, reversal: reversedBy.get(id)! }));
+      // A posting paid in another month (#446) was never in this month's base.
+      const postings = seen.flatMap((id) => {
+        const row = rowById.get(id);
+        return row ? [{ row, reversal: reversedBy.get(id)! }] : [];
+      });
       const standIn = standInPosting(postings, c.amount, dataDate);
       if (standIn) standInReversals.add(standIn.reversal.id);
     }

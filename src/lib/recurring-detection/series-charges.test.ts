@@ -322,4 +322,23 @@ describe("a charge paid another way (#444)", () => {
       40, 40, 40, 40, 150, 150, 150,
     ]);
   });
+
+  describe("read on the day it settles (#446)", () => {
+    const settling = (settlesOn: string) => assess([...base, transfer({ settlesOn })]);
+
+    it("expects the next charge a cadence after the due day, and still names the day it was paid", () => {
+      const { evidence } = settling("2026-05-06").projections[0];
+      const iso = (d?: Date | null) => d?.toISOString().slice(0, 10);
+      expect(iso(evidence?.projectedDate)).toBe("2026-06-05");
+      expect(iso(evidence?.lastChargeThroughToday)).toBe("2026-05-12");
+      expect(iso(evidence?.lastObservedChargeDate)).toBe("2026-05-12");
+      expect(evidence?.silenceDays).toBe(10);
+    });
+
+    it("orders a payment made after the usual charge of the next cycle by the cycle it settles", () => {
+      const june = { ...base[0], id: "stream@2026-06-06", date: "2026-06-06" };
+      const paid = transfer({ date: "2026-06-10", settlesOn: "2026-05-06", chargedAmount: -90 });
+      expect(charged([...base, june, paid])).toEqual([40, 40, 40, 40, 90, 40]);
+    });
+  });
 });

@@ -1,8 +1,10 @@
 import { byDateThenId } from "@/lib/analytics/reversed-posting";
 import { dayAtUtcMidnight, israelDayAtUtcMidnight, type SyncDay } from "@/lib/calendar";
+import { settledDueDate } from "./due-days";
 import { evidenceAsOf } from "./evidence-window";
 import {
   cadenceIntervalDays,
+  chargeDay,
   isLinkedPayment,
   pricedCharges,
   seriesView,
@@ -17,6 +19,8 @@ export type PaymentCandidate = {
   description: string;
   /** YYYY-MM-DD. */
   date: string;
+  /** YYYY-MM-DD, the due day of the missing charge it would settle (#446). */
+  settlesOn: string;
   /** Positive shekels. */
   amount: number;
   /** No category yet, so spent doesn't count it: linked, its charge awaits one like any other. */
@@ -27,12 +31,14 @@ export type PaymentCandidate = {
 
 export type SeriesPayment = { seriesId: string; transactionId: string };
 
+export type SettledPayment = SeriesPayment & { settlesOn: string };
+
 export type SeriesPaymentStore = Pick<
   RecurringStore,
   "getPersistedPatterns" | "getTransactionsForDetection"
 > & {
   /** False when the transaction already pays a series. */
-  linkPayment(payment: SeriesPayment): Promise<boolean>;
+  linkPayment(payment: SettledPayment): Promise<boolean>;
 };
 
 const MS_PER_DAY = 86_400_000;
@@ -65,17 +71,20 @@ export function paymentOffer(
   const { charges, withReversed } = view.postings(series);
   const past = charges.filter((t) => t.date <= today);
   const last = past.at(-1);
-  const bounced = withReversed.some(
-    (t) =>
-      view.reversed.has(t.id) &&
-      t.date <= today &&
-      t.date.slice(0, 7) > (last?.date ?? "").slice(0, 7),
-  );
+  const lastDay = last === undefined ? "" : chargeDay(last);
+  const bounced = withReversed
+    .filter(
+      (t) =>
+        view.reversed.has(t.id) &&
+        t.date <= today &&
+        chargeDay(t).slice(0, 7) > lastDay.slice(0, 7),
+    )
+    .map(chargeDay);
   const missing =
     last === undefined
       ? charges.length === 0
-      : daysBetween(last.date, today) >= cadenceIntervalDays(series.cadence) - 1;
-  if (!missing && !bounced) return null;
+      : daysBetween(lastDay, today) >= cadenceIntervalDays(series.cadence) - 1;
+  if (!missing && bounced.length === 0) return null;
   const since = last?.date ?? "";
   const taken = new Set(patterns.flatMap((p) => view.postings(p).charges.map((t) => t.id)));
   const own = pricedCharges(past).at(-1);
@@ -111,6 +120,8 @@ export function paymentOffer(
       id: t.id,
       description: t.customDescription ?? t.description,
       date: t.date,
+      settlesOn:
+        last === undefined ? t.date : settledDueDate(lastDay, series.cadence, t.date, bounced),
       amount: Math.abs(t.chargedAmount),
       uncategorized: t.categoryType == null,
       likely: likely(t),
@@ -133,9 +144,10 @@ export async function linkSeriesPayment(
   ]);
   const view = seriesView(evidence, israelDayAtUtcMidnight(now));
   const series = patterns.find((p) => p.id === payment.seriesId);
-  const offered =
-    series !== undefined &&
-    paymentOffer(series, patterns, evidence, view)?.some((c) => c.id === payment.transactionId);
-  if (!offered) return "not-a-candidate";
-  return (await store.linkPayment(payment)) ? "linked" : "already-linked";
+  const candidate =
+    series &&
+    paymentOffer(series, patterns, evidence, view)?.find((c) => c.id === payment.transactionId);
+  if (!candidate) return "not-a-candidate";
+  const linked = await store.linkPayment({ ...payment, settlesOn: candidate.settlesOn });
+  return linked ? "linked" : "already-linked";
 }

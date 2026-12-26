@@ -14,8 +14,8 @@ import type {
 } from "@/lib/recurring-detection";
 import { extractMerchant } from "@/lib/transaction-matching";
 
-/** A stored row, with the series the user linked it to, if any (#444). */
-export type WorldRow = OutlookRow & { paysSeriesId?: string };
+/** A stored row, with the series the user linked it to and the due day that settles, if any (#444, #446). */
+export type WorldRow = OutlookRow & { paysSeriesId?: string; settlesOn?: string };
 
 export type RecurringWorld = {
   month: YearMonth;
@@ -130,6 +130,7 @@ export function evidenceOf(rows: readonly WorldRow[]): DetectionTransaction[] {
       categoryType: r.categoryType,
       reconciliationRole: r.reconciliationRole ?? undefined,
       paysSeriesId: r.paysSeriesId,
+      settlesOn: r.settlesOn,
     }));
 }
 
@@ -543,7 +544,10 @@ const clubFee = series("Invented Club", "monthly", { expectedAmount: 700 });
 const paidByTransfer = [
   debit("Invented Club", "2026-04-10", 700),
   debit("Invented Club", "2026-05-10", 700),
-  debit("Invented Transfer", "2026-06-17", 700, { paysSeriesId: clubFee.id }),
+  debit("Invented Transfer", "2026-06-17", 700, {
+    paysSeriesId: clubFee.id,
+    settlesOn: "2026-06-10",
+  }),
 ];
 
 /** #444: June's fee, due on the 10th, was paid by a transfer on the 17th that the user linked. */
@@ -556,6 +560,34 @@ export const monthAfterPaidAnotherWay: RecurringWorld = {
   today: "2026-07-05",
   now: new Date("2026-07-05T09:00:00Z"),
 };
+
+/** #446: June's fee, due on the 1st, was paid by a transfer on 31 May. */
+export const paidBeforeTheMonth: RecurringWorld = june(
+  "2026-06-19",
+  [clubFee],
+  [
+    debit("Invented Club", "2026-04-01", 700),
+    debit("Invented Club", "2026-05-01", 700),
+    debit("Invented Transfer", "2026-05-31", 700, {
+      paysSeriesId: clubFee.id,
+      settlesOn: "2026-06-01",
+    }),
+  ],
+);
+
+/** #446: May's fee, due on the 28th, was paid by a transfer on 2 June. */
+export const paidAfterTheMonth: RecurringWorld = june(
+  "2026-06-19",
+  [clubFee],
+  [
+    debit("Invented Club", "2026-03-28", 700),
+    debit("Invented Club", "2026-04-28", 700),
+    debit("Invented Transfer", "2026-06-02", 700, {
+      paysSeriesId: clubFee.id,
+      settlesOn: "2026-05-28",
+    }),
+  ],
+);
 
 /** #400: worlds that move the oldest successful sync against today, each with one success at least. */
 export const SYNC_DAY_WORLDS = {
@@ -586,4 +618,6 @@ export const WORLDS = {
   settlementLumpBesideAnotherCharge,
   paidAnotherWay,
   monthAfterPaidAnotherWay,
+  paidBeforeTheMonth,
+  paidAfterTheMonth,
 };

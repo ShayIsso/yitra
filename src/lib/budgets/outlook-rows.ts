@@ -38,14 +38,15 @@ export function countedRows(
   );
 }
 
-/**
- * Ids of the month's rows that add to spend: expense-typed and not the flagged
- * lump. A recurring series has arrived only through one of these.
- */
+/** Whether a row adds to spend: expense-typed and not the flagged lump. */
+export function countsAsSpend(row: {
+  categoryType?: string | null;
+  reconciliationRole?: ReconciliationRole | null;
+}): boolean {
+  return row.categoryType === "expense" && excludeSettlementLumps([row]).length === 1;
+}
+
+/** Ids of the month's rows that add to spend. A recurring series has arrived only through one. */
 export function spendRowIds(rows: readonly OutlookRow[]): Set<string> {
-  return new Set(
-    excludeSettlementLumps(rows)
-      .filter((r) => r.categoryType === "expense")
-      .map((r) => r.id),
-  );
+  return new Set(rows.filter(countsAsSpend).map((r) => r.id));
 }

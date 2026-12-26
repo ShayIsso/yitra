@@ -17,6 +17,8 @@ import {
 import {
   DEFAULT_HORIZON_DAYS,
   projectSeriesFrom,
+  calendarDueDate,
+  chargeDay,
   isLinkedPayment,
   reversalCreditsAsOf,
   seriesView,
@@ -25,7 +27,7 @@ import {
   type PersistedRecurringPattern,
 } from "@/lib/recurring-detection";
 import { dayAtUtcMidnight, type SyncDay } from "@/lib/calendar";
-import { countedRows, spendRowIds, type OutlookRow } from "./outlook-rows";
+import { countedRows, countsAsSpend, spendRowIds, type OutlookRow } from "./outlook-rows";
 import type { YearMonth } from "./pace";
 
 /** One live recurring series' charge for the month (CONTEXT.md "projected charge"). */
@@ -48,6 +50,11 @@ export type OutlookRecurringCharge = {
   /** Those of `postingIds` the user linked (CONTEXT.md "paid another way"). */
   linkedPostingIds?: readonly string[];
   /**
+   * The month's rows the user linked as another month's charge (#446): in
+   * spent, but no arrival of this charge.
+   */
+  otherCyclePostingIds?: readonly string[];
+  /**
    * Posted this month, but as a row spent doesn't count yet (uncategorized):
    * still due, never late — the bill came, it just isn't categorized.
    */
@@ -56,32 +63,17 @@ export type OutlookRecurringCharge = {
 };
 
 /** A recurring charge once its arrival has been judged. */
-export type JudgedRecurringCharge = Omit<OutlookRecurringCharge, "postingIds" | "linkedPostingIds">;
+export type JudgedRecurringCharge = Omit<
+  OutlookRecurringCharge,
+  "postingIds" | "linkedPostingIds" | "otherCyclePostingIds"
+>;
 
 export type DueRecurringCharge = JudgedRecurringCharge & {
   /** Its expected date has passed, synced data covers it, and it hasn't posted: owed any day. */
   late: boolean;
 };
 
-const CADENCE_MONTHS: Record<Cadence, number> = { monthly: 1, quarterly: 3, annual: 12 };
-
 const MS_PER_DAY = 86_400_000;
-
-/**
- * `isoDate` plus whole calendar months, the day clamped to the target month's
- * length. A month's last day goes to the target month's last day: it may
- * itself be a clamped day (Jan 31 → Feb 28), and carrying the 28 forward would
- * read a month-end biller late on Mar 29 (#383). Only the date given is read,
- * never an anchor day from earlier charges: #381 chose this narrow form.
- */
-function addCalendarMonths(isoDate: string, months: number): string {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  const index = y * 12 + (m - 1) + months;
-  const { to } = monthDateRange(Math.floor(index / 12), (index % 12) + 1);
-  if (isoDate === monthDateRange(y, m).to) return to;
-  const day = Math.min(d, Number(to.slice(8, 10)));
-  return `${to.slice(0, 8)}${String(day).padStart(2, "0")}`;
-}
 
 const isoOf = (date: Date): string => date.toISOString().slice(0, 10);
 
@@ -104,7 +96,8 @@ const isoOf = (date: Date): string => date.toISOString().slice(0, 10);
  * whole amount; one that arrived beside a reversed posting counts at most what
  * its unreversed postings hold, so a reversal never zeroes the pace. A linked
  * payment counts at what it really held: no band ties it to the expected
- * amount, and what it paid beyond that is no daily rate either (#444).
+ * amount, and what it paid beyond that is no daily rate either (#444). So does
+ * one that settled another month's charge, whether this one arrived or not.
  */
 export function judgeRecurring(
   charges: readonly OutlookRecurringCharge[],
@@ -116,12 +109,14 @@ export function judgeRecurring(
 ): { arrived: JudgedRecurringCharge[]; due: DueRecurringCharge[]; arrivedInSpent: number } {
   const outflowById = new Map(rows.map((r) => [r.id, outflowContribution(r.chargedAmount)]));
   let arrivedInSpent = 0;
-  const judged = charges.map(({ postingIds = [], linkedPostingIds = [], ...charge }) => {
+  const heldBy = (ids: readonly string[]) =>
+    ids.reduce((sum, id) => sum + (outflowById.get(id) ?? 0), 0);
+  const judged = charges.map((input) => {
+    const { postingIds = [], linkedPostingIds = [], otherCyclePostingIds = [], ...charge } = input;
+    arrivedInSpent += heldBy(otherCyclePostingIds.filter((id) => !reversed.has(id)));
     if (!charge.arrived) return charge;
     const standing = postingIds.filter((id) => !reversed.has(id));
     if (postingIds.length > 0 && standing.length === 0) return { ...charge, arrived: false };
-    const heldBy = (ids: readonly string[]) =>
-      ids.reduce((sum, id) => sum + (outflowById.get(id) ?? 0), 0);
     const linked = standing.filter((id) => linkedPostingIds.includes(id));
     const own = standing.filter((id) => !linkedPostingIds.includes(id));
     arrivedInSpent += heldBy(linked);
@@ -224,16 +219,21 @@ type SeriesMonth = {
  * month through today, as the matcher hands them on (CONTEXT.md `series
  * charge`), go along as its postings, so the verdict can tell a `reversed
  * posting` from an arrival. With no charge this month it
- * is due on its calendar due date (CONTEXT.md, `addCalendarMonths`): the last
+ * is due on its calendar due date (CONTEXT.md, `calendarDueDate`): the last
  * charge plus the cadence in calendar months. ADR-0012's
  * day-interval projection drifts across month ends (a charge on Jan 31
  * projects to Mar 2, one on the 1st of a 31-day month onto the 31st), so it
  * only dates a charge beyond the month, and only when the bank doesn't already
  * list that charge: a listed one is due on its own day (#416).
+ *
+ * A charge paid another way belongs to the month of the due day it settles
+ * (`chargeDay`, #446), wherever its row is. Its row may so be outside
+ * `input.rows`: it counts as spend by the same test, read off the evidence.
  */
 function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
   const { month, today } = input;
   const { from, to } = monthDateRange(month.year, month.month);
+  const inRange = (day: string) => day >= from && day <= to;
   const spendIds = spendRowIds(input.rows);
   const view = seriesView(input.transactions, dayAtUtcMidnight(today));
   const projections = projectSeriesFrom(input.patterns, view, input.syncDay, to);
@@ -248,17 +248,20 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
     // outlook's projection must still see one reversed after its data day as
     // an arrival (#373).
     const postings = view.postings(pattern);
-    const inMonth = postings.withReversed.filter((t) => t.date >= from && t.date <= to);
+    const inMonth = postings.withReversed.filter((t) => inRange(chargeDay(t)));
     const latest = inMonth.at(-1);
     const listedAfterMonth = postings.charges.find((t) => t.date > to && t.date > today);
-    const lastCharge = isoOf(seen.lastObservedChargeDate);
-    const calendarNext = addCalendarMonths(lastCharge, CADENCE_MONTHS[pattern.cadence]);
+    const calendarNext = calendarDueDate(isoOf(seen.lastChargeDay), pattern.cadence);
+    const paidAhead = postings.charges.findLast((t) => isLinkedPayment(t) && chargeDay(t) > to);
     const projected = isoOf(seen.projectedDate);
     const base = {
       id: pattern.id,
       name: pattern.displayName ?? pattern.merchant,
       amount: toAgorot(seen.observedAmount),
       cadence: pattern.cadence,
+      otherCyclePostingIds: postings.withReversed
+        .filter((t) => isLinkedPayment(t) && inRange(t.date) && !inRange(chargeDay(t)))
+        .map((t) => t.id),
     };
 
     let charge: OutlookRecurringCharge;
@@ -271,19 +274,27 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
         postingIds: [],
       };
     } else {
-      const spendPostings = inMonth.filter((t) => t.date <= today && spendIds.has(t.id));
+      const spendPostings = inMonth.filter(
+        (t) => t.date <= today && (inRange(t.date) ? spendIds.has(t.id) : countsAsSpend(t)),
+      );
       const posted = latest.date <= today;
-      const latestIsSpend = spendPostings.some((t) => t.date === latest.date);
+      const latestIsSpend = spendPostings.some((t) => chargeDay(t) === chargeDay(latest));
       charge = {
         ...base,
-        expectedDate: latest.date,
+        expectedDate: chargeDay(latest),
         arrived: posted && latestIsSpend,
         awaitingCategory: posted && !latestIsSpend,
         postingIds: spendPostings.map((t) => t.id),
         linkedPostingIds: spendPostings.filter(isLinkedPayment).map((t) => t.id),
       };
     }
-    const next = listedAfterMonth?.date ?? (projected > to ? projected : calendarNext);
+    const next =
+      listedAfterMonth?.date ??
+      (paidAhead
+        ? calendarDueDate(chargeDay(paidAhead), pattern.cadence)
+        : projected > to
+          ? projected
+          : calendarNext);
     series.push({ pattern, charge, next });
   });
   return series;

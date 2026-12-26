@@ -48,14 +48,21 @@ describe.skipIf(!isThrowaway)("a series payment linked to a swept pending row", 
     return row.id;
   };
   const link = (transactionId: string) =>
-    db.insert(schema.recurringPayments).values({ transactionId, recurringExpenseId: seriesId });
+    db.insert(schema.recurringPayments).values({
+      transactionId,
+      recurringExpenseId: seriesId,
+      settlesOn: "2026-06-10",
+    });
   const linked = async () =>
     (
       await db
-        .select({ id: schema.recurringPayments.transactionId })
+        .select({
+          id: schema.recurringPayments.transactionId,
+          on: schema.recurringPayments.settlesOn,
+        })
         .from(schema.recurringPayments)
         .where(eq(schema.recurringPayments.recurringExpenseId, seriesId))
-    ).map((r) => r.id);
+    ).map((r) => `${r.id} ${r.on}`);
   const sweep = () =>
     sweepStalePending({
       bankAccountId: accountId,
@@ -110,7 +117,7 @@ describe.skipIf(!isThrowaway)("a series payment linked to a swept pending row", 
     await link(await insert("pending", "2026-06-17"));
     const posted = await insert("completed", "2026-06-18");
     expect(await sweep()).toBe(1);
-    expect(await linked()).toEqual([posted]);
+    expect(await linked()).toEqual([`${posted} 2026-06-10`]);
   });
 
   it("goes with a pending row that never posted", async () => {

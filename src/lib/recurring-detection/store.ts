@@ -4,7 +4,7 @@ import { evidenceSince } from "./evidence-window";
 import { transactions, recurringExpenses, recurringPayments, categories } from "@/db/schema";
 import { and, or, eq, gt, gte, lt, ne, isNull, notInArray } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import type { SeriesPayment, SeriesPaymentStore } from "./payments";
+import type { SeriesPayment, SeriesPaymentStore, SettledPayment } from "./payments";
 import type {
   DetectionTransaction,
   RecurringPattern,
@@ -79,6 +79,7 @@ export async function readDetectionEvidence(
       reconciliationRole: transactions.reconciliationRole,
       customDescription: transactions.customDescription,
       paysSeriesId: recurringPayments.recurringExpenseId,
+      settlesOn: recurringPayments.settlesOn,
     })
     .from(transactions)
     .leftJoin(categories, eq(transactions.categoryId, categories.id))
@@ -113,6 +114,7 @@ export async function readDetectionEvidence(
     reconciliationRole: row.reconciliationRole ?? undefined,
     customDescription: row.customDescription ?? undefined,
     paysSeriesId: row.paysSeriesId ?? undefined,
+    settlesOn: row.settlesOn ?? undefined,
   }));
 }
 
@@ -199,11 +201,11 @@ export const drizzleRecurringStore: RecurringStore = {
 /** Links a transaction to a series; false, writing nothing, when it already pays one. */
 export async function insertSeriesPayment(
   database: PostgresJsDatabase<typeof schema>,
-  { seriesId, transactionId }: SeriesPayment,
+  { seriesId, transactionId, settlesOn }: SettledPayment,
 ): Promise<boolean> {
   const written = await database
     .insert(recurringPayments)
-    .values({ transactionId, recurringExpenseId: seriesId })
+    .values({ transactionId, recurringExpenseId: seriesId, settlesOn })
     .onConflictDoNothing()
     .returning({ transactionId: recurringPayments.transactionId });
   return written.length > 0;
@@ -245,6 +247,6 @@ export async function cancelSeries(
 export const drizzleSeriesPaymentStore = {
   getPersistedPatterns: drizzleRecurringStore.getPersistedPatterns,
   getTransactionsForDetection: drizzleRecurringStore.getTransactionsForDetection,
-  linkPayment: (payment: SeriesPayment) => insertSeriesPayment(db, payment),
+  linkPayment: (payment: SettledPayment) => insertSeriesPayment(db, payment),
   unlinkPayment: (payment: SeriesPayment) => deleteSeriesPayment(db, payment),
 } satisfies SeriesPaymentStore & Record<string, unknown>;
