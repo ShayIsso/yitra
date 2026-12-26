@@ -39,10 +39,11 @@ export type OutlookRecurringCharge = {
   amount: number;
   /** YYYY-MM-DD: the calendar due date, or the day the bank lists it this month. */
   expectedDate: string;
-  /** Posted this month as a row counted in spent. */
+  /** Posted as this month's charge, through a row that counts as spend. */
   arrived: boolean;
   /**
-   * Ids of the month's spend rows the series posted through. A series whose
+   * Ids of the spend rows the series posted through: the month's, or a linked
+   * one paid in another month (#446), which the month's rows don't hold. A series whose
    * every posting is a `reversed posting` has not arrived, whatever `arrived`
    * says. Absent: `arrived` is taken as given.
    */
@@ -50,8 +51,8 @@ export type OutlookRecurringCharge = {
   /** Those of `postingIds` the user linked (CONTEXT.md "paid another way"). */
   linkedPostingIds?: readonly string[];
   /**
-   * The month's rows the user linked as another month's charge (#446): in
-   * spent, but no arrival of this charge.
+   * The month's spend rows the user linked as another month's charge (#446):
+   * in spent, but no arrival of this charge.
    */
   otherCyclePostingIds?: readonly string[];
   /**
@@ -235,6 +236,8 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
   const { from, to } = monthDateRange(month.year, month.month);
   const inRange = (day: string) => day >= from && day <= to;
   const spendIds = spendRowIds(input.rows);
+  const isSpend = (t: DetectionTransaction) =>
+    inRange(t.date) ? spendIds.has(t.id) : countsAsSpend(t);
   const view = seriesView(input.transactions, dayAtUtcMidnight(today));
   const projections = projectSeriesFrom(input.patterns, view, input.syncDay, to);
   const series: SeriesMonth[] = [];
@@ -260,7 +263,9 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
       amount: toAgorot(seen.observedAmount),
       cadence: pattern.cadence,
       otherCyclePostingIds: postings.withReversed
-        .filter((t) => isLinkedPayment(t) && inRange(t.date) && !inRange(chargeDay(t)))
+        .filter(
+          (t) => isLinkedPayment(t) && inRange(t.date) && !inRange(chargeDay(t)) && isSpend(t),
+        )
         .map((t) => t.id),
     };
 
@@ -274,11 +279,11 @@ function seriesMonths(input: RecurringDueInput): SeriesMonth[] {
         postingIds: [],
       };
     } else {
-      const spendPostings = inMonth.filter(
-        (t) => t.date <= today && (inRange(t.date) ? spendIds.has(t.id) : countsAsSpend(t)),
-      );
+      const spendPostings = inMonth.filter((t) => t.date <= today && isSpend(t));
       const posted = latest.date <= today;
-      const latestIsSpend = spendPostings.some((t) => chargeDay(t) === chargeDay(latest));
+      const latestIsSpend = spendPostings.some(
+        (t) => t.date === latest.date && chargeDay(t) === chargeDay(latest),
+      );
       charge = {
         ...base,
         expectedDate: chargeDay(latest),

@@ -46,7 +46,7 @@ export function countsAsSpend(row: {
   return row.categoryType === "expense" && excludeSettlementLumps([row]).length === 1;
 }
 
-/** Ids of the month's rows that add to spend. A recurring series has arrived only through one. */
+/** Ids of the month's rows that add to spend. */
 export function spendRowIds(rows: readonly OutlookRow[]): Set<string> {
   return new Set(rows.filter(countsAsSpend).map((r) => r.id));
 }

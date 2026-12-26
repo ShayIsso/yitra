@@ -28,9 +28,9 @@ export function calendarDueDate(charge: string, cadence: Cadence, cycles = 1): s
  * The due day a payment made on `paidOn` settles, for a series whose last
  * charge was on `lastCharge`: the latest one it wasn't made before, else the
  * first missing one, paid ahead. A charge that `bounced` since is missing on
- * its own day. Of two missing charges it so takes the earlier rather than one
- * not due yet when it was made: a wrong guess leaves a late notice standing,
- * never hides a bill.
+ * its own day. It never takes a charge not due yet when an earlier one is
+ * missing. With several missing it is a guess, so the Subscriptions row names
+ * the day it settled.
  */
 export function settledDueDate(
   lastCharge: string,

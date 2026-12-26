@@ -335,6 +335,14 @@ describe("a charge paid another way (#444)", () => {
       expect(evidence?.silenceDays).toBe(10);
     });
 
+    it("names the latest day money moved as last charged, whichever cycle it settled", () => {
+      const own = { ...base[0], id: "stream@2026-05-08", date: "2026-05-08" };
+      const { evidence } = assess([...base, own, transfer({ settlesOn: "2026-05-06" })])
+        .projections[0];
+      expect(evidence?.lastChargeThroughToday?.toISOString().slice(0, 10)).toBe("2026-05-12");
+      expect(evidence?.projectedDate.toISOString().slice(0, 10)).toBe("2026-06-07");
+    });
+
     it("orders a payment made after the usual charge of the next cycle by the cycle it settles", () => {
       const june = { ...base[0], id: "stream@2026-06-06", date: "2026-06-06" };
       const paid = transfer({ date: "2026-06-10", settlesOn: "2026-05-06", chargedAmount: -90 });

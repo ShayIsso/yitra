@@ -234,7 +234,7 @@ export type ChargeEvidence = {
    * a charge already in the data keeps its series live (ADR-0012, #416).
    */
   lastObservedChargeDate: Date;
-  /** That charge's {@link chargeDay}: what silence and the next charge count from. */
+  /** The latest {@link chargeDay}: what silence and the next charge count from. */
   lastChargeDay: Date;
   /**
    * The latest matching charge dated on or before today: the last charge that
@@ -383,15 +383,17 @@ export function projectSeriesFrom(
       return { patternId: pattern.id, isLive: false, evidence: null, paidAnotherWay };
     }
 
-    const lastObserved = observed[observed.length - 1];
-    const lastObservedChargeDate = dayAtUtcMidnight(lastObserved.date);
-    const lastChargeDay = dayAtUtcMidnight(chargeDay(lastObserved));
+    const lastChargeDay = dayAtUtcMidnight(chargeDay(observed[observed.length - 1]));
+    // By the day the money moved: a link can settle an earlier cycle than a
+    // charge dated before it (#446).
+    const paidDays = observed.map((t) => t.date).sort();
+    const lastObservedChargeDate = dayAtUtcMidnight(paidDays[paidDays.length - 1]);
     const silenceDays =
       end === null ? null : Math.floor((end.getTime() - lastChargeDay.getTime()) / MS_PER_DAY);
 
-    const lastPast = observed.findLast((t) => t.date <= todayDay);
+    const lastPast = paidDays.findLast((day) => day <= todayDay);
     const listedAhead = observed.find((t) => t.date > todayDay);
-    const lastChargeThroughToday = lastPast ? dayAtUtcMidnight(lastPast.date) : null;
+    const lastChargeThroughToday = lastPast ? dayAtUtcMidnight(lastPast) : null;
 
     let projectedDate: Date;
     if (listedAhead) {
