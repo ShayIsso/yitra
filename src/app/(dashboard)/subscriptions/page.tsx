@@ -39,7 +39,7 @@ async function loadSubscriptions(): Promise<{
   const assessment = assessSeries(patterns, recentTxns, now, syncDay);
   const candidates = Object.fromEntries(
     patterns.flatMap((pattern) => {
-      const offer = paymentOffer(pattern, patterns, recentTxns, now);
+      const offer = paymentOffer(pattern, patterns, recentTxns, assessment.view);
       return offer === null ? [] : [[pattern.id, offer]];
     }),
   );

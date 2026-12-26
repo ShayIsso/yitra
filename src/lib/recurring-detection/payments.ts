@@ -6,7 +6,13 @@ import {
   type SyncDay,
 } from "@/lib/calendar";
 import { evidenceAsOf } from "./evidence-window";
-import { cadenceIntervalDays, isLinkedPayment, pricedCharges, seriesView } from "./project";
+import {
+  cadenceIntervalDays,
+  isLinkedPayment,
+  pricedCharges,
+  seriesView,
+  type SeriesView,
+} from "./project";
 import type { RecurringStore } from "./store";
 import type { DetectionTransaction, PersistedRecurringPattern } from "./types";
 
@@ -47,20 +53,19 @@ const agorot = (amount: number) => Math.round(Math.abs(amount) * 100);
  * interval, since home's calendar rule calls a charge late 29 days after a 10
  * February one.
  *
- * The rows are those that could have paid it, likeliest first: money-out evidence rows since its last charge, through the home calendar day,
- * that no series has as its charge. A reversed row paid nothing, and a flagged
- * settlement lump is a card bill whose rows are here one by one.
+ * The rows are those that could have paid it, likeliest first: `evidence`'s
+ * money-out rows since that charge, through the home calendar day `view` was
+ * built for, that no series has as its charge. A reversed row paid nothing,
+ * and a flagged settlement lump is a card bill whose rows are here one by one.
  */
 export function paymentOffer(
   series: PersistedRecurringPattern,
   patterns: readonly PersistedRecurringPattern[],
   evidence: readonly DetectionTransaction[],
-  now: Date,
+  view: SeriesView,
 ): PaymentCandidate[] | null {
   if (series.status !== "active") return null;
-  const today = israelCalendarDay(now);
-  const view = seriesView(evidence, israelDayAtUtcMidnight(now));
-  const taken = new Set(patterns.flatMap((p) => view.postings(p).charges.map((t) => t.id)));
+  const today = view.today.toISOString().slice(0, 10);
   const { charges } = view.postings(series);
   const past = charges.filter((t) => t.date <= today);
   const last = past.at(-1);
@@ -72,6 +77,7 @@ export function paymentOffer(
     return null;
   }
   const since = last?.date ?? "";
+  const taken = new Set(patterns.flatMap((p) => view.postings(p).charges.map((t) => t.id)));
   const own = pricedCharges(past).at(-1);
   const model = {
     categoryId: (own ?? last)?.categoryId ?? null,
@@ -124,10 +130,11 @@ export async function linkSeriesPayment(
     store.getPersistedPatterns(),
     store.getTransactionsForDetection(evidenceAsOf(now, syncDay)),
   ]);
+  const view = seriesView(evidence, israelDayAtUtcMidnight(now));
   const series = patterns.find((p) => p.id === payment.seriesId);
   const offered =
     series !== undefined &&
-    paymentOffer(series, patterns, evidence, now)?.some((c) => c.id === payment.transactionId);
+    paymentOffer(series, patterns, evidence, view)?.some((c) => c.id === payment.transactionId);
   if (!offered) return "not-a-candidate";
   return (await store.linkPayment(payment)) ? "linked" : "already-linked";
 }

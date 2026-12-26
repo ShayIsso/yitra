@@ -4,10 +4,11 @@
  * figures invented.
  */
 import { describe, it, expect, vi } from "vitest";
-import { syncDayOf } from "@/lib/calendar";
+import { israelDayAtUtcMidnight, syncDayOf } from "@/lib/calendar";
 import {
   linkSeriesPayment,
   paymentOffer,
+  seriesView,
   type DetectionTransaction,
   type PersistedRecurringPattern,
   type SeriesPaymentStore,
@@ -59,13 +60,15 @@ const history = [
 ];
 const transfer = row("transfer to a person", "2026-06-17", 700, HOME);
 
+const offerOn = (now: Date, txns: DetectionTransaction[], of = club) =>
+  paymentOffer(of, [of, gym], txns, seriesView(txns, israelDayAtUtcMidnight(now)));
 const offered = (txns: DetectionTransaction[]) =>
-  paymentOffer(club, [club, gym], [...history, ...txns], NOW)?.map((c) => c.id);
+  offerOn(NOW, [...history, ...txns])?.map((c) => c.id);
 
 describe("paymentOffer", () => {
   it("marks the one with the last charge's category and amount as likely, and leads with it", () => {
     const shop = row("invented shop", "2026-06-18", 700);
-    const candidates = paymentOffer(club, [club, gym], [...history, shop, transfer], NOW);
+    const candidates = offerOn(NOW, [...history, shop, transfer]);
     expect(candidates).toEqual([
       {
         id: transfer.id,
@@ -118,13 +121,13 @@ describe("paymentOffer", () => {
 
   it("shows a row by the name the user gave it", () => {
     const named = { ...transfer, customDescription: "June fee" };
-    const offer = paymentOffer(club, [club, gym], [...history, named], NOW);
+    const offer = offerOn(NOW, [...history, named]);
     expect(offer?.[0].description).toBe("June fee");
   });
 
   it("offers an uncategorized row and says so: its charge then awaits a category", () => {
     const bare = row("bare", "2026-06-16", 700, { categoryId: null, categoryType: null });
-    const offer = paymentOffer(club, [club, gym], [...history, bare], NOW);
+    const offer = offerOn(NOW, [...history, bare]);
     expect(offer).toMatchObject([{ id: bare.id, uncategorized: true, likely: false }]);
   });
 });
@@ -132,7 +135,7 @@ describe("paymentOffer", () => {
 describe("paymentOffer: whether a series is missing a charge", () => {
   const on = (day: string, txns: DetectionTransaction[], over = {}) => {
     const series = { ...club, ...over };
-    return paymentOffer(series, [series, gym], txns, new Date(`${day}T09:00:00Z`));
+    return offerOn(new Date(`${day}T09:00:00Z`), txns, series);
   };
 
   it("offers from the cadence on, for a quiet series and for one with no charge at all", () => {

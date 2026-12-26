@@ -8,7 +8,7 @@ import {
   missedPaymentsIn,
   priceChangesIn,
 } from "./anomalies";
-import { projectSeriesFrom, seriesView, type SeriesProjection } from "./project";
+import { projectSeriesFrom, seriesView, type SeriesProjection, type SeriesView } from "./project";
 import type { DetectionTransaction, PersistedRecurringPattern } from "./types";
 
 export type SeriesAssessment = {
@@ -16,6 +16,8 @@ export type SeriesAssessment = {
   today: Date;
   /** How far the data reaches: silence was measured up to it, never past today. */
   syncDay: SyncDay | null;
+  /** The view everything here was read from, for a caller with more to read off it (#414). */
+  view: SeriesView;
   /** One per pattern, in input order. */
   projections: SeriesProjection[];
   alerts: {
@@ -46,6 +48,7 @@ export function assessSeries(
   return {
     today,
     syncDay,
+    view,
     projections,
     alerts: {
       priceChanges: priceChangesIn(patterns, view),
