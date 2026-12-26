@@ -12,6 +12,7 @@ import {
   activeHeadline,
   closedNote,
   closedVerdict,
+  dueLine,
   equationTerms,
   notSyncedYetLine,
   paceLine,
@@ -19,6 +20,8 @@ import {
   spentSoFar,
   type ActiveOutlook,
   type ClosedOutlook,
+  type DueLine,
+  type DueLineCharge,
   type EquationTerm,
   type OutlookOf,
   type ProjectedOverLine,
@@ -119,18 +122,27 @@ export function HeroBone({ className }: { className: string }) {
 /*
  * The equation and its skeleton share this row, so the swap to content moves
  * nothing. Below `sm`, and from `lg` where the hero's start column is narrow
- * again (#366), the row always breaks before קבועים: two rows whatever the
- * amounts' widths, which the skeleton can't know. The break's own empty line
- * takes a row gap, hence the halved gap there.
+ * again (#366), the row always breaks before קבועים, or before the result
+ * when קבועים isn't in it: two rows whatever the amounts' widths, which the
+ * skeleton can't know. The break's own empty line takes a row gap, hence the
+ * halved gap there.
  */
 const EQUATION_ROW = "mt-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-y-2 lg:gap-y-1";
 // Tight enough that two five-digit terms share a row at 360px.
 const EQUATION_PILL = "flex items-baseline gap-1 rounded-full px-2.5 py-1";
 
-function TermSlot({ term, pill }: { term: Term; pill: React.ReactNode }) {
+function TermSlot({
+  term,
+  breakBefore,
+  pill,
+}: {
+  term: Term;
+  breakBefore: boolean;
+  pill: React.ReactNode;
+}) {
   return (
     <>
-      {term === "due" && <li aria-hidden="true" className="h-0 basis-full sm:hidden lg:block" />}
+      {breakBefore && <li aria-hidden="true" className="h-0 basis-full sm:hidden lg:block" />}
       <li className="flex items-center gap-1.5">
         {term !== "target" && (
           <span aria-hidden="true" className="text-hero-muted">
@@ -157,12 +169,17 @@ const BONE_WIDTH: Record<Term, string> = {
 
 /** Always on view (#363): the figure is read against the terms it came from. */
 function Equation({ terms, month }: { terms: EquationTerm[]; month: HomeMonth }) {
+  const hasDue = terms.some((t) => t.term === "due");
   return (
-    <ol aria-label="יעד פחות יצא פחות קבועים שווה נשאר" className={EQUATION_ROW}>
+    <ol
+      aria-label={hasDue ? "יעד פחות יצא פחות קבועים שווה נשאר" : "יעד פחות יצא שווה נשאר"}
+      className={EQUATION_ROW}
+    >
       {terms.map((t) => (
         <TermSlot
           key={t.term}
           term={t.term}
+          breakBefore={t.term === (hasDue ? "due" : "remaining")}
           pill={
             <span
               className={cn(
@@ -204,6 +221,7 @@ export function EquationSkeleton() {
         <TermSlot
           key={term}
           term={term}
+          breakBefore={term === "due"}
           pill={
             <span
               className={cn(EQUATION_PILL, "bg-hero-foreground/10 animate-pulse", BONE_WIDTH[term])}
@@ -249,10 +267,16 @@ function EquationNotes({ terms }: { terms: EquationTerm[] }) {
           יצא: הוצאות נטו שדווחו עד הסנכרון האחרון. לא כולל תנועות עם תאריך עתידי ולא את חיוב כרטיס
           האשראי החודשי המרוכז, שהתנועות שלו כבר נספרות אחת אחת.
         </li>
-        <li>
-          קבועים: חיובים קבועים שעוד צפויים החודש
-          {due && due.term === "due" && due.late > 0 && `, כולל ${due.late} שמאחרים להגיע`}.
-        </li>
+        {due && due.term === "due" ? (
+          <li>
+            קבועים: חיובים קבועים שעוד צפויים החודש
+            {due.late > 0 && `, כולל ${due.late} שמאחרים להגיע`}.
+          </li>
+        ) : (
+          <li>
+            החריגה היא רק מה שכבר יצא מעבר ליעד. חיובים קבועים שעוד צפויים החודש לא נכללים בה.
+          </li>
+        )}
       </ul>
     </div>
   );
@@ -283,6 +307,49 @@ function ProjectedOver({ line }: { line: ProjectedOverLine }) {
   );
 }
 
+/** Worded as the upcoming section words the same states. */
+const DUE_STATUS: Record<DueLineCharge["status"], string | null> = {
+  due: null,
+  late: "מאחר להגיע",
+  "awaiting-category": "ירד, ממתין לקטגוריה",
+};
+
+/** The charges still due, by name, under an overage; whether it counts them comes first. */
+function DueCharges({ line }: { line: DueLine }) {
+  return (
+    <p className="text-body mt-2 text-pretty tabular-nums">
+      {line.included ? "כולל חיובים קבועים שעוד צפויים" : "לא כולל חיובים קבועים שעוד צפויים"}
+      {/* With one charge its own amount is the total. */}
+      {line.charges.length > 1 && (
+        <>
+          , <HeroAmount amount={line.total} />
+        </>
+      )}
+      {": "}
+      {line.charges.map((c, i) => (
+        <React.Fragment key={c.id}>
+          {i > 0 && " · "}
+          {/* The name may wrap; it is the bank's descriptor when the user set none. */}
+          <span className="font-medium">
+            <bdi>{c.name}</bdi> <HeroAmount amount={c.amount} />
+          </span>
+          {DUE_STATUS[c.status] !== null && (
+            <span className="text-hero-muted">, {DUE_STATUS[c.status]}</span>
+          )}
+        </React.Fragment>
+      ))}
+      {line.more > 0 && ` · ועוד ${line.more}`}
+    </p>
+  );
+}
+
+const HEADLINE_LABEL = {
+  over: "חרגת מהיעד החודש",
+  "heading-over": "צפויה חריגה מהיעד החודש",
+  remaining: "נשאר מיעד ההוצאות",
+  unsynced: "נשאר מיעד ההוצאות",
+} as const;
+
 /** The active month's whole answer (figure, equation, notes) as one block; from `lg` the hero's start column. */
 export function ActiveBody({
   outlook,
@@ -294,19 +361,20 @@ export function ActiveBody({
   nowMs: number;
 }) {
   const headline = activeHeadline(outlook);
-  const over = headline.kind === "over";
+  const over = headline.kind === "over" || headline.kind === "heading-over";
   const terms = equationTerms(outlook);
   const line = paceLine(outlook, month);
   const overLine = projectedOverLine(outlook, month);
+  const due = dueLine(outlook);
   return (
     <div className="flex flex-col">
       <Label>
         {over && <WarningCircleIcon weight="fill" className="size-5" />}
-        {over ? "חרגת מהיעד החודש" : "נשאר מיעד ההוצאות"}
-        {/* Beside a dash nothing is being estimated. */}
-        {headline.kind !== "unsynced" && <EstimateTag />}
+        {HEADLINE_LABEL[headline.kind]}
+        {/* Beside a dash nothing is being estimated; what was spent past the target is a fact. */}
+        {(headline.kind === "remaining" || headline.kind === "heading-over") && <EstimateTag />}
       </Label>
-      {headline.kind === "over" ? (
+      {over ? (
         <Figure amount={headline.overBy}>
           <span className="text-title font-semibold">מעל היעד</span>
         </Figure>
@@ -316,9 +384,12 @@ export function ActiveBody({
         <FigureDash />
       )}
       {overLine !== null && <ProjectedOver line={overLine} />}
+      {due !== null && <DueCharges line={due} />}
       <p className="text-lead mt-3 tabular-nums">
         {line.kind === "over" ? (
           "כל הוצאה נוספת החודש מגדילה את החריגה"
+        ) : line.kind === "heading-over" ? (
+          "הוצאות שוטפות שעוד יבואו יגדילו את החריגה"
         ) : line.kind === "unsynced" ? (
           line.text
         ) : (

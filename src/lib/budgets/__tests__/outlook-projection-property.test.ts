@@ -97,6 +97,7 @@ function randomMonth(seed: number): OutlookWorld {
     const expectedDay = int(1, days);
     const charge: OutlookRecurringCharge = {
       id: `series-${i}`,
+      name: "Invented Bill",
       amount: sum,
       expectedDate: chance(0.1) ? `${year}-${pad(month)}-01` : date(expectedDay),
       arrived: false,
@@ -242,6 +243,7 @@ function correctedCharge(seed: number): [OutlookWorld, OutlookWorld] | null {
   const again = rent("rent-again", int(dataDay + 1, todayDay), -amount);
   const series = (expectedDate: string, postingIds: string[]): OutlookRecurringCharge => ({
     id: "series-rent",
+    name: "Invented Bill",
     amount,
     expectedDate,
     arrived: true,
@@ -327,6 +329,7 @@ function swappedPostings(seed: number): [OutlookWorld, OutlookWorld] | null {
     const postingIds = postings.map((p) => p.id);
     const charge: OutlookRecurringCharge = {
       id: "series-rent",
+      name: "Invented Bill",
       amount: seriesAmount,
       expectedDate: postings[1].date,
       arrived: true,

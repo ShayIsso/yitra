@@ -61,6 +61,7 @@ const rentReal = row("rent-15", "2026-06-15", -4000, "rent");
 function rent(expectedDate: string, postingIds?: string[]): OutlookRecurringCharge {
   return {
     id: "series-rent",
+    name: "Invented Bill",
     amount: 4000,
     expectedDate,
     arrived: true,
@@ -89,6 +90,7 @@ describe("monthOutlook — a reversed posting is not an arrival", () => {
     expect(outlook.dueCharges).toEqual([
       {
         id: "series-rent",
+        name: "Invented Bill",
         amount: 4000,
         expectedDate: "2026-06-10",
         arrived: false,

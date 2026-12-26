@@ -88,6 +88,7 @@ const due = (
   nextId += 1;
   return {
     id: `series-${nextId}`,
+    name: "Invented Bill",
     expectedDate,
     amount,
     arrived,
@@ -123,6 +124,28 @@ describe("monthOutlook — what's left", () => {
       }),
     );
     expect(outlook).toMatchObject({ remaining: -300, overBy: 300, perDay: 0 });
+  });
+
+  it("tells what is already over the target apart from what the charges still due add", () => {
+    const outlook = monthOutlook(
+      input({
+        target: 2000,
+        rows: [spend("2026-06-05", 2600)],
+        recurring: [due("2026-06-25", 500)],
+      }),
+    );
+    expect(outlook).toMatchObject({ spentOverBy: 600, overBy: 1100 });
+  });
+
+  it("has nothing over the target yet when only the charges still due take it there", () => {
+    const outlook = monthOutlook(
+      input({
+        target: 2000,
+        rows: [spend("2026-06-05", 1800)],
+        recurring: [due("2026-06-25", 500)],
+      }),
+    );
+    expect(outlook).toMatchObject({ spentOverBy: null, overBy: 300 });
   });
 
   it("is not overspent at exactly the target", () => {

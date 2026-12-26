@@ -51,6 +51,7 @@ function monthly(expectedDate: string, amount: number): OutlookRecurringCharge {
   nextId += 1;
   return {
     id: `series-${nextId}`,
+    name: "Invented Bill",
     amount,
     expectedDate,
     arrived: false,
@@ -379,6 +380,7 @@ describe("monthOutlook — recurring postings around a stale data day", () => {
   });
   const series = (amount: number, postingIds?: string[]): OutlookRecurringCharge => ({
     id: "series-utility",
+    name: "Invented Bill",
     amount,
     expectedDate: "2026-06-05",
     arrived: postingIds !== undefined,
